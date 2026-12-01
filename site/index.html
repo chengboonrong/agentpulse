@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AgentPulse: watch your agents work</title>
-<meta name="description" content="A native Mac app that shows what Claude Code, Codex CLI, OpenCode and Grok CLI are doing right now, with a pixel cat per session. No account, no API key; it reads metadata only.">
+<title>AgentPulse | AI Coding Agent Monitor for macOS</title>
+<meta name="description" content="Track Claude Code, Codex CLI, OpenCode, Grok CLI and Qwen Code on your Mac. See live session status, token usage and cost with AgentPulse, a free local monitor.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://agentpulse.snitco.com/">
 <link rel="icon" href="img/favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
 <meta property="og:type" content="website">
-<meta property="og:title" content="AgentPulse: watch your agents work">
-<meta property="og:description" content="A native Mac app that shows what your AI coding agents are doing right now, with a pixel cat per session.">
+<meta property="og:title" content="AgentPulse | AI Coding Agent Monitor for macOS">
+<meta property="og:description" content="Track Claude Code, Codex CLI, OpenCode, Grok CLI and Qwen Code on your Mac. See live session status, token usage and cost with AgentPulse, a free local monitor.">
 <meta property="og:url" content="https://agentpulse.snitco.com/">
 <meta property="og:image" content="https://agentpulse.snitco.com/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -26,8 +26,8 @@
     <source media="(prefers-color-scheme: dark)" srcset="img/icon-dark.png">
     <img class="icon" src="img/icon-light.png" width="96" height="96" alt="AgentPulse icon: a pixel cat's face peeking up from the bottom edge">
   </picture>
-  <h1>Watch your agents work</h1>
-  <p class="lede">AgentPulse is a native Mac app that shows what the AI coding agents on your Mac are doing right now: <strong>Claude Code</strong>, <strong>Codex CLI</strong>, <strong>OpenCode</strong> and <strong>Grok CLI</strong>. Status, tokens, cost, CPU and memory per session, and a pixel cat for each one that runs while its agent works.</p>
+  <h1>Monitor AI coding agents on your Mac</h1>
+  <p class="lede">AgentPulse shows live activity for <strong>Claude Code</strong>, <strong>Codex CLI</strong>, <strong>OpenCode</strong>, <strong>Grok CLI</strong> and <strong>Qwen Code</strong>. See status, token usage, cost and resource metrics where available, with a pixel cat for each session.</p>
   <a class="download" href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">Download for Mac</a>
   <p class="fine">Free and open source · macOS 14 or later on Apple Silicon · signed and notarized</p>
   <p class="honest">No account, no API key. It reads metadata only: never your prompts, code or responses.</p>
@@ -78,6 +78,37 @@
         <img class="sprite" src="img/cat-skid.png" width="256" height="128" loading="lazy" alt="A ginger pixel cat skidding to a stop">
       </picture>
       <strong>Skid</strong> just stopped
+    </li>
+  </ul>
+  <h3>Sprint runners</h3>
+  <ul class="tiles">
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="img/dog-sprinting-still.png">
+        <img class="sprite" src="img/dog-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>Dog</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="img/rabbit-sprinting-still.png">
+        <img class="sprite" src="img/rabbit-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>Rabbit</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="img/bicycle-sprinting-still.png">
+        <img class="sprite" src="img/bicycle-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>Bicycle</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="img/motorbike-sprinting-still.png">
+        <img class="sprite" src="img/motorbike-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>Motorbike</strong>
     </li>
   </ul>
   <figure>
@@ -210,6 +241,7 @@
     <li>Codex CLI</li>
     <li>OpenCode</li>
     <li>Grok CLI</li>
+    <li>Qwen Code</li>
   </ul>
   <p class="intro">Subagents included. Nothing to install or configure in the agents.</p>
 </section>
@@ -232,7 +264,7 @@
       <h3 id="requirements">Requirements</h3>
       <ul>
         <li>macOS 14 or later on an Apple Silicon Mac.</li>
-        <li>At least one of Claude Code, Codex CLI, OpenCode or Grok CLI on the same Mac.</li>
+        <li>At least one of Claude Code, Codex CLI, OpenCode, Grok CLI or Qwen Code on the same Mac.</li>
       </ul>
     </div>
     <div class="faq">

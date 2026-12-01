@@ -86,6 +86,10 @@
     <string name="cat_looking_around">Kucing, sedang melihat sekeliling</string>
     <string name="cat_running">Kucing, sedang berlari</string>
     <string name="cat_sprinting">Kucing, sedang memecut</string>
+    <string name="runner_dog">Anjing sedang memecut</string>
+    <string name="runner_rabbit">Arnab sedang memecut</string>
+    <string name="runner_bicycle">Basikal sedang berlumba</string>
+    <string name="runner_motorbike">Motosikal sedang berlumba</string>
     <string name="cat_unknown">Kucing</string>
     <plurals name="agent_count">
         <item quantity="other">%1$d ejen</item>

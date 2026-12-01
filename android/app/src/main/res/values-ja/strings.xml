@@ -86,6 +86,10 @@
     <string name="cat_looking_around">ネコ、見回している</string>
     <string name="cat_running">ネコ、走っている</string>
     <string name="cat_sprinting">ネコ、全力疾走中</string>
+    <string name="runner_dog">犬、全力疾走中</string>
+    <string name="runner_rabbit">ウサギ、全力疾走中</string>
+    <string name="runner_bicycle">自転車、全速走行中</string>
+    <string name="runner_motorbike">バイク、全速走行中</string>
     <string name="cat_unknown">ネコ</string>
     <plurals name="agent_count">
         <item quantity="other">%1$d エージェント</item>

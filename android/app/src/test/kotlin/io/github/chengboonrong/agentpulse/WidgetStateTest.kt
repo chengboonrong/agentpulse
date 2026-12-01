@@ -27,7 +27,23 @@ class WidgetStateTest {
         val live = WidgetState.of(mac.copy(lastState = state(now - WidgetState.AGE_LIMIT_MS)), now)
         assertIs<WidgetState.Live>(live)
         assertEquals("$3.40", live.payload.today.cost)
+        assertEquals(null, live.payload.cat.animationDurationMs)
         val old = now - WidgetState.AGE_LIMIT_MS - 1
         assertEquals(WidgetState.Stale(old), WidgetState.of(mac.copy(lastState = state(old)), now))
+    }
+
+    @Test
+    fun decodesAnOptionalSprintLoopAlongsideTheWidgetStill() {
+        val sprint = state(now).replace(
+            "\"state\":\"idle\",\"width\":1",
+            "\"state\":\"sprinting\",\"runner\":\"rabbit\",\"frames\":[[\"a\"],[\"b\"]],\"frame_ms\":50,\"width\":1",
+        )
+        val cat = requireNotNull(WidgetPayload.decode(sprint)).cat
+        assertEquals("rabbit", cat.runner)
+        assertEquals(listOf("a"), cat.rows)
+        assertEquals(listOf(listOf("a"), listOf("b")), cat.frames)
+        assertEquals(100, cat.animationDurationMs)
+        assertEquals(null, cat.copy(frameMs = 0).animationDurationMs)
+        assertEquals(null, cat.copy(state = "running").animationDurationMs)
     }
 }

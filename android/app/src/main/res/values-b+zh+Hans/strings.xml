@@ -86,6 +86,10 @@
     <string name="cat_looking_around">猫咪，四处张望</string>
     <string name="cat_running">猫咪，奔跑中</string>
     <string name="cat_sprinting">猫咪，冲刺中</string>
+    <string name="runner_dog">狗狗冲刺中</string>
+    <string name="runner_rabbit">兔子冲刺中</string>
+    <string name="runner_bicycle">自行车竞速中</string>
+    <string name="runner_motorbike">摩托车竞速中</string>
     <string name="cat_unknown">猫咪</string>
     <plurals name="agent_count">
         <item quantity="other">%1$d 个智能体</item>

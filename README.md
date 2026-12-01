@@ -7,6 +7,8 @@
 
 # AgentPulse
 
+[AgentPulse website](https://agentpulse.snitco.com/)
+
 Watch your agents work. A native macOS app that shows what the AI coding agents on this
 Mac are doing right now: tokens, estimated cost, runtime, CPU and memory, with a pixel cat
 per agent whose behaviour follows the agent's real activity.
@@ -69,6 +71,10 @@ and the app-not-running state.
 Sprite loops at their real frame timing, on a light and a dark half. The sprint appears only
 under heavy output, with a wind-up when it starts and a skid when it stops.
 
+Choose **Settings → Animation → Sprint runner** for a cat, dog, rabbit, bicycle or motorbike.
+The four alternatives animate on the Mac, on paired phones and on Apple Watch. Widgets
+show a still frame of the selected runner. [Apple Watch setup](ios/README.md#apple-watch)
+
 | Running | Wind-up | Sprinting | Skid |
 |:-:|:-:|:-:|:-:|
 | <img src="assets/cats/anim-running.png" alt="Run cycle" width="128"> | <img src="assets/cats/anim-windup.png" alt="Wind-up" width="128"> | <img src="assets/cats/anim-sprinting.png" alt="Sprint" width="128"> | <img src="assets/cats/anim-skid.png" alt="Skid stop" width="128"> |
@@ -114,9 +120,10 @@ cookies, identifiers or anything about you or your agents; like any connection, 
 your IP address. GitHub replies with the public list of AgentPulse releases, from
 which AgentPulse reads each version, date, notes and page link. It checks every 2 hours by
 default; turn off "Check for updates automatically" in Settings to stop that. "Check Now"
-works either way. Nothing is downloaded or installed by itself: a new release shows a
-notice. Only clicking "Install Update" (in the notice or Settings) or the menu's "Update
-Available" item starts the installer, [Sparkle](https://sparkle-project.org), which then
+works either way. A new release shows an in-app notice and triggers a one-time macOS
+notification when system notification permissions allow it. Only clicking "Install Update"
+(in the notice or Settings) or the menu's "Update Available" item starts the installer,
+[Sparkle](https://sparkle-project.org), which then
 asks GitHub for
 `https://github.com/chengboonrong/agentpulse/releases/latest/download/appcast.xml` and,
 once you confirm in its window, downloads that release's `AgentPulse-<version>.zip`

@@ -88,6 +88,11 @@ JSON objects with `seq` (a counter per pairing and direction, from 0) and `type`
 | up | `unpair` | none; the Mac removes the pairing, and deletes it at the relay |
 | alert | `alert` | `events`: array of objects with `kind` (`waiting`, `finished` or `failed`), `agent` (provider label), `project` (folder name) |
 
+Sprint runners use the existing `cat.rows` and `cat.palette` for a still image. The
+optional `cat.runner` identifies the selected variant. When animation is enabled,
+the phone payload also includes `cat.frames` and `cat.frame_ms` for local playback.
+The same palette applies to all frames. Older clients can still display `cat.rows`.
+
 The phone's pairing hello is the one message without `type`; it is described below.
 The phone sends the same `notify` choices to each paired Mac. Until one arrives, that
 pairing receives no alerts. Choices and alert contents travel only inside ciphertext.

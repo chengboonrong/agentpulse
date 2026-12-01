@@ -292,13 +292,17 @@ impl AppView {
             }
             for s in &repo.stale {
                 let line = format!("{} · {}", s.why, path(&s.path));
-                // Remove only when nothing would be lost.
-                let a = s.blocker.is_none().then(|| Action::Remove {
-                    main: repo.main.clone(),
-                    path: s.path.clone(),
-                });
                 let n = 1000 + rows.len();
-                rows.push(self.row(n, &s.name, line, s.bytes, a, s.blocker.as_deref(), t, view));
+                rows.push(self.row(
+                    n,
+                    &s.name,
+                    line,
+                    s.bytes,
+                    s.remove.clone(),
+                    s.blocker.as_deref(),
+                    t,
+                    view,
+                ));
             }
         }
         rows

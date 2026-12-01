@@ -1092,7 +1092,12 @@ pub fn spawn(
                     }
                     if let Some(p) = phones.as_ref().filter(|p| p.wants_payload()) {
                         p.notices(notifications.events(&snap.sessions, snap.taken_at_ms));
-                        p.publish(widget_export::payload(&snap, false, &p.looks()));
+                        p.publish(widget_export::payload(
+                            &snap,
+                            false,
+                            &settings.looks(),
+                            settings.animation(),
+                        ));
                     } else {
                         notifications = crate::phones::notify::Detector::default();
                     }

@@ -86,6 +86,10 @@
     <string name="cat_looking_around">貓咪，四處張望</string>
     <string name="cat_running">貓咪，奔跑中</string>
     <string name="cat_sprinting">貓咪，衝刺中</string>
+    <string name="runner_dog">狗狗衝刺中</string>
+    <string name="runner_rabbit">兔子衝刺中</string>
+    <string name="runner_bicycle">單車競速中</string>
+    <string name="runner_motorbike">摩托車競速中</string>
     <string name="cat_unknown">貓咪</string>
     <plurals name="agent_count">
         <item quantity="other">%1$d 個代理程式</item>

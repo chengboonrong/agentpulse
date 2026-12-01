@@ -1,6 +1,5 @@
 //! Desktop notifications through UserNotifications.
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use block2::RcBlock;
@@ -12,7 +11,6 @@ use objc2_user_notifications::{
     UNUserNotificationCenter,
 };
 
-static AUTHORIZED: OnceLock<()> = OnceLock::new();
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Shows a notification. Does nothing but log when the process has no app
@@ -29,21 +27,26 @@ fn notify_in_pool(title: &str, body: &str) {
         return;
     }
     let center = UNUserNotificationCenter::currentNotificationCenter();
-    AUTHORIZED.get_or_init(|| {
-        let done = RcBlock::new(|granted: Bool, error: *mut NSError| {
+    let title = title.to_owned();
+    let body = body.to_owned();
+    let done = RcBlock::new(move |granted: Bool, error: *mut NSError| {
+        autoreleasepool(|_| {
             // SAFETY: the system passes a valid NSError or null.
             if let Some(e) = unsafe { error.as_ref() } {
                 tracing::warn!("notification authorization failed: {e}");
-            } else if !granted.as_bool() {
-                tracing::warn!("notification permission not granted");
+            } else if granted.as_bool() {
+                schedule(&title, &body);
             }
         });
-        center.requestAuthorizationWithOptions_completionHandler(
-            UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
-            &done,
-        );
     });
+    // macOS remembers the person's answer, so subsequent requests don't prompt again.
+    center.requestAuthorizationWithOptions_completionHandler(
+        UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
+        &done,
+    );
+}
 
+fn schedule(title: &str, body: &str) {
     let content = UNMutableNotificationContent::new();
     content.setTitle(&NSString::from_str(title));
     content.setBody(&NSString::from_str(body));
@@ -63,7 +66,8 @@ fn notify_in_pool(title: &str, body: &str) {
             tracing::warn!("could not show notification: {e}");
         }
     });
-    center.addNotificationRequest_withCompletionHandler(&request, Some(&done));
+    UNUserNotificationCenter::currentNotificationCenter()
+        .addNotificationRequest_withCompletionHandler(&request, Some(&done));
 }
 
 #[cfg(test)]
