@@ -10,6 +10,7 @@
 <link rel="icon" href="img/favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
+<script defer src="install.js"></script>
 <meta property="og:type" content="website">
 <meta property="og:title" content="AgentPulse | AI Coding Agent Monitor for macOS">
 <meta property="og:description" content="Track Claude Code, Codex CLI, OpenCode, Grok CLI and Qwen Code on your Mac. See live session status, token usage and cost with AgentPulse, a free local monitor.">
@@ -28,7 +29,17 @@
   </picture>
   <h1>Monitor AI coding agents on your Mac</h1>
   <p class="lede">AgentPulse shows live activity for <strong>Claude Code</strong>, <strong>Codex CLI</strong>, <strong>OpenCode</strong>, <strong>Grok CLI</strong> and <strong>Qwen Code</strong>. See status, token usage, cost and resource metrics where available, with a pixel cat for each session.</p>
-  <a class="download" href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">Download for Mac</a>
+  <div class="install-command" role="group" aria-label="Install from Terminal">
+    <pre><code id="install-command">curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &amp;&amp;
+  sh install-agentpulse.sh</code></pre>
+    <button id="copy-install" type="button" aria-label="Copy install command" hidden>Copy</button>
+  </div>
+  <p id="install-copy-status" class="visually-hidden" role="status"></p>
+  <div class="install-options">
+    <a class="download" href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">Download for Mac</a>
+    <a href="https://github.com/chengboonrong/agentpulse#homebrew">Homebrew</a>
+    <a href="https://github.com/chengboonrong/agentpulse#build-from-source">Build from source</a>
+  </div>
   <p class="fine">Free and open source · macOS 14 or later on Apple Silicon · signed and notarized</p>
   <p class="honest">No account, no API key. It reads metadata only: never your prompts, code or responses.</p>
 

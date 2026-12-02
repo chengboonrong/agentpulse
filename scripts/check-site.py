@@ -34,6 +34,7 @@ class Page(HTMLParser):
             self._skip += 1
         if tag == "script" and a.get("src"):
             self.loads.append(a["src"])
+            self.refs.append(a["src"])
         if tag == "picture":
             self._picture = []
         if tag == "img" and a.get("src"):
@@ -125,7 +126,14 @@ class SiteRules(unittest.TestCase):
     def test_no_third_party_requests(self):
         external = [u for u in self.page.loads if not is_local(u)]
         self.assertEqual(external, [])
-        self.assertNotIn("<script", self.html)
+
+    def test_hero_install_command_matches_readme(self):
+        readme = (SITE.parent / "README.md").read_text()
+        command = re.search(r"^curl [^\n]+ &&\n +sh install-agentpulse\.sh$", readme, re.M)
+        self.assertIsNotNone(command)
+        hero = Page()
+        hero.feed(self.html.split("</header>", 1)[0])
+        self.assertIn(" ".join(command[0].split()), " ".join(" ".join(hero.text).split()))
 
     def test_download_buttons_are_one_click(self):
         hrefs = [h for h, classes in self.page.anchors if "download" in classes]

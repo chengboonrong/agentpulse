@@ -53,6 +53,50 @@ img { max-width: 100%; height: auto; }
 .icon { display: block; margin: 0 auto 16px; border-radius: 22px; }
 h1 { font-size: clamp(32px, 6vw, 48px); font-weight: 800; line-height: 1.1; margin: 0 0 16px; letter-spacing: -0.01em; }
 .lede { max-width: 640px; margin: 0 auto 24px; font-size: 19px; }
+.install-command {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 888px;
+  margin: 0 auto;
+  padding: 12px;
+  border: 1px solid var(--keyline);
+  border-radius: 14px;
+  background: var(--card);
+}
+.install-command pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 3px 0 3px 4px;
+  text-align: left;
+  font: 14px/1.6 ui-monospace, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.install-command code { font: inherit; }
+.install-command button {
+  min-width: 84px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--ground);
+  font: 700 15px var(--font);
+  cursor: pointer;
+}
+.install-command button:hover { opacity: 0.88; }
+.install-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 18px;
+  margin: 16px 0 0;
+  font-size: 15px;
+}
+.install-options .download { padding: 8px 16px; font-size: inherit; }
 .download {
   display: inline-block;
   padding: 14px 28px;
@@ -191,6 +235,8 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 8px; 
 @media (max-width: 520px) {
   body { font-size: 16px; }
   .lede { font-size: 17px; }
+  .install-command { flex-direction: column; align-items: stretch; }
+  .install-command button { align-self: flex-end; }
   h2 { font-size: 24px; }
   section { padding: 44px 0; }
   .window { margin-top: 72px; }
