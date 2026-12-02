@@ -149,7 +149,7 @@ while a phone is paired, and the connection is encrypted with the pairing's keys
 AgentPulse requires macOS 14 or later on Apple Silicon. Choose one of these ways to
 install the notarized release, then open AgentPulse from Applications.
 
-**Shell**
+### Shell
 
 ```sh
 curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &&
@@ -161,7 +161,7 @@ for your account, run `sh install-agentpulse.sh "$HOME/Applications"` instead.
 The installer stops if AgentPulse is already in the chosen directory. Use the app's
 update command for an existing shell installation.
 
-**Homebrew**
+### Homebrew
 
 ```sh
 brew tap chengboonrong/agentpulse https://github.com/chengboonrong/agentpulse.git
