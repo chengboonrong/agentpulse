@@ -144,26 +144,62 @@ either. "Direct connection" (on by default) also sends
 it straight to the phone on the same network: the Mac advertises Bonjour `_agentpulse._tcp`
 while a phone is paired, and the connection is encrypted with the pairing's keys.
 
-## Requirements
+## Install
 
-- macOS 14 or later on Apple Silicon (developed on macOS 27).
-- Rust (stable) and Xcode command line tools; Xcode 26 or later to bundle the app
-  (`scripts/bundle.sh`) or build the iPhone app.
+AgentPulse requires macOS 14 or later on Apple Silicon. Choose one of these ways to
+install the notarized release, then open AgentPulse from Applications.
 
-## Build and run
+**Shell**
 
 ```sh
-cargo run --release -p agentpulse-app          # the app
-cargo run --release -p agentpulse-app -- --dump    # one snapshot as JSON, no window
-cargo run --release -p agentpulse-app -- --bench   # collector overhead over 20 s
-cargo test --workspace
-scripts/bundle.sh                                  # signed AgentPulse.app with widgets
-scripts/bundle.sh --dmg                            # the same, plus a DMG
-scripts/bundle.sh --release                        # Developer ID, notarized DMG (see macos/README.md)
+curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &&
+  sh install-agentpulse.sh
 ```
+
+The script verifies the release and installs it in `/Applications`. To install only
+for your account, run `sh install-agentpulse.sh "$HOME/Applications"` instead.
+The installer stops if AgentPulse is already in the chosen directory. Use the app's
+update command for an existing shell installation.
+
+**Homebrew**
+
+```sh
+brew tap chengboonrong/agentpulse https://github.com/chengboonrong/agentpulse.git
+brew install --cask chengboonrong/agentpulse/agentpulse
+```
+
+Use `brew upgrade --cask chengboonrong/agentpulse/agentpulse` for Homebrew-managed updates.
+
+## Build from source
+
+Install [stable Rust](https://rustup.rs/), [Xcode 26 or later](https://developer.apple.com/xcode/)
+and XcodeGen. Select the full Xcode installation and finish its first-launch setup.
+Install the [Metal Toolchain](https://developer.apple.com/documentation/Xcode/downloading-and-installing-additional-xcode-components)
+from Xcode’s Components settings if it is missing.
+
+```sh
+brew install xcodegen
+git clone https://github.com/chengboonrong/agentpulse.git
+cd agentpulse
+scripts/bundle.sh --local
+open target/bundle/AgentPulse.app
+```
+
+This builds the app bundle with its widgets and Swift bridges, using an ad hoc
+signature for use on your Mac. See [macos/README.md](macos/README.md) for
+certificate-signed development builds and notarized releases.
 
 The first build fetches GPUI from the Zed repository at a pinned commit and takes a few
 minutes.
+
+For development, you can also run the Rust app directly without the bundled Swift components.
+
+```sh
+cargo run --release -p agentpulse-app             # app window
+cargo run --release -p agentpulse-app -- --dump    # one snapshot as JSON
+cargo run --release -p agentpulse-app -- --bench   # collector overhead over 20 s
+cargo test --workspace
+```
 
 ## Configuration
 

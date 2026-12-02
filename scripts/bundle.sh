@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds <cargo target dir>/bundle/AgentPulse.app (target/ unless CARGO_TARGET_DIR
 # or build.target-dir says otherwise) with its WidgetKit extension and signs it
-# with the hardened runtime.
+# for local use or distribution.
 #
 #   scripts/bundle.sh             Apple Development certificate, for this Mac.
+#   scripts/bundle.sh --local     Ad hoc signature, no certificate needed.
 #   scripts/bundle.sh --dmg       The same, plus AgentPulse-<version>.dmg. Not
 #                                 notarized: another Mac blocks it until the user
 #                                 allows it in System Settings > Privacy & Security.
@@ -46,11 +47,13 @@ UPDATE_PUBLIC_KEY="eQ3c9BHCJ0A+qH85C3GzKOZLzJklfZ53BzO6PBSTspY="
 
 RELEASE=0
 DMG=0
+LOCAL=0
 case "${1:-}" in
     "") ;;
+    --local) LOCAL=1 ;;
     --dmg) DMG=1 ;;
     --release) RELEASE=1 DMG=1 ;;
-    *) echo "usage: scripts/bundle.sh [--dmg | --release]" >&2; exit 2 ;;
+    *) echo "usage: scripts/bundle.sh [--local | --dmg | --release]" >&2; exit 2 ;;
 esac
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -68,15 +71,18 @@ local_setting() {
     [[ -f macos/signing.local ]] || return 0
     sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\([A-Za-z0-9._-]*\).*/\1/p" macos/signing.local | head -n1
 }
-TEAM_ID="${AGENTPULSE_TEAM_ID:-$(local_setting AGENTPULSE_TEAM_ID)}"
-if [[ -z "$TEAM_ID" ]]; then
-    die "no signing team set.
+IDENTITY=-
+if [[ $LOCAL == 0 ]]; then
+    TEAM_ID="${AGENTPULSE_TEAM_ID:-$(local_setting AGENTPULSE_TEAM_ID)}"
+    if [[ -z "$TEAM_ID" ]]; then
+        die "no signing team set. For a certificate-free source build, use scripts/bundle.sh --local.
   Set your Apple Developer team id (10 characters, the OU of your 'Apple Development' certificate) either way:
     export AGENTPULSE_TEAM_ID=XXXXXXXXXX
     echo 'AGENTPULSE_TEAM_ID=XXXXXXXXXX' > macos/signing.local   # untracked
   List candidates with: security find-identity -v -p codesigning"
+    fi
+    [[ "$TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || die "AGENTPULSE_TEAM_ID '$TEAM_ID' is not a 10-character team id"
 fi
-[[ "$TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || die "AGENTPULSE_TEAM_ID '$TEAM_ID' is not a 10-character team id"
 
 if [[ $RELEASE == 1 ]]; then KIND="Developer ID Application"; else KIND="Apple Development"; fi
 NOTARY_PROFILE="${AGENTPULSE_NOTARY_PROFILE:-$(local_setting AGENTPULSE_NOTARY_PROFILE)}"
@@ -107,22 +113,24 @@ if [[ $RELEASE == 1 ]]; then
     xcrun notarytool store-credentials $NOTARY_PROFILE --apple-id <your Apple ID> --team-id $TEAM_ID"
 fi
 
-step "Finding a '$KIND' identity for team $TEAM_ID"
-VALID="$(security find-identity -v -p codesigning | awk '/^ *[0-9]+\)/ {print $2}')"
-IDENTITY=""
-while read -r hash; do
-    [[ -n "$hash" ]] || continue
-    subject="$(security find-certificate -a -Z -p 2>/dev/null |
-        awk -v h="$hash" '/^SHA-1 hash:/ {take = ($3 == h); next} take {print} take && /END CERT/ {exit}' |
-        openssl x509 -noout -subject -nameopt multiline 2>/dev/null)" || true # awk exits early: SIGPIPE upstream
-    ou="$(sed -n 's/^ *organizationalUnitName *= *//p' <<< "$subject")"
-    cn="$(sed -n 's/^ *commonName *= *//p' <<< "$subject")"
-    if [[ "$ou" == "$TEAM_ID" && "$cn" == "$KIND:"* ]]; then IDENTITY="$hash"; break; fi
-done <<< "$VALID"
-[[ -n "$IDENTITY" ]] || die "no valid '$KIND' certificate with OU=$TEAM_ID in the keychain.
+if [[ $LOCAL == 0 ]]; then
+    step "Finding a '$KIND' identity for team $TEAM_ID"
+    VALID="$(security find-identity -v -p codesigning | awk '/^ *[0-9]+\)/ {print $2}')"
+    IDENTITY=""
+    while read -r hash; do
+        [[ -n "$hash" ]] || continue
+        subject="$(security find-certificate -a -Z -p 2>/dev/null |
+            awk -v h="$hash" '/^SHA-1 hash:/ {take = ($3 == h); next} take {print} take && /END CERT/ {exit}' |
+            openssl x509 -noout -subject -nameopt multiline 2>/dev/null)" || true # awk exits early: SIGPIPE upstream
+        ou="$(sed -n 's/^ *organizationalUnitName *= *//p' <<< "$subject")"
+        cn="$(sed -n 's/^ *commonName *= *//p' <<< "$subject")"
+        if [[ "$ou" == "$TEAM_ID" && "$cn" == "$KIND:"* ]]; then IDENTITY="$hash"; break; fi
+    done <<< "$VALID"
+    [[ -n "$IDENTITY" ]] || die "no valid '$KIND' certificate with OU=$TEAM_ID in the keychain.
   Create one for that team in Xcode > Settings > Accounts > Manage Certificates
   (Developer ID needs a paid Apple Developer Program membership and the Account Holder role)."
-echo "    identity $IDENTITY"
+    echo "    identity $IDENTITY"
+fi
 
 # Wherever cargo really builds, so the bundle never picks up a stale binary.
 TARGET="$(cargo metadata --format-version 1 --no-deps | plutil -extract target_directory raw -o - -)" ||
@@ -236,12 +244,12 @@ cat > "$WIDGET_ENT" <<EOF
 </plist>
 EOF
 
-# Hardened runtime in both modes, so a development build runs under the same
-# rules a notarized one does. Only a release gets a secure timestamp (it asks
-# Apple's timestamp server).
+# Certificate-signed builds use hardened runtime. Only releases get a secure timestamp.
 if [[ $RELEASE == 1 ]]; then TIMESTAMP=--timestamp; else TIMESTAMP=--timestamp=none; fi
 sign() {
-    if ! with_timeout "$SIGN_TIMEOUT" codesign --force --options runtime "$TIMESTAMP" --sign "$IDENTITY" "$@"; then
+    # Ad hoc code has no team ID for library validation of the Swift bridges.
+    [[ $LOCAL == 1 ]] || set -- --options runtime "$@"
+    if ! with_timeout "$SIGN_TIMEOUT" codesign --force "$TIMESTAMP" --sign "$IDENTITY" "$@"; then
         die "codesign failed or timed out after ${SIGN_TIMEOUT}s.
   If macOS was waiting for keychain permission, run scripts/bundle.sh once in a
   terminal you can see and click 'Always Allow' for codesign."
