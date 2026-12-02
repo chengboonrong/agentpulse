@@ -4,8 +4,8 @@
 //!
 //! ```json
 //! {"cats": {"claude-code": {"coat": "calico", "eye": "blue"}, "codex": {"coat": "tuxedo", "eye": null}},
-//!  "animation": {"enabled": true, "speed": 1.0},
-//!  "updates": {"auto": true, "last_checked_ms": 0, "dismissed": "0.0.5"},
+//!  "animation": {"enabled": true, "speed": 1.0, "sprint_runner": "cat"},
+//!  "updates": {"auto": true, "last_checked_ms": 0, "dismissed": "0.0.5", "notified": ["0.0.5"]},
 //!  "phones": {"relay": "https://relay.example", "direct": true},
 //!  "cleanup": {"warn_after_hours": 3, "clean_after_hours": 24, "auto_clean": true},
 //!  "agents": {"hidden": ["codex"]}}
@@ -39,7 +39,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
-use agentpulse_animation::{Look, find_coat, find_eye};
+use agentpulse_animation::{Look, SprintRunner, find_coat, find_eye};
 use agentpulse_core::Provider;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -95,6 +95,15 @@ impl Looks {
 pub struct Animation {
     pub enabled: bool,
     pub speed: f32,
+    #[serde(serialize_with = "runner_id")]
+    pub sprint_runner: SprintRunner,
+}
+
+fn runner_id<S: serde::Serializer>(
+    runner: &SprintRunner,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(runner.id())
 }
 
 impl Default for Animation {
@@ -102,6 +111,7 @@ impl Default for Animation {
         Animation {
             enabled: true,
             speed: 1.0,
+            sprint_runner: SprintRunner::Cat,
         }
     }
 }
@@ -117,6 +127,8 @@ pub struct Updates {
     pub last_checked_ms: i64,
     /// The release whose banner was dismissed.
     pub dismissed: Option<String>,
+    /// Releases already announced through macOS notifications.
+    notified: BTreeSet<String>,
 }
 
 impl Default for Updates {
@@ -125,6 +137,7 @@ impl Default for Updates {
             auto: true,
             last_checked_ms: 0,
             dismissed: None,
+            notified: BTreeSet::new(),
         }
     }
 }
@@ -289,6 +302,13 @@ fn parse(bytes: &[u8]) -> Option<(Map<String, Value>, State)> {
         animation: Animation {
             enabled: field(animation, "animation", "enabled", Value::as_bool).unwrap_or(a.enabled),
             speed,
+            sprint_runner: field(animation, "animation", "sprint_runner", |v| {
+                let id = v.as_str()?;
+                SprintRunner::ALL
+                    .into_iter()
+                    .find(|runner| runner.id() == id)
+            })
+            .unwrap_or_default(),
         },
         updates: Updates {
             auto: field(updates, "updates", "auto", Value::as_bool).unwrap_or(u.auto),
@@ -297,6 +317,13 @@ fn parse(bytes: &[u8]) -> Option<(Map<String, Value>, State)> {
             dismissed: field(updates, "updates", "dismissed", |v| {
                 v.as_str().map(str::to_owned)
             }),
+            notified: field(updates, "updates", "notified", |v| {
+                v.as_array()?
+                    .iter()
+                    .map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default(),
         },
         phones: Phones {
             relay: field(phones, "phones", "relay", |v| v.as_str().map(str::to_owned))
@@ -484,6 +511,18 @@ impl Settings {
         self.change(Part::Updates, |s| s.updates = u);
     }
 
+    /// Records the check and claims a new release before asking macOS to notify.
+    pub fn finish_update_check(&self, checked_at_ms: i64, available: Option<&str>) -> bool {
+        let mut newly_notified = false;
+        let saved = self.change(Part::Updates, |s| {
+            s.updates.last_checked_ms = checked_at_ms;
+            if let Some(version) = available {
+                newly_notified = s.updates.notified.insert(version.to_owned());
+            }
+        });
+        saved && newly_notified
+    }
+
     pub fn set_phones(&self, p: Phones) {
         let p = Phones {
             relay: p.relay.and_then(blank_is_none),
@@ -503,12 +542,14 @@ impl Settings {
 
     /// Applies at once and saves the part it changed; a failed save is warned
     /// about and the change still holds until the app quits.
-    fn change(&self, part: Part, f: impl FnOnce(&mut State)) {
+    fn change(&self, part: Part, f: impl FnOnce(&mut State)) -> bool {
         // Saved under the lock, so saves land in the order of the changes.
         let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
         if let Err(e) = self.save(part, &mut state, f) {
             tracing::warn!(error = %e, path = %self.path.display(), "cannot save settings");
+            return false;
         }
+        true
     }
 
     /// Takes up what is on disk (another instance may have written it), applies
@@ -744,17 +785,65 @@ mod tests {
     }
 
     #[test]
+    fn sprint_runner_defaults_to_cat_and_round_trips() {
+        let dir = temp_dir("sprint-runner");
+        let settings = Settings::load(&dir);
+        assert_eq!(settings.animation().sprint_runner, SprintRunner::Cat);
+        settings.set_animation(Animation {
+            sprint_runner: SprintRunner::Motorbike,
+            ..settings.animation()
+        });
+        assert_eq!(
+            Settings::load(&dir).animation().sprint_runner,
+            SprintRunner::Motorbike
+        );
+        assert_eq!(
+            state(r#"{"animation":{"sprint_runner":"unknown"}}"#)
+                .animation
+                .sprint_runner,
+            SprintRunner::Cat
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn release_notifications_are_claimed_once_across_restarts() {
+        let dir = temp_dir("update-notifications");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join(FILE_NAME),
+            r#"{"updates":{"auto":false,"last_checked_ms":1,"dismissed":"0.0.11"}}"#,
+        )
+        .unwrap();
+        let settings = Settings::load(&dir);
+        assert!(settings.finish_update_check(2, Some("0.0.12")));
+        assert!(!settings.finish_update_check(3, Some("0.0.12")));
+        let restarted = Settings::load(&dir);
+        assert!(!restarted.finish_update_check(4, None));
+        assert!(!restarted.finish_update_check(5, Some("0.0.12")));
+        assert!(restarted.finish_update_check(6, Some("0.0.13")));
+        assert!(!restarted.finish_update_check(7, Some("0.0.12")));
+        let updates = Settings::load(&dir).updates();
+        assert_eq!(updates.last_checked_ms, 7);
+        assert!(!updates.auto);
+        assert_eq!(updates.dismissed.as_deref(), Some("0.0.11"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn every_section_round_trips() {
         let dir = temp_dir("settings-sections");
         let s = Settings::load(&dir);
         let animation = Animation {
             enabled: false,
             speed: 1.5,
+            ..Animation::default()
         };
         let updates = Updates {
             auto: false,
             last_checked_ms: 1_763_000_000_000,
             dismissed: Some("0.0.5".into()),
+            notified: BTreeSet::from(["0.0.5".into()]),
         };
         let phones = Phones {
             relay: Some("https://relay.example".into()),
@@ -811,7 +900,8 @@ mod tests {
             s.animation,
             Animation {
                 enabled: true,
-                speed: 2.0
+                speed: 2.0,
+                ..Animation::default()
             }
         );
         assert_eq!(

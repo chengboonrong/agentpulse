@@ -86,6 +86,10 @@
     <string name="cat_looking_around">Cat, looking around</string>
     <string name="cat_running">Cat, running</string>
     <string name="cat_sprinting">Cat, sprinting</string>
+    <string name="runner_dog">Dog sprinting</string>
+    <string name="runner_rabbit">Rabbit sprinting</string>
+    <string name="runner_bicycle">Bicycle racing</string>
+    <string name="runner_motorbike">Motorbike racing</string>
     <string name="cat_unknown">Cat</string>
     <plurals name="agent_count">
         <item quantity="one">%1$d agent</item>

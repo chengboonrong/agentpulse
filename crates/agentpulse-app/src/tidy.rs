@@ -11,12 +11,14 @@
 //! - A worktree is removed only when no live session is in its repo, it holds
 //!   no other worktree, `git status --porcelain` and `git rev-list HEAD --not
 //!   --remotes` are both empty, and its ignored files are all build output;
-//!   all checked again just before the removal.
+//!   its identity and eligibility are checked again just before removal.
 //! - VMs and emulators are reported, never stopped: ending one can corrupt its disk.
 
 use std::collections::HashSet;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::SystemTime;
 
 use agentpulse_process::Pressure;
 
@@ -276,6 +278,19 @@ pub struct Worktree {
     pub prunable: bool,
 }
 
+/// The linked checkout reviewed during Check. Git can reuse its path, branch,
+/// HEAD and administrative directory after recreating it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct WorktreeIdentity {
+    head: String,
+    branch: Option<String>,
+    detached: bool,
+    device: u64,
+    inode: u64,
+    created: Option<SystemTime>,
+    changed: (i64, i64),
+}
+
 impl Worktree {
     fn label(&self) -> String {
         match &self.branch {
@@ -286,6 +301,19 @@ impl Worktree {
             )
             .to_string(),
         }
+    }
+
+    fn identity(&self) -> Option<WorktreeIdentity> {
+        let marker = std::fs::symlink_metadata(self.path.join(".git")).ok()?;
+        marker.is_file().then(|| WorktreeIdentity {
+            head: self.head.clone(),
+            branch: self.branch.clone(),
+            detached: self.detached,
+            device: marker.dev(),
+            inode: marker.ino(),
+            created: marker.created().ok(),
+            changed: (marker.ctime(), marker.ctime_nsec()),
+        })
     }
 }
 
@@ -395,8 +423,13 @@ impl Safety {
 }
 
 /// Reads [`Safety`] for the worktree at `path`; `others` are the repo's other worktrees.
+fn holds_worktree<'a>(at: &Path, paths: impl Iterator<Item = &'a Path>) -> bool {
+    paths
+        .map(real)
+        .any(|other| other != at && other.starts_with(at))
+}
+
 fn safety(bin: &Path, path: &Path, others: &[&Path]) -> Safety {
-    let at = real(path);
     let status = |args: &[&str]| {
         git(
             bin,
@@ -405,10 +438,7 @@ fn safety(bin: &Path, path: &Path, others: &[&Path]) -> Safety {
         )
     };
     Safety {
-        nested: others
-            .iter()
-            .map(|o| real(o))
-            .any(|o| o != at && o.starts_with(&at)),
+        nested: holds_worktree(&real(path), others.iter().copied()),
         // Explicit flags: repo config such as status.showUntrackedFiles=no would hide files.
         dirty: status(&["--untracked-files=all", "--ignore-submodules=none"])
             .map_or(true, |o| !o.is_empty()),
@@ -564,6 +594,7 @@ pub struct Stale {
     pub why: String,
     pub bytes: u64,
     pub blocker: Option<String>,
+    pub remove: Option<Action>,
 }
 
 /// Repos of `projects` (every session's project in the snapshot) with a stale
@@ -597,18 +628,34 @@ fn repo(bin: &Path, any: &Path, live: bool, now_s: i64) -> Option<Repo> {
     let stale = rest
         .iter()
         .filter(|w| !live && !w.prunable)
-        .filter_map(
-            |w| match verdict(&facts(bin, w, default.as_deref(), &paths, now_s)) {
-                Verdict::Keep => None,
-                Verdict::Stale { why, blocker } => Some(Stale {
+        .filter_map(|w| {
+            let identity = w.identity();
+            let Verdict::Stale { why, mut blocker } =
+                verdict(&facts(bin, w, default.as_deref(), &paths, now_s))
+            else {
+                return None;
+            };
+            let remove = match (blocker.is_none(), identity) {
+                (true, Some(identity)) => Some(Action::Remove {
+                    main: main.path.clone(),
                     path: w.path.clone(),
-                    name: w.label(),
-                    why,
-                    bytes: size(&w.path),
-                    blocker,
+                    identity,
                 }),
-            },
-        )
+                (true, None) => {
+                    blocker = Some(worktree_changed());
+                    None
+                }
+                (false, _) => None,
+            };
+            Some(Stale {
+                path: w.path.clone(),
+                name: w.label(),
+                why,
+                bytes: size(&w.path),
+                blocker,
+                remove,
+            })
+        })
         .collect();
     Some(Repo {
         main: main.path.clone(),
@@ -617,24 +664,66 @@ fn repo(bin: &Path, any: &Path, live: bool, now_s: i64) -> Option<Repo> {
     })
 }
 
+fn worktree_changed() -> String {
+    rust_i18n::t!("cleanup.worktree_changed").into()
+}
+
+fn checked_worktree<'a>(
+    list: &'a [Worktree],
+    main: &Path,
+    path: &Path,
+    identity: &WorktreeIdentity,
+) -> Option<&'a Worktree> {
+    let (primary, linked) = list.split_first()?;
+    if primary.path != main || primary.path == path {
+        return None;
+    }
+    linked.iter().find(|w| {
+        w.path == path && !w.prunable && !w.locked && w.identity().as_ref() == Some(identity)
+    })
+}
+
 /// Removes a linked worktree after checking again everything Check checked:
 /// a commit, a file or an agent may have appeared since. Ok is the bytes freed.
-fn remove(bin: &Path, main: &Path, path: &Path, live: &[String]) -> Result<u64, String> {
+fn remove(
+    bin: &Path,
+    main: &Path,
+    path: &Path,
+    identity: &WorktreeIdentity,
+    live: &[String],
+) -> Result<u64, String> {
     let list = list_worktrees(bin, main).ok_or(rust_i18n::t!("cleanup.cannot_list"))?;
     let at = real(path);
     if list.first().is_none_or(|m| real(&m.path) == at) || real(main) == at {
         return Err(rust_i18n::t!("cleanup.main_stays").into());
     }
+    let worktree = checked_worktree(&list, main, path, identity).ok_or_else(worktree_changed)?;
     let common = common_dir(bin, main).ok_or(rust_i18n::t!("cleanup.cannot_find_repo"))?;
     if live_repos(bin, live).contains(&common) {
         return Err(rust_i18n::t!("cleanup.repo_busy").into());
     }
     let paths: Vec<&Path> = list.iter().map(|w| w.path.as_path()).collect();
-    if let Some(why) = safety(bin, path, &paths).blocker() {
-        return Err(why);
-    }
     let before = size(path);
-    // No --force, so git itself refuses a tree that changed. The branch stays.
+    let default = default_branch(bin, main);
+    match verdict(&facts(
+        bin,
+        worktree,
+        default.as_deref(),
+        &paths,
+        chrono::Utc::now().timestamp(),
+    )) {
+        Verdict::Keep => return Err(worktree_changed()),
+        Verdict::Stale {
+            blocker: Some(why), ..
+        } => return Err(why),
+        Verdict::Stale { blocker: None, .. } => {}
+    }
+    let current = list_worktrees(bin, main).ok_or_else(worktree_changed)?;
+    if holds_worktree(&at, current.iter().map(|w| w.path.as_path())) {
+        return Err(rust_i18n::t!("cleanup.nested").into());
+    }
+    checked_worktree(&current, main, path, identity).ok_or_else(worktree_changed)?;
+    // Git still checks for uncommitted work, and the branch stays.
     output(
         command(bin)
             .arg("-C")
@@ -758,6 +847,7 @@ pub enum Action {
     Remove {
         main: PathBuf,
         path: PathBuf,
+        identity: WorktreeIdentity,
     },
     ShutDownSimulators,
     DeleteUnavailableSimulators,
@@ -772,7 +862,11 @@ pub fn act(a: &Action, live: &[String]) -> Result<u64, String> {
     match a {
         Action::Clean(c) => clean_cache(*c),
         Action::Prune(main) => git(&need("git")?, main, &["worktree", "prune"]).map(|_| 0),
-        Action::Remove { main, path } => remove(&need("git")?, main, path, live),
+        Action::Remove {
+            main,
+            path,
+            identity,
+        } => remove(&need("git")?, main, path, identity, live),
         Action::ShutDownSimulators => {
             run(&need("xcrun")?, &["simctl", "shutdown", "all"]).map(|_| 0)
         }
@@ -787,6 +881,128 @@ pub fn act(a: &Action, live: &[String]) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct TestWorktree {
+        git: PathBuf,
+        root: PathBuf,
+        main: PathBuf,
+        linked: PathBuf,
+    }
+
+    impl TestWorktree {
+        fn new() -> Self {
+            let root = std::env::temp_dir().join(format!(
+                "agentpulse-worktree-{}-{}",
+                std::process::id(),
+                chrono::Utc::now().timestamp_nanos_opt().unwrap(),
+            ));
+            let git = tool("git").expect("git for worktree regression test");
+            std::fs::create_dir(&root).unwrap();
+            let worktree = Self {
+                git,
+                main: root.join("main"),
+                linked: root.join("finished"),
+                root,
+            };
+            std::fs::create_dir(&worktree.main).unwrap();
+            worktree.git(&["init", "-b", "main"]);
+            worktree.git(&["config", "user.name", "Worktree Test"]);
+            worktree.git(&["config", "user.email", "worktree@example.invalid"]);
+            worktree.git(&["config", "commit.gpgSign", "false"]);
+            worktree.git(&["config", "core.hooksPath", "/dev/null"]);
+            worktree.git(&["commit", "--allow-empty", "-m", "Finished work"]);
+            worktree.git(&["branch", "finished"]);
+            worktree.git(&["commit", "--allow-empty", "-m", "Later main commit"]);
+            worktree.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+            worktree.git(&[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/main",
+            ]);
+            worktree.git(&[
+                "worktree",
+                "add",
+                worktree.linked.to_str().unwrap(),
+                "finished",
+            ]);
+            worktree
+        }
+
+        fn git(&self, args: &[&str]) -> String {
+            git(&self.git, &self.main, args).unwrap()
+        }
+
+        fn check(&self) -> Action {
+            let repo = repo(&self.git, &self.main, false, chrono::Utc::now().timestamp()).unwrap();
+            let [row] = repo.stale.as_slice() else {
+                panic!("expected one stale worktree")
+            };
+            assert!(row.blocker.is_none(), "{:?}", row.blocker);
+            row.remove.clone().expect("eligible worktree action")
+        }
+    }
+
+    impl Drop for TestWorktree {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn confirmed_remove_keeps_a_recreated_checkout_with_the_same_branch_and_head() {
+        let w = TestWorktree::new();
+        let action = w.check();
+        let path = w.linked.to_str().unwrap();
+        w.git(&["worktree", "remove", path]);
+        w.git(&["worktree", "add", path, "finished"]);
+        assert!(act(&action, &[]).is_err());
+        assert!(w.linked.is_dir());
+    }
+
+    #[test]
+    fn confirmed_remove_keeps_a_checkout_that_is_no_longer_stale() {
+        let w = TestWorktree::new();
+        let action = w.check();
+        w.git(&["update-ref", "refs/remotes/origin/main", "finished"]);
+        assert!(act(&action, &[]).is_err());
+        assert!(w.linked.is_dir());
+    }
+
+    #[test]
+    fn confirmed_remove_keeps_a_still_eligible_checkout_with_a_new_head() {
+        let w = TestWorktree::new();
+        let action = w.check();
+        let next = w.git(&["rev-parse", "main"]);
+        w.git(&["commit", "--allow-empty", "-m", "New main tip"]);
+        w.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git(&w.git, &w.linked, &["merge", "--ff-only", next.trim()]).unwrap();
+        assert_ne!(action, w.check());
+        assert!(act(&action, &[]).is_err());
+        assert!(w.linked.is_dir());
+    }
+
+    #[test]
+    fn confirmed_remove_checks_lock_and_uncommitted_files() {
+        let w = TestWorktree::new();
+        let action = w.check();
+        let path = w.linked.to_str().unwrap();
+        w.git(&["worktree", "lock", path]);
+        assert!(act(&action, &[]).is_err());
+        assert!(w.linked.is_dir());
+        w.git(&["worktree", "unlock", path]);
+        std::fs::write(w.linked.join("local.txt"), "local work").unwrap();
+        assert!(act(&action, &[]).is_err());
+        assert!(w.linked.join("local.txt").is_file());
+    }
+
+    #[test]
+    fn confirmed_remove_deletes_an_unchanged_checkout_and_keeps_its_branch() {
+        let w = TestWorktree::new();
+        let action = w.check();
+        assert!(act(&action, &[]).is_ok());
+        assert!(!w.linked.exists());
+        w.git(&["show-ref", "--verify", "refs/heads/finished"]);
+    }
 
     /// `git worktree list --porcelain -z`: NUL after each field, and one more after each entry.
     const PORCELAIN: &str = concat!(

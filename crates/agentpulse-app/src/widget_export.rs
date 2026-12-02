@@ -19,13 +19,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use agentpulse_animation::{CPU_SPRINT_ON, CatState, Look, SPRINT_ON, frames};
+use agentpulse_animation::{
+    CPU_SPRINT_ON, CatState, Look, SPRINT_FRAME_MS, SPRINT_ON, SprintRunner, frames,
+};
 use agentpulse_core::{Provider, Reading, SessionStatus, TokenUsage};
 use serde::Serialize;
 
 use crate::collector::Snapshot;
 use crate::format::{self, DASH};
-use crate::settings::{Looks, Settings};
+use crate::settings::{Animation, Looks, Settings};
 
 pub const VERSION: u32 = 1;
 pub const FILE_NAME: &str = "widget.json";
@@ -105,6 +107,12 @@ pub struct Cat {
     pub rows: Vec<String>,
     /// Sprite char to RGBA, for the chars the rows use (clear pixels excluded).
     pub palette: BTreeMap<String, [u8; 4]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runner: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frames: Option<Vec<Vec<String>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -195,6 +203,42 @@ fn cat(state: CatState, look: Look) -> Cat {
         height: sprite.height(),
         rows,
         palette: colors,
+        runner: None,
+        frames: None,
+        frame_ms: None,
+    }
+}
+
+fn sprint_runner_cat(animation: Animation, look: Look) -> Cat {
+    let runner = animation.sprint_runner;
+    let frames = runner.frames();
+    let first = &frames[0];
+    let rows =
+        |s: &agentpulse_animation::Sprite| s.rows().iter().map(|row| (*row).to_owned()).collect();
+    let p = runner.look(look).palette();
+    let palette = [
+        ("o", p.outline),
+        ("b", p.body),
+        ("s", p.shade),
+        ("w", p.belly),
+        ("e", p.eye),
+        ("p", p.accent),
+        ("d", p.dust),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.into(), v))
+    .collect();
+    Cat {
+        state: cat_name(CatState::Sprinting),
+        width: first.width(),
+        height: first.height(),
+        rows: rows(first),
+        palette,
+        runner: Some(runner.id()),
+        frames: animation.enabled.then(|| frames.iter().map(rows).collect()),
+        frame_ms: animation
+            .enabled
+            .then(|| (SPRINT_FRAME_MS / animation.speed).round() as u64),
     }
 }
 
@@ -220,7 +264,7 @@ pub fn placeholder() -> Payload {
         detail: None,
         cleanup: Default::default(),
     };
-    let mut p = payload(&empty, false, &Looks::default());
+    let mut p = payload(&empty, false, &Looks::default(), Animation::default());
     p.today.tokens = DASH.into();
     p.today.cost_note = String::new();
     p.output_rate = DASH.into();
@@ -233,8 +277,10 @@ pub fn print_placeholder() -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn payload(snap: &Snapshot, stopped: bool, looks: &Looks) -> Payload {
+pub fn payload(snap: &Snapshot, stopped: bool, looks: &Looks, animation: Animation) -> Payload {
     let count = |st| snap.sessions.iter().filter(|s| s.status == st).count();
+    let state = overall_cat(snap);
+    let look = looks.get(overall_provider(snap));
     Payload {
         version: VERSION,
         app_version: env!("CARGO_PKG_VERSION").into(),
@@ -257,7 +303,11 @@ pub fn payload(snap: &Snapshot, stopped: bool, looks: &Looks) -> Payload {
             unpriced: snap.today_unpriced_events,
         },
         output_rate: format!("{:.1} tok/s", snap.output_rate),
-        cat: cat(overall_cat(snap), looks.get(overall_provider(snap))),
+        cat: if state == CatState::Sprinting && animation.sprint_runner != SprintRunner::Cat {
+            sprint_runner_cat(animation, look)
+        } else {
+            cat(state, look)
+        },
         sessions: snap
             .sessions
             .iter()
@@ -455,7 +505,15 @@ impl WidgetExporter {
         if sh.quitting {
             return;
         }
-        let new = payload(snap, false, &sh.cats.looks());
+        let new = payload(
+            snap,
+            false,
+            &sh.cats.looks(),
+            Animation {
+                enabled: false,
+                ..sh.cats.animation()
+            },
+        );
         let since = |t: &Option<(Instant, Payload)>| t.as_ref().map(|(at, _)| at.elapsed());
         let last = self.written.as_ref().map(|(_, p)| p);
         if should_write(last, &new, since(&self.written)) {
@@ -505,6 +563,46 @@ mod tests {
     use agentpulse_core::{AgentSession, TokenUsage};
 
     use super::*;
+
+    fn payload(snap: &Snapshot, stopped: bool, looks: &Looks) -> Payload {
+        super::payload(snap, stopped, looks, Animation::default())
+    }
+
+    #[test]
+    fn sprint_runner_payload_has_a_still_for_widgets_and_a_loop_for_phones() {
+        let sprint = snap(&[SessionStatus::Active], SPRINT_ON + 1.0);
+        let idle = snap(&[SessionStatus::Idle], 0.0);
+        let looks = Looks::default();
+        for runner in SprintRunner::ALL
+            .into_iter()
+            .filter(|&r| r != SprintRunner::Cat)
+        {
+            let animation = Animation {
+                sprint_runner: runner,
+                ..Animation::default()
+            };
+            let phone = super::payload(&sprint, false, &looks, animation);
+            assert_eq!(phone.cat.runner, Some(runner.id()));
+            assert_eq!(phone.cat.frame_ms, Some(SPRINT_FRAME_MS as u64));
+            let frames = phone.cat.frames.unwrap();
+            assert_eq!(frames[0], phone.cat.rows);
+            assert_eq!(frames.len(), runner.frames().len());
+            assert_ne!(frames[0], frames[1]);
+            let still = super::payload(
+                &sprint,
+                false,
+                &looks,
+                Animation {
+                    enabled: false,
+                    ..animation
+                },
+            );
+            assert_eq!(still.cat.rows, phone.cat.rows);
+            assert!(still.cat.frames.is_none() && still.cat.frame_ms.is_none());
+            let regular = super::payload(&idle, false, &looks, animation);
+            assert!(regular.cat.runner.is_none() && regular.cat.frames.is_none());
+        }
+    }
 
     fn session(id: &str, status: SessionStatus, path: &str) -> AgentSession {
         AgentSession {

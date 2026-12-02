@@ -42,7 +42,7 @@ struct MacView: View {
                     if freshness != .fresh && !model.removedPairings.contains(id) {
                         SnapshotNotice(freshness: freshness, name: pairing.macName, generatedAt: p.generatedAt, now: now)
                     }
-                    CatView(cat: p.cat, silhouette: false)
+                    CatView(cat: p.cat, silhouette: false, animates: freshness == .fresh && !p.stopped)
                         .frame(height: 120)
                         .frame(maxWidth: .infinity)
                         .padding(8)

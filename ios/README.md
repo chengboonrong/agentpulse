@@ -1,4 +1,4 @@
-# iPhone and iPad app
+# iPhone, iPad and Apple Watch apps
 
 The AgentPulse iPhone and iPad app and its home-screen widgets (SwiftUI, iOS 17+), the phone side of
 [docs/mobile.md](../docs/mobile.md). Local builds are for the simulator, with no team;
@@ -12,11 +12,30 @@ TestFlight builds come from `fastlane beta` (below).
 | `Notifications/` | Notification service extension: decrypts alert text using the shared pairings and Keychain. |
 | `Widget/` | Small and medium widgets for the first paired Mac: `GET down` every 15 minutes through the relay, else the last stored state, always "as of". |
 
-The three targets are `AgentPulse` (app), `AgentPulseWidget` (widgets), and
+The iOS targets are `AgentPulse` (app), `AgentPulseWidget` (widgets), and
 `AgentPulseNotifications` (notification service extension). The app and widgets use
 `macos/Shared/` (the widget payload and views); all three use `link/`'s `AgentPulsePhone`
 (pairing, the relay, the direct connection, the store in the App Group
 `group.io.github.chengboonrong.AgentPulse` with the secrets in the Keychain under that group).
+
+## Apple Watch
+
+The iPhone app embeds `AgentPulseWatch` and `AgentPulseWatchWidget` (watchOS 10+).
+The watch shows the first Mac paired in AgentPulse on its companion iPhone. The app
+shows agent counts, estimated cost and the sprint runner. Add the rectangular
+AgentPulse widget to the Smart Stack or a watch face that supports it. The widget
+shows a still frame and gives agents that need attention priority.
+
+The iPhone forwards its last accepted snapshot via Watch Connectivity. Opening the
+watch app or pulling to refresh asks a reachable iPhone for an update. The watch app
+and widget share the last snapshot on the watch, and mark it last known after the
+existing 75-minute widget age limit. WidgetKit controls refresh timing.
+
+For Simulator testing, pair an iPhone and a watchOS simulator and build the `AgentPulse`
+scheme. Its build products include the watch app in `Debug-watchsimulator`. For device
+signing, enable the existing App Group on both Watch App IDs,
+`io.github.chengboonrong.AgentPulse.phone.watchkitapp` and
+`io.github.chengboonrong.AgentPulse.phone.watchkitapp.Widgets`.
 
 ## Build and run in the simulator
 

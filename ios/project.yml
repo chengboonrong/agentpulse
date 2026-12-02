@@ -1,4 +1,4 @@
-# XcodeGen spec for the iPhone and iPad app and its widgets. `xcodegen generate --spec ios/project.yml
+# XcodeGen spec for AgentPulse on iPhone, iPad and Apple Watch. `xcodegen generate --spec ios/project.yml
 # --project ios` writes AgentPulsePhone.xcodeproj (untracked, like macos/). Local builds
 # are for the simulator, with no team; fastlane/Fastfile switches to automatic signing with
 # the team for TestFlight, so no team id appears here.
@@ -8,6 +8,7 @@ options:
   knownRegions: [en, zh-Hans, zh-Hant, ja, ms]
   deploymentTarget:
     iOS: "17.0"
+    watchOS: "10.0"
   createIntermediateGroups: true
 packages:
   AgentPulseLink:
@@ -31,6 +32,7 @@ targets:
     sources:
       - path: App
         excludes: [Info.plist, AgentPulse.entitlements]
+      - WatchShared/WatchSnapshot.swift
       - ../macos/Shared
       - ../macos/AppIcon.icon
     settings:
@@ -50,6 +52,9 @@ targets:
     dependencies:
       - target: AgentPulseNotifications
       - target: AgentPulseWidget
+      - target: AgentPulseWatch
+        embed: true
+        link: false
       - package: AgentPulseLink
         product: AgentPulseLink
       - package: AgentPulseLink
@@ -97,4 +102,49 @@ targets:
         product: AgentPulsePhone
       - package: AgentPulseLink
         product: AgentPulseLink
+    scheme: {}
+  AgentPulseWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Watch
+      - WatchShared/WatchSnapshot.swift
+      - ../macos/Shared/Payload.swift
+      - ../macos/Shared/CatView.swift
+      - ../macos/Shared/Localizable.xcstrings
+      - ../macos/AppIcon.icon
+    settings:
+      base:
+        PRODUCT_NAME: AgentPulseWatch
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.chengboonrong.AgentPulse.phone.watchkitapp
+        TARGETED_DEVICE_FAMILY: "4"
+        CODE_SIGN_ENTITLEMENTS: WatchShared/AgentPulseWatch.entitlements
+        INFOPLIST_KEY_CFBundleDisplayName: AgentPulse
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: io.github.chengboonrong.AgentPulse.phone
+        INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SKIP_INSTALL: YES
+    dependencies:
+      - target: AgentPulseWatchWidget
+    scheme: {}
+  AgentPulseWatchWidget:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: WatchWidget
+        excludes: [Info.plist]
+      - WatchShared/WatchSnapshot.swift
+      - ../macos/Shared/Payload.swift
+      - ../macos/Shared/CatView.swift
+      - ../macos/Shared/Localizable.xcstrings
+    settings:
+      base:
+        PRODUCT_NAME: AgentPulseWatchWidget
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.chengboonrong.AgentPulse.phone.watchkitapp.Widgets
+        TARGETED_DEVICE_FAMILY: "4"
+        INFOPLIST_FILE: WatchWidget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: WatchShared/AgentPulseWatch.entitlements
+        INFOPLIST_KEY_CFBundleDisplayName: AgentPulse
+        SKIP_INSTALL: YES
     scheme: {}

@@ -25,6 +25,21 @@ struct WidgetPayload: Decodable {
         let rows: [String]
         /// Sprite char to RGBA 0...255.
         let palette: [String: [Int]]
+        let runner: String?
+        let frames: [[String]]?
+        let frameMs: Int?
+
+        var animationFrameInterval: TimeInterval? {
+            guard state == "sprinting", let frameMs, frameMs > 0, let frames, frames.count > 1 else { return nil }
+            return Double(frameMs) / 1000
+        }
+
+        func animationRows(at date: Date) -> [String] {
+            guard let interval = animationFrameInterval, let frames else { return rows }
+            let elapsed = max(0, date.timeIntervalSinceReferenceDate)
+            let phase = elapsed.truncatingRemainder(dividingBy: interval * Double(frames.count))
+            return frames[min(Int(phase / interval), frames.count - 1)]
+        }
     }
 
     /// The fullest plan limit of any agent. Absent from older files and when no agent sent a reading.
@@ -162,6 +177,16 @@ extension WidgetPayload {
 }
 
 extension WidgetPayload.Cat {
+    var localizedDescription: String {
+        switch runner {
+        case "dog": String(localized: "Dog sprinting")
+        case "rabbit": String(localized: "Rabbit sprinting")
+        case "bicycle": String(localized: "Bicycle racing")
+        case "motorbike": String(localized: "Motorbike racing")
+        default: String(localized: "Cat, \(localizedState)")
+        }
+    }
+
     var localizedState: String {
         switch state {
         case "sleeping": String(localized: "sleeping")

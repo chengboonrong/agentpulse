@@ -24,7 +24,7 @@ final class AppModel {
     let client: PhoneClient
     /// Fixtures: no network.
     let offline: Bool
-    var pairings: [Pairing]
+    var pairings: [Pairing] { didSet { updateWatch() } }
     var path: [String] = []
     /// The session shown beside the Mac at regular width: `WidgetPayload.Session.key`.
     var session: String?
@@ -80,12 +80,27 @@ final class AppModel {
     /// PUT or `notify` never lands last.
     @ObservationIgnored private var pairingSyncs: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var refresh: Task<Void, Never>?
+    @ObservationIgnored private var watch: PhoneWatchLink?
 
     init(client: PhoneClient, offline: Bool = false) {
         self.client = client
         self.offline = offline
         pairings = []
-        if !offline { reload() }
+        if !offline {
+            watch = PhoneWatchLink.start()
+            watch?.refresh = { [weak self] in
+                guard let self, let first = self.pairings.first, !self.direct.contains(first.id) else { return }
+                await self.fetch(first.id)
+            }
+            reload()
+        }
+    }
+
+    private func updateWatch() {
+        guard let watch else { return }
+        let first = pairings.first
+        let data = first.flatMap { removedPairings.contains($0.id) ? nil : $0.lastState }
+        watch.update(WatchSnapshot(macName: first?.macName, data: data))
     }
 
     struct StartError: LocalizedError {
@@ -351,7 +366,10 @@ final class AppModel {
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
         } catch {
-            if (error as? PhoneError) == .removed { removedPairings.insert(id) }
+            if (error as? PhoneError) == .removed {
+                removedPairings.insert(id)
+                updateWatch()
+            }
             problems[id] = error.localizedDescription
         }
     }

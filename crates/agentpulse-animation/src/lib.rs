@@ -2,6 +2,7 @@
 //! from agent telemetry. No UI framework dependency.
 
 mod coats;
+mod runners;
 mod sprites;
 
 use std::time::Duration;
@@ -20,6 +21,7 @@ pub const SPRINT_OFF: f32 = 20.0;
 pub const CPU_SPRINT_ON: f32 = 100.0;
 /// Smoothed process-tree CPU below which the CPU no longer keeps the cat sprinting.
 pub const CPU_SPRINT_OFF: f32 = 60.0;
+pub const SPRINT_FRAME_MS: f32 = 50.0;
 
 /// Time constant of the activity moving average.
 const SMOOTHING_SECS: f32 = 2.0;
@@ -219,6 +221,61 @@ pub fn frames(state: CatState) -> &'static [Sprite] {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SprintRunner {
+    #[default]
+    Cat,
+    Dog,
+    Rabbit,
+    Bicycle,
+    Motorbike,
+}
+
+impl SprintRunner {
+    pub const ALL: [Self; 5] = [
+        Self::Cat,
+        Self::Dog,
+        Self::Rabbit,
+        Self::Bicycle,
+        Self::Motorbike,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Cat => "cat",
+            Self::Dog => "dog",
+            Self::Rabbit => "rabbit",
+            Self::Bicycle => "bicycle",
+            Self::Motorbike => "motorbike",
+        }
+    }
+
+    pub fn frames(self) -> &'static [Sprite] {
+        match self {
+            Self::Cat => sprites::SPRINTING,
+            Self::Dog => runners::DOG,
+            Self::Rabbit => runners::RABBIT,
+            Self::Bicycle => runners::BICYCLE,
+            Self::Motorbike => runners::MOTORBIKE,
+        }
+    }
+
+    /// Alternative runners have their own fixed colours. The cat wears its selected coat.
+    pub fn look(self, cat: Look) -> Look {
+        let coat = match self {
+            Self::Cat => return cat,
+            Self::Dog => "cinnamon",
+            Self::Rabbit => "cloud",
+            Self::Bicycle => "mint",
+            Self::Motorbike => "ginger-tabby",
+        };
+        Look {
+            coat: find_coat(coat).expect("runner coat exists"),
+            eye: None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
     /// False when the user disabled animation or macOS Reduce Motion is on: the
@@ -392,6 +449,14 @@ impl CatAnimator {
         }
     }
 
+    pub fn sprite_with_runner(&self, runner: SprintRunner) -> (&'static Sprite, SprintRunner) {
+        if self.state == CatState::Sprinting && self.playing.is_none() {
+            (&runner.frames()[self.frame], runner)
+        } else {
+            (self.sprite(), SprintRunner::Cat)
+        }
+    }
+
     /// Time until the next frame change, or None when nothing will change
     /// without new input (so the caller schedules no timer at all).
     pub fn next_frame_in(&self, motion: Motion) -> Option<Duration> {
@@ -418,7 +483,7 @@ impl CatAnimator {
                 let t = (self.smoothed / SPRINT_ON).clamp(0.0, 1.0);
                 180.0 + (110.0 - 180.0) * t
             }
-            CatState::Sprinting => 50.0,
+            CatState::Sprinting => SPRINT_FRAME_MS,
             CatState::Sitting => 600.0,
             CatState::LookingAround => 500.0,
             CatState::Sleeping => 900.0,
@@ -483,6 +548,39 @@ fn latch(on: bool, value: f32, on_at: f32, off_at: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sprint_runners_replace_only_the_sprint_loop() {
+        let mut animator = CatAnimator::new();
+        for runner in SprintRunner::ALL {
+            assert_eq!(
+                animator.sprite_with_runner(runner).0.rows(),
+                animator.sprite().rows()
+            );
+        }
+        animator.set_input(Some(SessionStatus::Active), 100.0, None);
+        animator.tick(
+            Duration::from_secs(3),
+            Motion {
+                enabled: true,
+                speed: 1.0,
+            },
+        );
+        assert_eq!(animator.state(), CatState::Sprinting);
+        for runner in SprintRunner::ALL {
+            let (sprite, chosen) = animator.sprite_with_runner(runner);
+            assert_eq!(chosen, runner);
+            assert_eq!(sprite.rows(), runner.frames()[animator.frame].rows());
+            assert_eq!(runner.frames().len(), frames(CatState::Sprinting).len());
+            assert!(
+                runner
+                    .frames()
+                    .iter()
+                    .all(|frame| frame.width() == 32 && frame.height() == 16)
+            );
+            assert_ne!(runner.frames()[0].rows(), runner.frames()[1].rows());
+        }
+    }
 
     const ALL: [CatState; 7] = [
         CatState::Sleeping,

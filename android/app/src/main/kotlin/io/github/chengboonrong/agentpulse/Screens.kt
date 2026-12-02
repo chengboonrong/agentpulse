@@ -4,6 +4,11 @@ package io.github.chengboonrong.agentpulse
 
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,6 +51,7 @@ import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaf
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -277,6 +283,7 @@ private fun MacPane(model: AppModel, id: String, selected: String?, back: (() ->
                             .height(120.dp)
                             .background(Palette.stage(), RoundedCornerShape(12.dp))
                             .padding(8.dp),
+                        animates = freshness == SnapshotFreshness.Fresh && !payload.stopped,
                     )
                 }
                 item { Field(stringResource(R.string.needs_you), payload.agents.waiting.toString()) }
@@ -453,8 +460,26 @@ private fun Chip(text: String, color: Color) {
 
 /** The Mac's cat sprite, scaled by whole pixels and centred (macos/Shared's CatView). */
 @Composable
-private fun CatView(cat: WidgetPayload.Cat, modifier: Modifier) {
+private fun CatView(cat: WidgetPayload.Cat, modifier: Modifier, animates: Boolean) {
     val description = cat.description(LocalResources.current)
+    val frames = cat.frames
+    val duration = cat.animationDurationMs
+    val phase = if (animates && frames != null && duration != null) {
+        key(cat.runner, duration) {
+            rememberInfiniteTransition(label = "Sprint runner").animateFloat(
+                initialValue = 0f,
+                targetValue = frames.size.toFloat(),
+                animationSpec = infiniteRepeatable(tween(duration, easing = LinearEasing)),
+                label = "Sprint frame",
+            )
+        }
+    } else null
+    val rows by remember(phase, frames, cat.rows) {
+        derivedStateOf {
+            // Compose jumps to the target with motion disabled. That index selects the still.
+            phase?.value?.toInt()?.let { frames?.getOrNull(it) } ?: cat.rows
+        }
+    }
     Box(modifier.semantics { contentDescription = description }) {
         Canvas(Modifier.fillMaxSize()) {
             val w = cat.width.coerceAtLeast(1).toFloat()
@@ -462,7 +487,7 @@ private fun CatView(cat: WidgetPayload.Cat, modifier: Modifier) {
             val scale = floor(minOf(size.width / w, size.height / h)).coerceAtLeast(1f)
             val ox = floor((size.width - w * scale) / 2)
             val oy = floor((size.height - h * scale) / 2)
-            cat.rows.forEachIndexed { y, row ->
+            rows.forEachIndexed { y, row ->
                 row.forEachIndexed { x, ch ->
                     val c = cat.palette[ch.toString()]?.takeIf { it.size == 4 } ?: return@forEachIndexed
                     drawRect(

@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use agentpulse_animation::{CatAnimator, Motion};
+use agentpulse_animation::{CatAnimator, CatState, Motion, SprintRunner};
 use agentpulse_platform_macos::{MenuLine, StatusItem, reduce_motion};
 use gpui::{Context, Task, prelude::*};
 
@@ -190,6 +190,14 @@ impl Hub {
         self.follow(cx);
     }
 
+    pub fn set_sprint_runner(&mut self, runner: SprintRunner, cx: &mut Context<Self>) {
+        let mut animation = self.settings.animation();
+        animation.sprint_runner = runner;
+        self.settings.set_animation(animation);
+        self.refresh_icon();
+        cx.notify();
+    }
+
     /// Saves the clean-up settings; the collector reads them on its next tick.
     pub fn set_cleanup(&mut self, c: settings::Cleanup, cx: &mut Context<Self>) {
         self.settings.set_cleanup(c);
@@ -237,9 +245,19 @@ impl Hub {
                 if let Err(e) = &result {
                     tracing::warn!(error = %e, "update check failed");
                 }
-                let mut u = hub.settings.updates();
-                u.last_checked_ms = now_ms();
-                hub.settings.set_updates(u);
+                let release = match &result {
+                    Ok(Check::Available(release)) => Some(release),
+                    _ => None,
+                };
+                if hub
+                    .settings
+                    .finish_update_check(now_ms(), release.map(|r| r.version.as_str()))
+                    && let Some(release) = release
+                {
+                    let title = rust_i18n::t!("settings.available", version = &release.version);
+                    let body = rust_i18n::t!("notify.update_body");
+                    agentpulse_platform_macos::notify(&title, &body);
+                }
                 hub.show_check(result, cx);
             })
             .ok();
@@ -417,8 +435,15 @@ impl Hub {
             self.pose = pose;
         }
         let s = self.snapshot.as_ref();
+        let sprite = if pose == Pose::Loop(CatState::Sprinting) {
+            self.cat
+                .sprite_with_runner(self.settings.animation().sprint_runner)
+                .0
+        } else {
+            pose.sprite(&self.cat)
+        };
         let icon = menubar::icon(
-            pose.sprite(&self.cat),
+            sprite,
             menubar::stale(s, self.stopped, now_ms()),
             menubar::waiting(s, self.stopped),
         );

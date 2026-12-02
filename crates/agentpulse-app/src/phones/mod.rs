@@ -33,7 +33,7 @@ use relay::{Relay, Reply};
 use store::Pairing;
 pub use store::State;
 
-use crate::settings::{Looks, PUBLIC_RELAY, Settings};
+use crate::settings::{PUBLIC_RELAY, Settings};
 use crate::widget_export::Payload;
 
 const POLL_WAITING_MS: i64 = 2_000;
@@ -134,7 +134,6 @@ pub struct PhoneLink {
     view: Arc<Mutex<View>>,
     changes: async_channel::Receiver<()>,
     publishing: Arc<AtomicBool>,
-    settings: Settings,
 }
 
 impl PhoneLink {
@@ -158,7 +157,6 @@ impl PhoneLink {
             view: shared.view.clone(),
             changes,
             publishing: shared.publishing.clone(),
-            settings: settings.clone(),
         };
         let dir = dir.to_path_buf();
         thread::Builder::new()
@@ -221,11 +219,6 @@ impl PhoneLink {
     /// True while a phone is paired, so the collector only builds the payload then.
     pub fn wants_payload(&self) -> bool {
         self.publishing.load(Ordering::Relaxed)
-    }
-
-    /// The looks the widget payload uses, so phones get exactly the widget's payload.
-    pub fn looks(&self) -> Looks {
-        self.settings.looks()
     }
 
     pub fn publish(&self, payload: Payload) {

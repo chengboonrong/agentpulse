@@ -44,7 +44,17 @@ data class WidgetPayload(
         val rows: List<String>,
         /** Sprite char to RGBA 0..255. */
         val palette: Map<String, List<Int>>,
-    )
+        val runner: String? = null,
+        val frames: List<List<String>>? = null,
+        @SerialName("frame_ms") val frameMs: Int? = null,
+    ) {
+        val animationDurationMs: Int?
+            get() {
+                val count = frames?.size ?: return null
+                val duration = (frameMs ?: return null).toLong() * count
+                return duration.takeIf { state == "sprinting" && count > 1 && it in 1..Int.MAX_VALUE }?.toInt()
+            }
+    }
 
     @Serializable
     data class Session(
@@ -85,6 +95,12 @@ fun WidgetPayload.Cat.description(resources: android.content.res.Resources) = re
     "sitting" -> R.string.cat_sitting
     "looking_around" -> R.string.cat_looking_around
     "running" -> R.string.cat_running
-    "sprinting" -> R.string.cat_sprinting
+    "sprinting" -> when (runner) {
+        "dog" -> R.string.runner_dog
+        "rabbit" -> R.string.runner_rabbit
+        "bicycle" -> R.string.runner_bicycle
+        "motorbike" -> R.string.runner_motorbike
+        else -> R.string.cat_sprinting
+    }
     else -> R.string.cat_unknown
 })

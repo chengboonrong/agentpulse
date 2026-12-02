@@ -22,8 +22,12 @@ widget shows "AgentPulse isn't running" as text only.
 
 ## Build
 
-Set your Apple Developer team id once (the `OU` of your "Apple Development"
-certificate; `security find-identity -v -p codesigning` lists them):
+Run `scripts/bundle.sh --local` for an ad hoc signed app for your Mac. See the
+[source build instructions](../README.md#build-from-source) for prerequisites.
+
+For a certificate-signed development build, set your Apple Developer team id once.
+It is the `OU` of your "Apple Development" certificate. List your certificates with
+`security find-identity -v -p codesigning`.
 
 ```sh
 echo 'AGENTPULSE_TEAM_ID=XXXXXXXXXX' > macos/signing.local   # untracked
@@ -53,12 +57,12 @@ xcrun notarytool store-credentials agentpulse-notary --apple-id <your Apple ID> 
 ```
 
 (another name: `AGENTPULSE_NOTARY_PROFILE` in the environment or `macos/signing.local`).
-Every build uses the hardened runtime.
+Certificate-signed builds use the hardened runtime.
 
 The script builds the release binary and the Swift targets, assembles
 `target/bundle/AgentPulse.app` (under `$CARGO_TARGET_DIR` when set; the script asks
-`cargo metadata` for the target directory), signs it with the certificate whose OU is that team
-(selected by hash), and verifies the signature. If `codesign` waits on a keychain
+`cargo metadata` for the target directory), signs it, and verifies the signature.
+For certificate-signed builds it selects the certificate by hash. If `codesign` waits on a keychain
 dialog it gives up after two minutes: run the script once in a visible terminal and
 click "Always Allow".
 
@@ -140,9 +144,10 @@ Release checklist:
 3. Publish `v<version>` as a full release (not a pre-release) with the DMG, the zip and
    `appcast.xml` from `target/bundle/`; its notes are what the notice shows:
    `gh release create v<version> --title "AgentPulse v<version>" --notes-file <notes.md> target/bundle/AgentPulse-<version>.{dmg,zip} target/bundle/AgentPulse.dmg target/bundle/appcast.xml`.
-   The version-less `AgentPulse.dmg` is there because the landing page's Download button
-   links to `releases/latest/download/AgentPulse.dmg`.
-4. Smoke-test from the previous version: open it, Check Now, Install Update, and confirm it
+   The landing page and shell installer use the version-less `AgentPulse.dmg`.
+4. Update `version` and `sha256` in [the Homebrew cask](../Casks/agentpulse.rb).
+   Use the SHA-256 printed by `scripts/bundle.sh --release` for the versioned DMG.
+5. Smoke-test from the previous version: open it, Check Now, Install Update, and confirm it
    relaunches as the new version with the menu-bar cat running.
 
 ## How data reaches the widget

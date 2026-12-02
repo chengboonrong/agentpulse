@@ -10,7 +10,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use agentpulse_animation::{CatAnimator, CatState, Ink, Look, Sprite, frames};
+use agentpulse_animation::{CatAnimator, CatState, Ink, Look, SprintRunner, Sprite, frames};
 use agentpulse_core::{AgentSession, ProcessIdentity, Provider, SessionStatus};
 use agentpulse_platform_macos::{MainThreadMarker, MenuAction, StatusItem};
 #[cfg(feature = "screenshot")]
@@ -1625,18 +1625,21 @@ impl AppView {
             )
     }
 
+    fn session_sprite(&self, x: &AgentSession, key: &CatKey) -> (&'static Sprite, Look) {
+        let look = self.settings.looks().get(x.provider);
+        if !x.status.is_live() {
+            return (&frames(CatState::Sleeping)[0], look);
+        }
+        let animator = self.cats.get(key).unwrap_or(&self.empty_cat);
+        let (sprite, runner) = animator.sprite_with_runner(self.settings.animation().sprint_runner);
+        (sprite, runner.look(look))
+    }
+
     /// The cat on its stage: the live animation, or asleep and faded once the
     /// session has ended. It hops once when its cell has just changed rank.
     fn stage(&self, x: &AgentSession, key: &CatKey, w: f32, h: f32, scale: f32, t: Theme) -> Div {
         let ended = !x.status.is_live();
-        let look = self.settings.looks().get(x.provider);
-        let sprite = if ended {
-            &frames(CatState::Sleeping)[0]
-        } else {
-            self.cats
-                .get(key)
-                .map_or(self.empty_cat.sprite(), |c| c.sprite())
-        };
+        let (sprite, look) = self.session_sprite(x, key);
         // Centre the stationary cat; a sprint's speed lines run off the left.
         let cat = div()
             .relative()
@@ -2287,14 +2290,7 @@ impl AppView {
                                 let key = (x.provider, x.session_id.clone());
                                 let r = Ribbon::of(x.status, self.sprinting(x));
                                 let ended = !x.status.is_live();
-                                let sprite = if ended {
-                                    &frames(CatState::Sleeping)[0]
-                                } else {
-                                    self.cats
-                                        .get(&key)
-                                        .map_or(self.empty_cat.sprite(), |c| c.sprite())
-                                };
-                                let look = self.settings.looks().get(x.provider);
+                                let (sprite, look) = self.session_sprite(x, &key);
                                 let view = view.clone();
                                 div()
                                     .id(("session", i))
