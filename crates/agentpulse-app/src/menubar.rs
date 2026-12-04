@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use agentpulse_animation::{
-    CatAnimator, CatState, Palette, Sprite, frames, rasterize, skid_frames, windup_frames,
+    CatAnimator, CatState, Ink, Palette, Sprite, frames, rasterize, skid_frames, windup_frames,
 };
 use agentpulse_core::{AgentSession, Provider, RateLimits, RateWindow, SessionStatus};
 use agentpulse_platform_macos::{MenuAction, MenuImage, MenuLine, WIDEST_TITLE};
@@ -469,8 +469,31 @@ pub struct Icon {
 pub fn icon(sprite: &Sprite, stale: bool, dot: bool, palette: Option<Palette>) -> Icon {
     let (width, height) = (sprite.width() * SCALE, sprite.height() * SCALE);
     let mut rgba = rasterize(sprite, &palette.unwrap_or(MASK), SCALE);
+    if let Some(palette) = palette {
+        // Give the coloured outline an edge that reads against either menu bar tone.
+        let [r, g, b, _] = palette.outline.map(u32::from);
+        let edge = if 299 * r + 587 * g + 114 * b < 128_000 {
+            [224, 228, 236, 255]
+        } else {
+            [25, 28, 34, 255]
+        };
+        for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = (i % width, i / width);
+            if pixel[3] == 0
+                && [
+                    (x.wrapping_sub(1), y),
+                    (x + 1, y),
+                    (x, y.wrapping_sub(1)),
+                    (x, y + 1),
+                ]
+                .into_iter()
+                .any(|(x, y)| sprite.ink(x / SCALE, y / SCALE) == Ink::Outline)
+            {
+                *pixel = edge;
+            }
+        }
+    }
     if dot {
-        let fill = palette.map_or([0, 0, 0, 255], |palette| palette.dust);
         // A 7 px disc with a 2 px clear ring, so it stays apart from a running cat's dust.
         let (cx, cy) = (4.0f32, 4.0f32);
         for y in 0..10 {
@@ -478,7 +501,9 @@ pub fn icon(sprite: &Sprite, stale: bool, dot: bool, palette: Option<Palette>) -
                 let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
                 let i = (y * width + x) * 4;
                 if d <= 3.5 {
-                    rgba[i..i + 4].copy_from_slice(&fill);
+                    // Template icons get the system tint. Coloured icons need their own rim.
+                    let tone = if palette.is_some() && d > 2.5 { 255 } else { 0 };
+                    rgba[i..i + 4].copy_from_slice(&[tone, tone, tone, 255]);
                 } else if d <= 5.5 {
                     rgba[i + 3] = 0;
                 }
@@ -1005,6 +1030,25 @@ mod tests {
         assert_ne!(cream_icon.rgba, black_icon.rgba);
         assert!(cream_icon.rgba.as_chunks::<4>().0.contains(&cream.body));
         assert!(black_icon.rgba.as_chunks::<4>().0.contains(&black.body));
+    }
+
+    #[test]
+    fn coloured_sprint_has_a_two_tone_waiting_dot_and_contrast_edge() {
+        let runner = agentpulse_animation::SprintRunner::Dog;
+        let sprite = &runner.frames()[0];
+        let palette = runner.colour(None).unwrap().look().palette();
+        let plain = rasterize(sprite, &palette, SCALE);
+        let edged = icon(sprite, false, false, Some(palette));
+        let waiting = icon(sprite, false, true, Some(palette));
+        let pixel = |x, y| waiting.rgba.as_chunks::<4>().0[y * waiting.width + x];
+        assert_eq!(pixel(4, 4), [0, 0, 0, 255]);
+        assert_eq!(pixel(1, 4), [255, 255, 255, 255]);
+        assert_eq!(pixel(9, 4)[3], 0);
+        assert!(
+            (0..edged.rgba.len())
+                .step_by(4)
+                .any(|i| { plain[i + 3] == 0 && edged.rgba[i + 3] != 0 && edged.rgba[i] >= 200 })
+        );
     }
 
     #[test]
