@@ -1,9 +1,9 @@
-//! The Cats screen: each agent's coat and eye colour. A click applies the
-//! choice everywhere the cat is drawn and saves it.
+//! Sprint runner and agent cat appearance settings.
 
-use agentpulse_animation::{COATS, Coat, EYES, GROUPS};
+use agentpulse_animation::{COATS, Coat, EYES, GROUPS, SprintRunner};
 use gpui::{ClickEvent, Stateful, Toggled, WeakEntity};
 
+use super::settings::{button, on_hub};
 use super::*;
 
 const PREVIEW_SCALE: f32 = 4.;
@@ -13,7 +13,7 @@ const SWATCH_W: f32 = 104.;
 const EYE_DOT: f32 = 12.;
 
 impl AppView {
-    pub(super) fn cats_screen(&self, t: Theme, this: WeakEntity<Self>) -> impl IntoElement {
+    pub(super) fn appearance_screen(&self, t: Theme, this: WeakEntity<Self>) -> impl IntoElement {
         let agent = self.cats_agent;
         let look = self.settings.looks().get(agent);
         let eyes_text = look.eye.map_or_else(
@@ -21,7 +21,7 @@ impl AppView {
             |e| rust_i18n::t!("cats.named_eyes", colour = eye_name(e.name)).to_string(),
         );
         div()
-            .id("cats")
+            .id("appearance")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -30,7 +30,11 @@ impl AppView {
             .pb(px(sp::XL))
             .flex()
             .flex_col()
-            .child(heading(rust_i18n::t!("cats.title").to_string()))
+            .child(heading(rust_i18n::t!("appearance.title").to_string()))
+            .child(self.sprint_runner_card(look, t))
+            .child(
+                section_label(rust_i18n::t!("appearance.agent_cats").to_string(), t).mt(px(sp::XL)),
+            )
             .child(secondary(&rust_i18n::t!("cats.note"), t).mt(px(sp::XS)))
             .child(
                 div()
@@ -72,7 +76,7 @@ impl AppView {
                             .pb(px(sp::M))
                             .rounded(px(14.))
                             .bg(rgb(t.stage(agent)))
-                            .children(self.preview.iter().map(|a| {
+                            .children(self.preview[..2].iter().map(|a| {
                                 div().ml(px(-cat_overhang(PREVIEW_SCALE))).child(cat(
                                     a.sprite(),
                                     look,
@@ -131,6 +135,121 @@ impl AppView {
                     )
             }))
     }
+
+    fn sprint_runner_card(&self, cat_look: Look, t: Theme) -> Div {
+        let animation = self.settings.animation();
+        let runner = animation.sprint_runner;
+        let selected_colour = runner.colour(animation.runner_colours.get(runner));
+        let look = animation.look_for(runner, cat_look);
+        let (sprite, _) = self.preview[2].sprite_with_runner(runner);
+        let runner_label = rust_i18n::t!("settings.sprint_runner").to_string();
+        let colours_label = rust_i18n::t!("appearance.runner_colour").to_string();
+
+        div()
+            .mt(px(sp::L))
+            .p(px(sp::L))
+            .rounded(px(CELL_RADIUS))
+            .bg(rgb(t.card))
+            .border_2()
+            .border_color(rgb(t.keyline))
+            .flex()
+            .flex_col()
+            .gap(px(sp::S))
+            .child(section_label(runner_label.clone(), t))
+            .child(secondary(&rust_i18n::t!("appearance.sprint_note"), t))
+            .child(
+                div()
+                    .id("sprint-runner")
+                    .role(Role::RadioGroup)
+                    .aria_label(runner_label)
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(sp::XS))
+                    .children(SprintRunner::ALL.into_iter().map(|option| {
+                        let key = format!("settings.runner_{}", option.id());
+                        let label = rust_i18n::t!(&key).to_string();
+                        runner_button("runner", option as usize, &label, option == runner, t)
+                            .on_click(on_hub(&self.hub, move |h, cx| {
+                                h.set_sprint_runner(option, cx)
+                            }))
+                    })),
+            )
+            .child(
+                div()
+                    .mt(px(sp::XS))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(sp::L))
+                    .child(
+                        div()
+                            .id("runner-preview")
+                            .role(Role::Image)
+                            .aria_label(rust_i18n::t!("appearance.sprint_preview").to_string())
+                            .p(px(sp::M))
+                            .rounded(px(12.))
+                            .bg(rgb(t.stage(self.cats_agent)))
+                            .child(cat(sprite, look, PREVIEW_SCALE)),
+                    )
+                    .children(selected_colour.map(|selected| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(sp::XS))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(colours_label.clone()),
+                            )
+                            .child(
+                                div()
+                                    .id("runner-colours")
+                                    .role(Role::RadioGroup)
+                                    .aria_label(colours_label)
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(sp::XS))
+                                    .children(runner.colours().iter().enumerate().map(
+                                        |(i, colour)| {
+                                            let key = format!("appearance.colour_{}", colour.id);
+                                            let label = rust_i18n::t!(&key).to_string();
+                                            let paint = colour.look().palette().body;
+                                            runner_button(
+                                                "runner-colour",
+                                                i,
+                                                &label,
+                                                colour.id == selected.id,
+                                                t,
+                                            )
+                                            .gap(px(sp::XS))
+                                            .child(
+                                                div()
+                                                    .size(px(EYE_DOT))
+                                                    .rounded_full()
+                                                    .bg(rgba(paint))
+                                                    .border_1()
+                                                    .border_color(rgb(t.border)),
+                                            )
+                                            .on_click(
+                                                on_hub(&self.hub, move |h, cx| {
+                                                    h.set_runner_colour(runner, colour.id, cx)
+                                                }),
+                                            )
+                                        },
+                                    )),
+                            )
+                    })),
+            )
+    }
+}
+
+fn runner_button(group: &'static str, id: usize, label: &str, on: bool, t: Theme) -> Stateful<Div> {
+    button((group, id), label, t)
+        .flex()
+        .items_center()
+        .role(Role::RadioButton)
+        .aria_toggled(toggled(on))
+        .when(on, |d| d.bg(rgb(t.selected)).font_weight(FontWeight::BOLD))
 }
 
 /// Applies `look` to `agent`'s cat and saves it.

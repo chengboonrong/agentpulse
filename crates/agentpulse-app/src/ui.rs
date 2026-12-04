@@ -1,5 +1,5 @@
 //! The window: Overview, Sessions (with a session's detail) and Usage screens
-//! over the hub's latest snapshot, and the Cats and Settings screens. Closing
+//! over the hub's latest snapshot, and the Appearance and Settings screens. Closing
 //! it does not quit; the menu bar item and the Dock icon reopen it.
 
 mod charts;
@@ -10,7 +10,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use agentpulse_animation::{CatAnimator, CatState, Ink, Look, SprintRunner, Sprite, frames};
+use agentpulse_animation::{CatAnimator, CatState, Ink, Look, Motion, SPRINT_ON, Sprite, frames};
 use agentpulse_core::{AgentSession, ProcessIdentity, Provider, SessionStatus};
 use agentpulse_platform_macos::{MainThreadMarker, MenuAction, StatusItem};
 #[cfg(feature = "screenshot")]
@@ -435,7 +435,7 @@ enum Screen {
     Sessions,
     Usage,
     Cleanup,
-    Cats,
+    Appearance,
     Phones,
     Settings,
 }
@@ -464,10 +464,10 @@ struct AppView {
     settings: Settings,
     /// Pointer over the Output rate chart, in window coordinates.
     rate_hover: Option<gpui::Point<gpui::Pixels>>,
-    /// Whose cat the Cats screen edits.
+    /// Whose cat the Appearance screen edits.
     cats_agent: Provider,
-    /// The Cats screen's preview: sitting and running.
-    preview: [CatAnimator; 2],
+    /// The Appearance previews: sitting, running and sprinting.
+    preview: [CatAnimator; 3],
     /// Holds keyboard focus when no control does, so Tab reaches the controls.
     focus: FocusHandle,
     /// The Phones screen's relay address and (secure) relay key.
@@ -512,10 +512,22 @@ impl AppView {
             }),
             cx.observe_in(&hub, window, |this, _, window, cx| this.sync(window, cx)),
         ];
-        let preview = [SessionStatus::Idle, SessionStatus::Active].map(|status| {
-            let mut a = CatAnimator::new();
-            a.set_input(Some(status), 0.0, None);
-            a
+        let preview = [
+            (SessionStatus::Idle, 0.0),
+            (SessionStatus::Active, 0.0),
+            (SessionStatus::Active, SPRINT_ON * 2.0),
+        ]
+        .map(|(status, rate)| {
+            let mut animator = CatAnimator::new();
+            animator.set_input(Some(status), rate, None);
+            animator.tick(
+                Duration::from_secs(2),
+                Motion {
+                    enabled: false,
+                    speed: 1.0,
+                },
+            );
+            animator
         });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -649,7 +661,7 @@ impl AppView {
 
     /// Cats currently on screen.
     fn visible_cats(&self) -> Vec<&CatAnimator> {
-        if self.screen == Screen::Cats {
+        if self.screen == Screen::Appearance {
             return self.preview.iter().collect();
         }
         // The Sessions table and a session's profile show live cats too.
@@ -692,7 +704,7 @@ impl AppView {
                 let mut repaint = false;
                 let all = this.cats.values_mut().chain([&mut this.empty_cat]);
                 // The preview only moves while it is on screen.
-                let preview = (this.screen == Screen::Cats).then_some(&mut this.preview);
+                let preview = (this.screen == Screen::Appearance).then_some(&mut this.preview);
                 for cat in all.chain(preview.into_iter().flatten()) {
                     repaint |= cat.tick(dt, motion);
                 }
@@ -812,7 +824,7 @@ async fn screenshot(
         (Provider::OpenCode, "cats-opencode.png"),
     ] {
         this.update(cx, |this, cx| {
-            this.screen = Screen::Cats;
+            this.screen = Screen::Appearance;
             this.cats_agent = agent;
             this.schedule_animation(cx);
             cx.notify();
@@ -1179,7 +1191,12 @@ impl Render for AppView {
                 t,
                 cx,
             ),
-            self.nav(rust_i18n::t!("cats.title").to_string(), Screen::Cats, t, cx),
+            self.nav(
+                rust_i18n::t!("appearance.title").to_string(),
+                Screen::Appearance,
+                t,
+                cx,
+            ),
             self.nav(
                 rust_i18n::t!("phones.title").to_string(),
                 Screen::Phones,
@@ -1209,7 +1226,7 @@ impl Render for AppView {
             .flatten();
         let content = match (self.screen, &hub.snapshot) {
             // Needs no agent data.
-            (Screen::Cats, _) => self.cats_screen(t, view.clone()).into_any_element(),
+            (Screen::Appearance, _) => self.appearance_screen(t, view.clone()).into_any_element(),
             (Screen::Phones, _) => {
                 let phone = settings::PhoneControls {
                     relay: &self.relay_field,
@@ -1632,8 +1649,9 @@ impl AppView {
             return (&frames(CatState::Sleeping)[0], look);
         }
         let animator = self.cats.get(key).unwrap_or(&self.empty_cat);
-        let (sprite, runner) = animator.sprite_with_runner(self.settings.animation().sprint_runner);
-        (sprite, runner.look(look))
+        let animation = self.settings.animation();
+        let (sprite, runner) = animator.sprite_with_runner(animation.sprint_runner);
+        (sprite, animation.look_for(runner, look))
     }
 
     /// The cat on its stage: the live animation, or asleep and faded once the
@@ -2546,7 +2564,7 @@ fn faded(c: Rgba) -> Rgba {
 type Run = (usize, usize, usize, Rgba);
 
 /// A look's sprite as runs, memoised: a pattern costs a pass over every pixel,
-/// and the Cats screen repaints all its swatches on each preview frame.
+/// and the Appearance screen repaints all its swatches on each preview frame.
 fn runs(sprite: &'static Sprite, look: Look) -> Arc<[Run]> {
     type Key = (&'static str, Option<&'static str>, usize);
     static CACHE: LazyLock<Mutex<HashMap<Key, Arc<[Run]>>>> = LazyLock::new(Default::default);

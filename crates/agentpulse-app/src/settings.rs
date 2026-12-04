@@ -4,7 +4,7 @@
 //!
 //! ```json
 //! {"cats": {"claude-code": {"coat": "calico", "eye": "blue"}, "codex": {"coat": "tuxedo", "eye": null}},
-//!  "animation": {"enabled": true, "speed": 1.0, "sprint_runner": "cat"},
+//!  "animation": {"enabled": true, "speed": 1.0, "sprint_runner": "dog", "runner_colours": {"dog": "cream"}},
 //!  "updates": {"auto": true, "last_checked_ms": 0, "dismissed": "0.0.5", "notified": ["0.0.5"]},
 //!  "phones": {"relay": "https://relay.example", "direct": true},
 //!  "cleanup": {"warn_after_hours": 3, "clean_after_hours": 24, "auto_clean": true},
@@ -101,6 +101,55 @@ pub struct Animation {
     pub speed: f32,
     #[serde(serialize_with = "runner_id")]
     pub sprint_runner: SprintRunner,
+    pub runner_colours: RunnerColours,
+}
+
+impl Animation {
+    pub fn look_for(self, runner: SprintRunner, cat: Look) -> Look {
+        runner.look(cat, self.runner_colours.get(runner))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct RunnerColours {
+    dog: Option<&'static str>,
+    rabbit: Option<&'static str>,
+    bicycle: Option<&'static str>,
+    motorbike: Option<&'static str>,
+}
+
+impl RunnerColours {
+    pub fn get(self, runner: SprintRunner) -> Option<&'static str> {
+        match runner {
+            SprintRunner::Cat => None,
+            SprintRunner::Dog => self.dog,
+            SprintRunner::Rabbit => self.rabbit,
+            SprintRunner::Bicycle => self.bicycle,
+            SprintRunner::Motorbike => self.motorbike,
+        }
+    }
+
+    fn set(&mut self, runner: SprintRunner, colour: Option<&'static str>) {
+        match runner {
+            SprintRunner::Cat => {}
+            SprintRunner::Dog => self.dog = colour,
+            SprintRunner::Rabbit => self.rabbit = colour,
+            SprintRunner::Bicycle => self.bicycle = colour,
+            SprintRunner::Motorbike => self.motorbike = colour,
+        }
+    }
+
+    fn parse(values: &Map<String, Value>) -> Self {
+        let mut colours = Self::default();
+        for runner in SprintRunner::ALL {
+            let value = field(Some(values), "animation.runner_colours", runner.id(), |v| {
+                let id = v.as_str()?;
+                runner.colours().iter().find(|c| c.id == id).map(|c| c.id)
+            });
+            colours.set(runner, value);
+        }
+        colours
+    }
 }
 
 fn runner_id<S: serde::Serializer>(
@@ -116,6 +165,7 @@ impl Default for Animation {
             enabled: true,
             speed: 1.0,
             sprint_runner: SprintRunner::Cat,
+            runner_colours: RunnerColours::default(),
         }
     }
 }
@@ -313,6 +363,10 @@ fn parse(bytes: &[u8]) -> Option<(Map<String, Value>, State)> {
                     .find(|runner| runner.id() == id)
             })
             .unwrap_or_default(),
+            runner_colours: field(animation, "animation", "runner_colours", |v| {
+                v.as_object().map(RunnerColours::parse)
+            })
+            .unwrap_or_default(),
         },
         updates: Updates {
             auto: field(updates, "updates", "auto", Value::as_bool).unwrap_or(u.auto),
@@ -507,8 +561,18 @@ impl Settings {
         self.change(Part::Cat(p), |s| s.looks.set(p, look));
     }
 
-    pub fn set_animation(&self, a: Animation) {
-        self.change(Part::Animation, |s| s.animation = a);
+    pub fn update_animation(&self, update: impl FnOnce(&mut Animation)) {
+        self.change(Part::Animation, |s| update(&mut s.animation));
+    }
+
+    pub fn set_sprint_runner(&self, runner: SprintRunner) {
+        self.update_animation(|a| a.sprint_runner = runner);
+    }
+
+    pub fn set_runner_colour(&self, runner: SprintRunner, colour: &'static str) {
+        if runner.colours().iter().any(|c| c.id == colour) {
+            self.update_animation(|a| a.runner_colours.set(runner, Some(colour)));
+        }
     }
 
     pub fn set_updates(&self, u: Updates) {
@@ -790,14 +854,46 @@ mod tests {
     }
 
     #[test]
+    fn runner_colours_stay_with_each_runner_across_selection_changes() {
+        let dir = temp_dir("runner-colour-selection");
+        let settings = Settings::load(&dir);
+        let other_instance = Settings::load(&dir);
+        settings.set_sprint_runner(SprintRunner::Dog);
+        settings.set_runner_colour(SprintRunner::Dog, "cream");
+        other_instance.update_animation(|a| a.speed = 1.5);
+        settings.set_sprint_runner(SprintRunner::Bicycle);
+        settings.set_runner_colour(SprintRunner::Bicycle, "gold");
+        settings.set_runner_colour(SprintRunner::Dog, "gold");
+        settings.set_sprint_runner(SprintRunner::Dog);
+
+        let animation = Settings::load(&dir).animation();
+        assert_eq!(animation.sprint_runner, SprintRunner::Dog);
+        assert_eq!(animation.speed, 1.5);
+        assert_eq!(
+            animation.runner_colours.get(SprintRunner::Dog),
+            Some("cream")
+        );
+        assert_eq!(
+            animation.runner_colours.get(SprintRunner::Bicycle),
+            Some("gold")
+        );
+        assert_eq!(animation.runner_colours.get(SprintRunner::Rabbit), None);
+        assert_eq!(
+            state(r#"{"animation":{"runner_colours":{"rabbit":"gold"}}}"#)
+                .animation
+                .runner_colours
+                .get(SprintRunner::Rabbit),
+            None
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn sprint_runner_defaults_to_cat_and_round_trips() {
         let dir = temp_dir("sprint-runner");
         let settings = Settings::load(&dir);
         assert_eq!(settings.animation().sprint_runner, SprintRunner::Cat);
-        settings.set_animation(Animation {
-            sprint_runner: SprintRunner::Motorbike,
-            ..settings.animation()
-        });
+        settings.set_sprint_runner(SprintRunner::Motorbike);
         assert_eq!(
             Settings::load(&dir).animation().sprint_runner,
             SprintRunner::Motorbike
@@ -854,7 +950,7 @@ mod tests {
             relay: Some("https://relay.example".into()),
             direct: false,
         };
-        s.set_animation(animation);
+        s.update_animation(|a| *a = animation);
         s.set_updates(updates.clone());
         s.set_phones(phones.clone());
         let cleanup = Cleanup {
@@ -953,7 +1049,7 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.join(&kept[1])).unwrap(), corrupt);
         // Corrupted again while running: the save keeps that one too.
         fs::write(dir.join(FILE_NAME), "[1]").unwrap();
-        s.set_animation(Animation::default());
+        s.update_animation(|a| *a = Animation::default());
         let kept = backups(&dir);
         assert_eq!(kept.len(), 3, "{kept:?}");
         let texts: Vec<String> = kept
@@ -977,7 +1073,7 @@ mod tests {
             enabled: false,
             ..Animation::default()
         };
-        s.set_animation(off);
+        s.update_animation(|a| *a = off);
         // The change holds in memory; nothing was written or moved.
         assert_eq!(s.animation(), off);
         assert!(dir.join(FILE_NAME).is_dir());

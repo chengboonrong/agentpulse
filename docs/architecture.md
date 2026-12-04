@@ -44,7 +44,7 @@ and `agentpulse --dump` prints a snapshot as JSON with no window.
 The handoff brief proposed nine crates. One is not created yet because it would be
 empty: `agentpulse-ui`. The UI lives in the app crate: `ui.rs` holds the window, Overview
 and Sessions, `ui/charts.rs` the Usage screen and the session detail, `ui/cats.rs` the
-Cats screen, and `ui/settings.rs` the Settings screen (animation, update check) and the
+Appearance screen, and `ui/settings.rs` the Settings screen (animation, update check) and the
 new-release banner shown on the other screens. Charts are drawn by hand (divs for bars that carry a tooltip, `canvas` for lines
 and dense series); there is no chart library.
 
@@ -171,12 +171,12 @@ Override the directory with `AGENTPULSE_DATA_DIR`.
 | `usage_events` | one row per API response: model, time, five token buckets, estimated cost |
 | `ingest_files` | byte offset per transcript file |
 
-Next to it, `settings.json` (`settings.rs`) has three sections: `cats` (each agent's coat
-and eye colour), `animation` (`enabled`, `speed`) and `updates` (`auto`, `last_checked_ms`,
-`dismissed`). The window, the hub and the widget exporter share one in-memory copy; the
-widget exporter only reads it. It is written by the Cats screen (`cats`), the Settings screen
-(`animation`, `updates.auto`), the banner's Dismiss (`updates.dismissed`), and by the hub
-after every finished update check, automatic or manual (`updates.last_checked_ms`). Each
+Next to it, `settings.json` (`settings.rs`) stores the agent cat styles in `cats`,
+motion, sprint runner and saved runner colours in `animation`, and release checks in
+`updates`. The window, the hub and the widget exporter share one in-memory copy. The
+Appearance screen saves cat styles and runner choices. The Settings screen saves motion
+and `updates.auto`. Dismissing the banner saves `updates.dismissed`, and a finished release
+check saves `updates.last_checked_ms`. Each
 write first takes up the file on disk into memory (so another instance's choices show here
 too), then replaces only what it changed (one agent's entry in `cats`, or the whole
 `animation` or `updates` section) and goes through a temp file and rename. Unknown top-level

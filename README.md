@@ -71,9 +71,9 @@ and the app-not-running state.
 Sprite loops at their real frame timing, on a light and a dark half. The sprint appears only
 under heavy output, with a wind-up when it starts and a skid when it stops.
 
-Choose **Settings → Animation → Sprint runner** for a cat, dog, rabbit, bicycle or motorbike.
-The four alternatives animate on the Mac, on paired phones and on Apple Watch. Widgets
-show a still frame of the selected runner. [Apple Watch setup](ios/README.md#apple-watch)
+Open **Appearance → Sprint runner** to preview a cat, dog, rabbit, bicycle or motorbike.
+Each alternative has three saved colour choices. The selected runner animates on the Mac,
+paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple Watch setup](ios/README.md#apple-watch)
 
 | Running | Wind-up | Sprinting | Skid |
 |:-:|:-:|:-:|:-:|
@@ -100,7 +100,7 @@ show a still frame of the selected runner. [Apple Watch setup](ios/README.md#app
   shows its context size per request and its cumulative estimated cost. Days with no stored
   data are drawn as such, never as zero.
 - Lets you dress each agent's cat: 47 coats (tabbies, calico, colourpoints, a galaxy…)
-  and 7 eye colours, on the Cats screen. The widget follows; the menu-bar cat stays monochrome.
+  and 7 eye colours in **Appearance → Agent cats**. The widget uses the chosen cat appearance.
 - Animates one cat per live agent: sitting when idle, looking around when waiting, running
   when working, and a cartoon-style sprint (spinning legs, speed lines, dust) under heavy
   output.
@@ -212,7 +212,7 @@ cargo test --workspace
 | Animation on/off | The Settings screen. `AGENTPULSE_ANIMATION=on` or `off` overrides it; macOS Reduce Motion always stops it |
 | Animation speed | The Settings screen. `AGENTPULSE_ANIMATION_SPEED=1.5` (0.25 to 3) overrides it |
 | Log level | `AGENTPULSE_LOG=debug` |
-| Cat coats | The **Cats** screen: pick an agent, then a coat and an eye colour. Saved at once to `settings.json` in the data directory |
+| Cat coats | Under **Appearance → Agent cats**, pick an agent, coat and eye colour. Choices are saved to `settings.json` |
 
 ### Claude Code plan limits
 

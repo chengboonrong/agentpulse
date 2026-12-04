@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use agentpulse_animation::{
-    CatAnimator, CatState, Palette, Sprite, frames, rasterize, skid_frames, windup_frames,
+    CatAnimator, CatState, Ink, Palette, Sprite, frames, rasterize, skid_frames, windup_frames,
 };
 use agentpulse_core::{AgentSession, Provider, RateLimits, RateWindow, SessionStatus};
 use agentpulse_platform_macos::{MenuAction, MenuImage, MenuLine, WIDEST_TITLE};
@@ -461,25 +461,51 @@ pub struct Icon {
     pub height: usize,
 }
 
-/// Template bitmap for a sprite at `SCALE`. Every pose uses the full canvas,
+/// Bitmap for a sprite at `SCALE`. Every pose uses the full canvas,
 /// where the stationary cat always sits at the same place, so the cat does not
 /// move when the pose changes. `stale` fades it; `dot` adds the waiting dot in
 /// the top-left corner, clear of the stationary poses and inside the canvas, so
 /// the item keeps its width.
-pub fn icon(sprite: &Sprite, stale: bool, dot: bool) -> Icon {
+pub fn icon(sprite: &Sprite, stale: bool, dot: bool, palette: Option<Palette>) -> Icon {
     let (width, height) = (sprite.width() * SCALE, sprite.height() * SCALE);
-    let mut rgba = rasterize(sprite, &MASK, SCALE);
+    let mut rgba = rasterize(sprite, &palette.unwrap_or(MASK), SCALE);
+    if let Some(palette) = palette {
+        // Give the coloured outline an edge that reads against either menu bar tone.
+        let [r, g, b, _] = palette.outline.map(u32::from);
+        let edge = if 299 * r + 587 * g + 114 * b < 128_000 {
+            [224, 228, 236, 255]
+        } else {
+            [25, 28, 34, 255]
+        };
+        for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = (i % width, i / width);
+            if pixel[3] == 0
+                && [
+                    (x.wrapping_sub(1), y),
+                    (x + 1, y),
+                    (x, y.wrapping_sub(1)),
+                    (x, y + 1),
+                ]
+                .into_iter()
+                .any(|(x, y)| sprite.ink(x / SCALE, y / SCALE) == Ink::Outline)
+            {
+                *pixel = edge;
+            }
+        }
+    }
     if dot {
         // A 7 px disc with a 2 px clear ring, so it stays apart from a running cat's dust.
         let (cx, cy) = (4.0f32, 4.0f32);
         for y in 0..10 {
             for x in 0..10 {
                 let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
-                let a = &mut rgba[(y * width + x) * 4 + 3];
+                let i = (y * width + x) * 4;
                 if d <= 3.5 {
-                    *a = 255;
+                    // Template icons get the system tint. Coloured icons need their own rim.
+                    let tone = if palette.is_some() && d > 2.5 { 255 } else { 0 };
+                    rgba[i..i + 4].copy_from_slice(&[tone, tone, tone, 255]);
                 } else if d <= 5.5 {
-                    *a = 0;
+                    rgba[i + 3] = 0;
                 }
             }
         }
@@ -524,20 +550,23 @@ pub fn preview(dir: &std::path::Path) -> anyhow::Result<()> {
     }
     let mut images: Vec<(String, Icon)> = shots
         .into_iter()
-        .map(|(name, sprite)| (name, icon(sprite, false, false)))
+        .map(|(name, sprite)| (name, icon(sprite, false, false, None)))
         .collect();
     let sitting = &frames(CatState::Sitting)[0];
     let looking = &frames(CatState::LookingAround)[0];
-    images.push(("Sitting-stale".into(), icon(sitting, true, false)));
-    images.push(("LookingAround-dot".into(), icon(looking, false, true)));
-    images.push(("LookingAround-dot-stale".into(), icon(looking, true, true)));
+    images.push(("Sitting-stale".into(), icon(sitting, true, false, None)));
+    images.push(("LookingAround-dot".into(), icon(looking, false, true, None)));
+    images.push((
+        "LookingAround-dot-stale".into(),
+        icon(looking, true, true, None),
+    ));
     images.push((
         "Running-dot".into(),
-        icon(&frames(CatState::Running)[0], false, true),
+        icon(&frames(CatState::Running)[0], false, true, None),
     ));
     images.push((
         "Sprinting-dot".into(),
-        icon(&frames(CatState::Sprinting)[0], false, true),
+        icon(&frames(CatState::Sprinting)[0], false, true, None),
     ));
     let menu = |m: MenuImage| Icon {
         rgba: m.rgba,
@@ -953,12 +982,12 @@ mod tests {
     fn icon_fades_when_stale_and_shows_the_waiting_dot() {
         use SessionStatus::*;
         let sprite = &frames(CatState::LookingAround)[0];
-        let plain = icon(sprite, false, false);
-        let faded = icon(sprite, true, false);
+        let plain = icon(sprite, false, false, None);
+        let faded = icon(sprite, true, false, None);
         let max = |i: &Icon| i.rgba.iter().skip(3).step_by(4).copied().max().unwrap();
         assert_eq!((max(&plain), max(&faded)), (255, 115));
         assert_eq!((faded.width, faded.height), (plain.width, plain.height));
-        let dot = icon(sprite, false, true);
+        let dot = icon(sprite, false, true, None);
         let a = |i: &Icon, x: usize, y: usize| i.rgba[(y * i.width + x) * 4 + 3];
         assert_eq!(
             (a(&plain, 4, 4), a(&dot, 4, 4)),
@@ -990,15 +1019,48 @@ mod tests {
     }
 
     #[test]
+    fn sprint_runner_palette_changes_the_menu_bar_bitmap() {
+        let runner = agentpulse_animation::SprintRunner::Dog;
+        let sprite = &runner.frames()[0];
+        let cream = runner.colour(Some("cream")).unwrap().look().palette();
+        let black = runner.colour(Some("black")).unwrap().look().palette();
+        let cream_icon = icon(sprite, false, false, Some(cream));
+        let black_icon = icon(sprite, false, false, Some(black));
+        assert_eq!((cream_icon.width, cream_icon.height), (64, 32));
+        assert_ne!(cream_icon.rgba, black_icon.rgba);
+        assert!(cream_icon.rgba.as_chunks::<4>().0.contains(&cream.body));
+        assert!(black_icon.rgba.as_chunks::<4>().0.contains(&black.body));
+    }
+
+    #[test]
+    fn coloured_sprint_has_a_two_tone_waiting_dot_and_contrast_edge() {
+        let runner = agentpulse_animation::SprintRunner::Dog;
+        let sprite = &runner.frames()[0];
+        let palette = runner.colour(None).unwrap().look().palette();
+        let plain = rasterize(sprite, &palette, SCALE);
+        let edged = icon(sprite, false, false, Some(palette));
+        let waiting = icon(sprite, false, true, Some(palette));
+        let pixel = |x, y| waiting.rgba.as_chunks::<4>().0[y * waiting.width + x];
+        assert_eq!(pixel(4, 4), [0, 0, 0, 255]);
+        assert_eq!(pixel(1, 4), [255, 255, 255, 255]);
+        assert_eq!(pixel(9, 4)[3], 0);
+        assert!(
+            (0..edged.rgba.len())
+                .step_by(4)
+                .any(|i| { plain[i + 3] == 0 && edged.rgba[i + 3] != 0 && edged.rgba[i] >= 200 })
+        );
+    }
+
+    #[test]
     fn icon_is_a_full_canvas_template_mask() {
-        let still = icon(&frames(CatState::Sitting)[0], false, false);
+        let still = icon(&frames(CatState::Sitting)[0], false, false, None);
         assert_eq!((still.width, still.height), (64, 32));
         assert_eq!(still.rgba.len(), still.width * still.height * 4);
         // Only black, with the eye cut out and dust faint.
         let px = |i: &Icon| i.rgba.as_chunks::<4>().0.to_vec();
         assert!(px(&still).iter().all(|p| p[..3] == [0, 0, 0]));
         assert!(px(&still).iter().any(|p| p[3] == 255));
-        let sprint = icon(&frames(CatState::Sprinting)[0], false, false);
+        let sprint = icon(&frames(CatState::Sprinting)[0], false, false, None);
         assert_eq!((sprint.width, sprint.height), (64, 32));
         assert!(px(&sprint).iter().any(|p| p[3] == 115));
     }
