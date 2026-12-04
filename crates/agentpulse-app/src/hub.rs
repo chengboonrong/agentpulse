@@ -174,26 +174,31 @@ impl Hub {
 
     /// Turns the stored animation on or off, saves it and applies it at once.
     pub fn toggle_animation(&mut self, cx: &mut Context<Self>) {
-        let mut a = self.settings.animation();
-        a.enabled = !a.enabled;
-        self.settings.set_animation(a);
+        self.settings.update_animation(|a| a.enabled = !a.enabled);
         self.refresh_motion();
         self.follow(cx);
     }
 
     /// Saves the animation speed and applies it at once.
     pub fn set_speed(&mut self, speed: f32, cx: &mut Context<Self>) {
-        let mut a = self.settings.animation();
-        a.speed = speed;
-        self.settings.set_animation(a);
+        self.settings.update_animation(|a| a.speed = speed);
         self.refresh_motion();
         self.follow(cx);
     }
 
     pub fn set_sprint_runner(&mut self, runner: SprintRunner, cx: &mut Context<Self>) {
-        let mut animation = self.settings.animation();
-        animation.sprint_runner = runner;
-        self.settings.set_animation(animation);
+        self.settings.set_sprint_runner(runner);
+        self.refresh_icon();
+        cx.notify();
+    }
+
+    pub fn set_runner_colour(
+        &mut self,
+        runner: SprintRunner,
+        colour: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.set_runner_colour(runner, colour);
         self.refresh_icon();
         cx.notify();
     }
@@ -435,20 +440,28 @@ impl Hub {
             self.pose = pose;
         }
         let s = self.snapshot.as_ref();
-        let sprite = if pose == Pose::Loop(CatState::Sprinting) {
-            self.cat
-                .sprite_with_runner(self.settings.animation().sprint_runner)
-                .0
+        let animation = self.settings.animation();
+        let (sprite, runner) = if pose == Pose::Loop(CatState::Sprinting) {
+            self.cat.sprite_with_runner(animation.sprint_runner)
         } else {
-            pose.sprite(&self.cat)
+            (pose.sprite(&self.cat), SprintRunner::Cat)
         };
+        let palette = runner
+            .colour(animation.runner_colours.get(runner))
+            .map(|colour| colour.look().palette());
         let icon = menubar::icon(
             sprite,
             menubar::stale(s, self.stopped, now_ms()),
             menubar::waiting(s, self.stopped),
+            palette,
         );
-        self.item
-            .set_icon(&icon.rgba, icon.width, icon.height, POINTS_HIGH);
+        self.item.set_icon(
+            &icon.rgba,
+            icon.width,
+            icon.height,
+            POINTS_HIGH,
+            palette.is_none(),
+        );
     }
 
     /// Title and rows follow snapshots, not animation frames.

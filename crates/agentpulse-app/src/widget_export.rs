@@ -215,7 +215,7 @@ fn sprint_runner_cat(animation: Animation, look: Look) -> Cat {
     let first = &frames[0];
     let rows =
         |s: &agentpulse_animation::Sprite| s.rows().iter().map(|row| (*row).to_owned()).collect();
-    let p = runner.look(look).palette();
+    let p = animation.look_for(runner, look).palette();
     let palette = [
         ("o", p.outline),
         ("b", p.body),
@@ -566,6 +566,38 @@ mod tests {
 
     fn payload(snap: &Snapshot, stopped: bool, looks: &Looks) -> Payload {
         super::payload(snap, stopped, looks, Animation::default())
+    }
+
+    #[test]
+    fn saved_runner_colour_reaches_the_phone_loop_and_widget_still() {
+        let dir = temp_dir("runner-colour");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join(crate::settings::FILE_NAME),
+            r#"{"animation":{"sprint_runner":"dog","runner_colours":{"dog":"cream"}}}"#,
+        )
+        .unwrap();
+        let settings = Settings::load(&dir);
+        let _ = fs::remove_dir_all(&dir);
+        let sprint = snap(&[SessionStatus::Active], SPRINT_ON + 1.0);
+        let animation = settings.animation();
+        let phone = super::payload(&sprint, false, &settings.looks(), animation);
+        let widget = super::payload(
+            &sprint,
+            false,
+            &settings.looks(),
+            Animation {
+                enabled: false,
+                ..animation
+            },
+        );
+        let cream = agentpulse_animation::find_coat("cream")
+            .unwrap()
+            .palette
+            .body;
+        assert_eq!(phone.cat.palette["b"], cream);
+        assert_eq!(widget.cat.palette, phone.cat.palette);
+        assert_eq!(phone.cat.frames.unwrap()[0], widget.cat.rows);
     }
 
     #[test]

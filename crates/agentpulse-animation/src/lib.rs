@@ -240,6 +240,25 @@ pub enum SprintRunner {
     Motorbike,
 }
 
+/// A named palette for a sprint runner, with a stable key for settings.
+pub struct RunnerColour {
+    pub id: &'static str,
+    coat: &'static str,
+}
+
+impl RunnerColour {
+    const fn new(id: &'static str, coat: &'static str) -> Self {
+        Self { id, coat }
+    }
+
+    pub fn look(&self) -> Look {
+        Look {
+            coat: find_coat(self.coat).expect("runner coat exists"),
+            eye: None,
+        }
+    }
+}
+
 impl SprintRunner {
     pub const ALL: [Self; 5] = [
         Self::Cat,
@@ -269,19 +288,48 @@ impl SprintRunner {
         }
     }
 
-    /// Alternative runners have their own fixed colours. The cat wears its selected coat.
-    pub fn look(self, cat: Look) -> Look {
-        let coat = match self {
-            Self::Cat => return cat,
-            Self::Dog => "cinnamon",
-            Self::Rabbit => "cloud",
-            Self::Bicycle => "mint",
-            Self::Motorbike => "ginger-tabby",
-        };
-        Look {
-            coat: find_coat(coat).expect("runner coat exists"),
-            eye: None,
+    /// The first palette preserves the runner's original colour.
+    pub fn colours(self) -> &'static [RunnerColour] {
+        const DOG: &[RunnerColour] = &[
+            RunnerColour::new("cinnamon", "cinnamon"),
+            RunnerColour::new("cream", "cream"),
+            RunnerColour::new("black", "black"),
+        ];
+        const RABBIT: &[RunnerColour] = &[
+            RunnerColour::new("cloud", "cloud"),
+            RunnerColour::new("fawn", "cream"),
+            RunnerColour::new("slate", "russian-blue"),
+        ];
+        const BICYCLE: &[RunnerColour] = &[
+            RunnerColour::new("mint", "mint"),
+            RunnerColour::new("lilac", "lilac"),
+            RunnerColour::new("gold", "gold"),
+        ];
+        const MOTORBIKE: &[RunnerColour] = &[
+            RunnerColour::new("amber", "ginger-tabby"),
+            RunnerColour::new("graphite", "codex-night"),
+            RunnerColour::new("rose", "pastel-pink"),
+        ];
+        match self {
+            Self::Cat => &[],
+            Self::Dog => DOG,
+            Self::Rabbit => RABBIT,
+            Self::Bicycle => BICYCLE,
+            Self::Motorbike => MOTORBIKE,
         }
+    }
+
+    pub fn colour(self, id: Option<&str>) -> Option<&'static RunnerColour> {
+        let colours = self.colours();
+        colours
+            .iter()
+            .find(|c| Some(c.id) == id)
+            .or(colours.first())
+    }
+
+    /// The cat wears its agent's coat. The other runners use their own palette.
+    pub fn look(self, cat: Look, colour: Option<&str>) -> Look {
+        self.colour(colour).map_or(cat, RunnerColour::look)
     }
 }
 

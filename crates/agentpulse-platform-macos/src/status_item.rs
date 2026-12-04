@@ -1,4 +1,4 @@
-//! A menu bar status item: a template icon, an optional short title, and a
+//! A menu bar status item: an animated icon, an optional short title, and a
 //! menu of rows (informational, or clickable when they carry an action) above
 //! an optional update item, "Open AgentPulse" and "Quit AgentPulse".
 
@@ -274,8 +274,8 @@ pub struct StatusItem {
     update: Retained<NSMenuItem>,
     update_version: RefCell<Option<Option<String>>>,
     /// One image per distinct bitmap, built once.
-    // ponytail: unbounded, fine for the few dozen sprite frames; add eviction if callers vary pixels freely.
-    images: RefCell<HashMap<Vec<u8>, Retained<NSImage>>>,
+    // ponytail: unbounded for the fixed sprite and palette library; add eviction for arbitrary colours.
+    images: RefCell<[HashMap<Vec<u8>, Retained<NSImage>>; 2]>,
     icon: RefCell<Option<Retained<NSImage>>>,
     /// Icon size in points the item length was fitted to.
     fitted: Cell<Option<(f64, f64)>>,
@@ -340,7 +340,7 @@ impl StatusItem {
             cat,
             update,
             update_version: RefCell::new(None),
-            images: RefCell::new(HashMap::new()),
+            images: RefCell::default(),
             icon: RefCell::new(None),
             fitted: Cell::new(None),
             title: RefCell::new(None),
@@ -348,21 +348,28 @@ impl StatusItem {
     }
 
     /// Tightly packed RGBA pixels (`width * height * 4`), shown `points_high`
-    /// points tall as a template image, so macOS tints it for light and dark
-    /// menu bars and for the highlighted state.
-    pub fn set_icon(&self, rgba: &[u8], width: usize, height: usize, points_high: f64) {
+    /// points tall. Template images follow the menu bar's appearance.
+    pub fn set_icon(
+        &self,
+        rgba: &[u8],
+        width: usize,
+        height: usize,
+        points_high: f64,
+        template: bool,
+    ) {
         assert_eq!(rgba.len(), width * height * 4, "icon size");
         let size = NSSize::new(points_high * width as f64 / height as f64, points_high);
-        let cached = self.images.borrow().get(rgba).cloned();
-        let Some(image) = cached.or_else(|| {
-            let image = template_image(rgba, width, height, size)?;
-            self.images
-                .borrow_mut()
-                .insert(rgba.to_vec(), image.clone());
-            Some(image)
-        }) else {
-            return;
+        let image = {
+            let mut images = self.images.borrow_mut();
+            let cache = &mut images[usize::from(template)];
+            cache.get(rgba).cloned().or_else(|| {
+                let image = template_image(rgba, width, height, size)?;
+                image.setTemplate(template);
+                cache.insert(rgba.to_vec(), image.clone());
+                Some(image)
+            })
         };
+        let Some(image) = image else { return };
         if self
             .icon
             .borrow()

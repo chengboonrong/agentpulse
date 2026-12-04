@@ -78,7 +78,7 @@ pub(super) fn app_store_qr() -> crate::phones::Qr {
 }
 
 /// One click handler that calls `f` on the hub, reading its state at click time.
-fn on_hub(
+pub(super) fn on_hub(
     entity: &Entity<Hub>,
     f: impl Fn(&mut Hub, &mut Context<Hub>) + 'static,
 ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
@@ -195,22 +195,6 @@ fn animation_card(hub: &Hub, entity: &Entity<Hub>, t: Theme) -> Div {
             })
             .child(label.to_string())
     });
-    let runner_label = rust_i18n::t!("settings.sprint_runner").to_string();
-    let runners = SprintRunner::ALL
-        .into_iter()
-        .enumerate()
-        .map(|(i, runner)| {
-            let key = format!("settings.runner_{}", runner.id());
-            let label = rust_i18n::t!(&key).to_string();
-            let selected = a.sprint_runner == runner;
-            button(("sprint-runner", i), &label, t)
-                .role(Role::RadioButton)
-                .aria_toggled(toggled(selected))
-                .when(selected, |d| {
-                    d.bg(rgb(t.selected)).font_weight(FontWeight::BOLD)
-                })
-                .on_click(on_hub(entity, move |h, cx| h.set_sprint_runner(runner, cx)))
-        });
     card(t)
         .max_w(px(CARD_MAX_W))
         .gap(px(sp::M))
@@ -248,26 +232,6 @@ fn animation_card(hub: &Hub, entity: &Entity<Hub>, t: Theme) -> Div {
                         .border_1()
                         .border_color(rgb(t.border))
                         .children(speeds),
-                ),
-        )
-        .child(
-            div()
-                .px(px(sp::S))
-                .child(
-                    div()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(runner_label.clone()),
-                )
-                .child(
-                    div()
-                        .id("sprint-runner")
-                        .role(Role::RadioGroup)
-                        .aria_label(runner_label)
-                        .mt(px(sp::XS))
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(sp::XS))
-                        .children(runners),
                 ),
         )
         .children(why.map(|w| secondary(&w, t).px(px(sp::S))))
