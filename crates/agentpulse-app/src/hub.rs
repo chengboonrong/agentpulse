@@ -104,6 +104,14 @@ impl Hub {
             speed = motion.speed,
             "animation settings"
         );
+        // Quitting does not drop the hub, so take the cat out of the Control Strip here.
+        cx.on_app_quit(|hub: &mut Hub, _| {
+            if let Some(bar) = &hub.touch_bar {
+                bar.set_shown(false);
+            }
+            async {}
+        })
+        .detach();
         let cat = CatAnimator::new();
         let mut hub = Hub {
             snapshot: None,

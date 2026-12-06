@@ -10,7 +10,8 @@ license.workspace = true
 [dependencies]
 # NSURLSession's completion handler is a block. The version already in Cargo.lock.
 block2 = "=0.6.2"
-objc2 = "0.6.5"
+# `exception`: the private Touch Bar API's ObjC exceptions are caught, not fatal.
+objc2 = { version = "0.6.5", features = ["exception"] }
 # UserNotifications bindings; already in Cargo.lock through gpui.
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationRequest", "UNNotificationContent", "UNNotificationTrigger"] }
 tracing.workspace = true

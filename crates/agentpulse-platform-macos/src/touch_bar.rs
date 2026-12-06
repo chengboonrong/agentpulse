@@ -8,6 +8,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void};
+use std::panic::AssertUnwindSafe;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
@@ -93,8 +94,9 @@ pub struct TouchBarItem {
 }
 
 impl TouchBarItem {
-    /// Puts an empty item in the Control Strip; `on_tap` runs when it is tapped.
-    /// None when this macOS lacks the private API.
+    /// Registers an empty, hidden item; [`set_shown`](Self::set_shown) puts it in
+    /// the Control Strip. `on_tap` runs when it is tapped. None when this macOS
+    /// lacks the private API or it throws.
     pub fn new(mtm: MainThreadMarker, on_tap: Box<dyn Fn()>) -> Option<TouchBarItem> {
         let Some(presence) = presence_function() else {
             tracing::debug!("no DFRFoundation Control Strip API");
@@ -123,17 +125,22 @@ impl TouchBarItem {
             NSCustomTouchBarItem::initWithIdentifier(NSCustomTouchBarItem::alloc(mtm), identifier);
         item.setView(&button);
         // SAFETY: checked above that the class answers addSystemTrayItem:,
-        // which takes one NSTouchBarItem and returns nothing.
-        let () = unsafe { msg_send![class, addSystemTrayItem: &*item] };
-        let this = TouchBarItem {
+        // which takes one NSTouchBarItem and returns nothing. A private API may
+        // throw on a later macOS: caught, so the app goes on without the item.
+        let added = objc2::exception::catch(AssertUnwindSafe(|| {
+            let () = unsafe { msg_send![class, addSystemTrayItem: &*item] };
+        }));
+        if let Err(e) = added {
+            tracing::debug!(exception = ?e, "addSystemTrayItem: threw");
+            return None;
+        }
+        Some(TouchBarItem {
             item,
             button,
             _tap: tap,
             presence,
             images: RefCell::default(),
-        };
-        this.set_shown(true);
-        Some(this)
+        })
     }
 
     /// Tightly packed RGBA at two pixels per point, shown in colour.
@@ -161,7 +168,12 @@ impl TouchBarItem {
     /// Adds the item to the Control Strip, or takes it out.
     pub fn set_shown(&self, shown: bool) {
         // SAFETY: the identifier is a live NSString (toll-free bridged to CFString).
-        unsafe { (self.presence)(&*self.item.identifier(), shown) };
+        let set = objc2::exception::catch(AssertUnwindSafe(|| unsafe {
+            (self.presence)(&*self.item.identifier(), shown)
+        }));
+        if let Err(e) = set {
+            tracing::debug!(exception = ?e, shown, "Control Strip presence threw");
+        }
     }
 
     /// What VoiceOver says for the item.
@@ -189,7 +201,18 @@ impl Drop for TouchBarItem {
 mod tests {
     use objc2_foundation::NSSize;
 
-    use super::frame_image;
+    use objc2::MainThreadMarker;
+
+    use super::{TouchBarItem, frame_image};
+
+    #[test]
+    fn an_appkit_exception_gives_none_instead_of_aborting() {
+        // libtest runs this off the main thread, where addSystemTrayItem:
+        // throws (it makes an NSWindow): a real exception from the private API.
+        // SAFETY: test only; the marker is a lie on purpose, to make AppKit throw.
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        assert!(TouchBarItem::new(mtm, Box::new(|| {})).is_none());
+    }
 
     #[test]
     fn frames_show_at_two_pixels_per_point_in_colour() {
