@@ -186,6 +186,12 @@ impl Hub {
         self.follow(cx);
     }
 
+    pub fn toggle_touch_bar(&mut self, cx: &mut Context<Self>) {
+        self.settings
+            .update_animation(|a| a.touch_bar = !a.touch_bar);
+        self.follow(cx);
+    }
+
     pub fn set_sprint_runner(&mut self, runner: SprintRunner, cx: &mut Context<Self>) {
         self.settings.set_sprint_runner(runner);
         self.refresh_icon();

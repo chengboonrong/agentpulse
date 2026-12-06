@@ -4,7 +4,7 @@
 //!
 //! ```json
 //! {"cats": {"claude-code": {"coat": "calico", "eye": "blue"}, "codex": {"coat": "tuxedo", "eye": null}},
-//!  "animation": {"enabled": true, "speed": 1.0, "sprint_runner": "dog", "runner_colours": {"dog": "cream"}},
+//!  "animation": {"enabled": true, "speed": 1.0, "sprint_runner": "dog", "runner_colours": {"dog": "cream"}, "touch_bar": true},
 //!  "updates": {"auto": true, "last_checked_ms": 0, "dismissed": "0.0.5", "notified": ["0.0.5"]},
 //!  "phones": {"relay": "https://relay.example", "direct": true},
 //!  "cleanup": {"warn_after_hours": 3, "clean_after_hours": 24, "auto_clean": true},
@@ -102,6 +102,8 @@ pub struct Animation {
     #[serde(serialize_with = "runner_id")]
     pub sprint_runner: SprintRunner,
     pub runner_colours: RunnerColours,
+    /// The cat in the Touch Bar's Control Strip.
+    pub touch_bar: bool,
 }
 
 impl Animation {
@@ -166,6 +168,7 @@ impl Default for Animation {
             speed: 1.0,
             sprint_runner: SprintRunner::Cat,
             runner_colours: RunnerColours::default(),
+            touch_bar: true,
         }
     }
 }
@@ -367,6 +370,8 @@ fn parse(bytes: &[u8]) -> Option<(Map<String, Value>, State)> {
                 v.as_object().map(RunnerColours::parse)
             })
             .unwrap_or_default(),
+            touch_bar: field(animation, "animation", "touch_bar", Value::as_bool)
+                .unwrap_or(a.touch_bar),
         },
         updates: Updates {
             auto: field(updates, "updates", "auto", Value::as_bool).unwrap_or(u.auto),
@@ -886,6 +891,26 @@ mod tests {
             None
         );
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn touch_bar_defaults_on_and_round_trips() {
+        let dir = temp_dir("touch-bar");
+        let settings = Settings::load(&dir);
+        assert!(settings.animation().touch_bar);
+        settings.update_animation(|a| a.touch_bar = false);
+        assert!(!Settings::load(&dir).animation().touch_bar);
+        assert!(
+            state(r#"{"animation":{"enabled":true}}"#)
+                .animation
+                .touch_bar
+        );
+        assert!(
+            state(r#"{"animation":{"touch_bar":"no"}}"#)
+                .animation
+                .touch_bar
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -207,6 +207,14 @@ fn animation_card(hub: &Hub, entity: &Entity<Hub>, t: Theme) -> Div {
             t,
             on_hub(entity, |h, cx| h.toggle_animation(cx)),
         ))
+        .child(switch(
+            "touch-bar",
+            &rust_i18n::t!("settings.touch_bar"),
+            None,
+            a.touch_bar,
+            t,
+            on_hub(entity, |h, cx| h.toggle_touch_bar(cx)),
+        ))
         .child(
             div()
                 .flex()
