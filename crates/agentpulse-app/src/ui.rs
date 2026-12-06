@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use agentpulse_animation::{CatAnimator, CatState, Ink, Look, Motion, SPRINT_ON, Sprite, frames};
 use agentpulse_core::{AgentSession, ProcessIdentity, Provider, SessionStatus};
-use agentpulse_platform_macos::{MainThreadMarker, MenuAction, StatusItem};
+use agentpulse_platform_macos::{MainThreadMarker, MenuAction, StatusItem, TouchBarItem};
 #[cfg(feature = "screenshot")]
 use anyhow::Context as _;
 use gpui::{
@@ -134,6 +134,16 @@ pub fn run(
             MenuItem::action(rust_i18n::t!("common.quit").to_string(), Quit),
         ])]);
         let mtm = MainThreadMarker::new().expect("GPUI runs this on the main thread");
+        let tap = tx.clone();
+        let touch_bar = TouchBarItem::new(
+            mtm,
+            Box::new(move || {
+                tap.try_send(MenuAction::OpenDashboard).ok();
+            }),
+        );
+        if let Some(bar) = &touch_bar {
+            bar.set_shown(settings.animation().touch_bar);
+        }
         let item = StatusItem::new(
             mtm,
             Box::new(move |action| {
@@ -142,7 +152,7 @@ pub fn run(
             &rust_i18n::t!("menubar.open"),
             &rust_i18n::t!("menubar.quit"),
         );
-        let hub = cx.new(|cx| Hub::new(rx, item, settings.clone(), phones, cx));
+        let hub = cx.new(|cx| Hub::new(rx, item, touch_bar, settings.clone(), phones, cx));
         #[cfg(feature = "screenshot")]
         let screenshot = options.screenshot_dir.is_some();
         #[cfg(not(feature = "screenshot"))]
