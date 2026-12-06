@@ -56,7 +56,9 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSStatusBar",
     "NSStatusBarButton",
     "NSStatusItem",
+    "NSCustomTouchBarItem",
     "NSText",
+    "NSTouchBarItem",
     "NSView",
     "NSWorkspace",
 ] }
@@ -64,3 +66,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 [dev-dependencies]
 # Measures a menu row's text in the rows test.
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSStringDrawing"] }
+
+[[test]]
+name = "touch_bar"
+harness = false
