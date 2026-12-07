@@ -14,15 +14,12 @@
     <string name="idle_title">Melahu</string>
     <string name="sessions">Sesi</string>
     <string name="no_sessions">Tiada sesi langsung</string>
-    <string name="today">Hari ini</string>
     <string name="tokens">Token</string>
     <string name="cost">Kos</string>
-    <string name="output_rate">Kadar output</string>
     <string name="remove">Alih keluar</string>
     <string name="remove_mac">Alih keluar %1$s?</string>
     <string name="remove_phone">Telefon ini akan berhenti memaparkan Mac ini dan Mac akan berhenti menghantar data kepadanya.</string>
     <string name="remove_tablet">Tablet ini akan berhenti memaparkan Mac ini dan Mac akan berhenti menghantar data kepadanya.</string>
-    <string name="session_summary">%1$s · %2$s token · %3$s</string>
     <string name="no_selected">Tiada sesi dipilih</string>
     <string name="session_ended">Sesi tamat</string>
     <string name="status">Status</string>
@@ -100,5 +97,15 @@
     <string name="last_known">Status terakhir diketahui</string>
     <string name="mac_quiet">%1$s kali terakhir dikemas kini %2$s. Mac mungkin dalam mod tidur atau di luar talian.</string>
     <string name="mac_unreachable">Tidak dapat menghubungi %1$s. Memaparkan status terakhir yang diketahui dari %2$s.</string>
-    <string name="last_known_counts">Status terakhir diketahui · %1$s</string>
+    <string name="output">Output</string>
+    <string name="est_cost">Anggaran kos</string>
+    <string name="sessions_active">%1$d daripada %2$d aktif</string>
+    <string name="session_tokens">%1$s token</string>
+    <string name="session_cost">anggaran %1$s</string>
+    <string name="bubble_waiting">%1$s sedang menunggu anda.</string>
+    <string name="bubble_waiting_more">%1$s dan %2$d lagi sedang menunggu anda.</string>
+    <string name="bubble_quiet">Semuanya tenang.</string>
+    <plurals name="bubble_working">
+        <item quantity="other">%1$d ejen sedang bekerja.</item>
+    </plurals>
 </resources>

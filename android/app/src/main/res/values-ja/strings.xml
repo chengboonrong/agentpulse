@@ -14,15 +14,12 @@
     <string name="idle_title">アイドル</string>
     <string name="sessions">セッション</string>
     <string name="no_sessions">実行中のセッションはありません</string>
-    <string name="today">今日</string>
     <string name="tokens">トークン</string>
     <string name="cost">コスト</string>
-    <string name="output_rate">出力速度</string>
     <string name="remove">削除</string>
     <string name="remove_mac">%1$s を削除しますか？</string>
     <string name="remove_phone">このスマートフォンにこの Mac が表示されなくなり、Mac からの送信も停止します。</string>
     <string name="remove_tablet">このタブレットにこの Mac が表示されなくなり、Mac からの送信も停止します。</string>
-    <string name="session_summary">%1$s · %2$s トークン · %3$s</string>
     <string name="no_selected">セッションが選択されていません</string>
     <string name="session_ended">セッション終了</string>
     <string name="status">状態</string>
@@ -100,5 +97,15 @@
     <string name="last_known">最後に確認した状態</string>
     <string name="mac_quiet">%1$s の最終更新は %2$sです。スリープ中かオフラインの可能性があります。</string>
     <string name="mac_unreachable">%1$s に接続できません。%2$sの最後に確認した状態を表示しています。</string>
-    <string name="last_known_counts">最後に確認した状態 · %1$s</string>
+    <string name="output">出力</string>
+    <string name="est_cost">推定コスト</string>
+    <string name="sessions_active">%2$d 件中 %1$d 件が稼働中</string>
+    <string name="session_tokens">%1$s トークン</string>
+    <string name="session_cost">%1$s（推定）</string>
+    <string name="bubble_waiting">%1$s があなたを待っています。</string>
+    <string name="bubble_waiting_more">%1$s ほか %2$d 件があなたを待っています。</string>
+    <string name="bubble_quiet">静かです。</string>
+    <plurals name="bubble_working">
+        <item quantity="other">%1$d 件のエージェントが作業中です。</item>
+    </plurals>
 </resources>

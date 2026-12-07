@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class, ExperimentalLayoutApi::class)
 
 package io.github.chengboonrong.agentpulse
 
@@ -11,34 +11,42 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.layout.AnimatedPane
@@ -69,7 +77,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -135,6 +142,8 @@ private fun Panes(model: AppModel) {
 
     NavigableListDetailPaneScaffold(
         navigator = navigator,
+        // The gaps between panes, else the window's (light) background.
+        modifier = Modifier.background(tokens.ground),
         listPane = {
             AnimatedPane {
                 MacsPane(
@@ -172,32 +181,44 @@ private fun Panes(model: AppModel) {
 
 @Composable
 fun MacsPane(model: AppModel, selected: String?, onPick: (String) -> Unit) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.macs)) },
-                actions = {
-                    if (model.pairings.isNotEmpty()) {
-                        TextButton(onClick = { model.pairRequest = PairRequest() }) { Text(stringResource(R.string.pair_mac)) }
-                    }
-                },
-            )
-        },
-    ) { padding ->
+    val t = tokens
+    val pair = { model.pairRequest = PairRequest() }
+    Scaffold(containerColor = t.ground) { padding ->
         val error = model.loadError
-        when {
-            error != null -> Message(padding, stringResource(R.string.cant_read), error)
-            model.pairings.isEmpty() -> Message(
-                padding, stringResource(R.string.no_macs),
-                stringResource(R.string.setup),
-                textAlign = TextAlign.Start,
-            ) {
-                Button(onClick = { model.pairRequest = PairRequest() }) { Text(stringResource(R.string.pair_mac)) }
+        LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Header(
+                    stringResource(R.string.macs),
+                    subtitle = if (error == null && model.pairings.isEmpty()) stringResource(R.string.no_macs) else null,
+                ) {
+                    if (model.pairings.isNotEmpty()) RoundButton(Icons.Filled.Add, stringResource(R.string.pair_mac), pair)
+                }
             }
-            else -> LazyColumn(contentPadding = padding) {
-                items(model.pairings, key = { it.id }) { p ->
-                    MacRow(p, model.problems[p.id], p.id in model.direct, p.id in model.stateTransportFailed, p.id in model.removedPairings, selected = p.id == selected, onClick = { onPick(p.id) })
-                    HorizontalDivider()
+            when {
+                error != null -> item { Message(stringResource(R.string.cant_read), error, Modifier.padding(top = 32.dp)) }
+                model.pairings.isEmpty() -> item {
+                    Column {
+                        SkyBand(Modifier.padding(top = 18.dp)) {
+                            CatView(silhouette(), Modifier.width(188.dp).height(120.dp).rise(0, 6.dp), animates = false)
+                            Bubble(stringResource(R.string.setup), Modifier.rise(1, 0.dp, scaleFrom = 0.96f))
+                        }
+                        Box(
+                            Modifier
+                                .padding(start = 20.dp, end = 20.dp, top = 22.dp)
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .pressable(RoundedCornerShape(24.dp), pair)
+                                .background(t.ink),
+                            contentAlignment = Alignment.Center,
+                        ) { Text(stringResource(R.string.pair_mac), style = Type.button, color = t.card) }
+                    }
+                }
+                else -> itemsIndexed(model.pairings, key = { _, p -> p.id }) { i, p ->
+                    MacRow(
+                        p, model.problems[p.id], p.id in model.direct, p.id in model.stateTransportFailed, p.id in model.removedPairings,
+                        selected = p.id == selected, order = i, onClick = { onPick(p.id) },
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = if (i == 0) 16.dp else 14.dp),
+                    )
                 }
             }
         }
@@ -205,40 +226,62 @@ fun MacsPane(model: AppModel, selected: String?, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun MacRow(pairing: Pairing, problem: String?, direct: Boolean, failed: Boolean, removed: Boolean, selected: Boolean, onClick: () -> Unit) {
+private fun MacRow(pairing: Pairing, problem: String?, direct: Boolean, failed: Boolean, removed: Boolean, selected: Boolean, order: Int, onClick: () -> Unit, modifier: Modifier) {
+    val t = tokens
     val payload = WidgetPayload.decode(pairing.lastState)
     val now by rememberNow(30_000)
-    Column(
-        Modifier
+    val freshness = payload?.let { snapshotFreshness(it.generatedAtMs, now, failed, direct, removed) }
+    Row(
+        modifier
             .fillMaxWidth()
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .rise(order)
+            .pressable(CardShape, onClick)
+            .card(selected)
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(pairing.macName, style = MaterialTheme.typography.titleMedium)
-        if (payload != null) {
-            val freshness = snapshotFreshness(payload.generatedAtMs, now, failed, direct, removed)
-            if (freshness != SnapshotFreshness.Fresh) {
-                Text(stringResource(R.string.last_known), style = MaterialTheme.typography.labelMedium)
-                if (!removed) SnapshotNotice(freshness, pairing.macName, payload.generatedAtMs, now)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(payload.agents.headline(LocalResources.current), style = MaterialTheme.typography.bodyMedium)
-                if (payload.agents.waiting > 0) Chip(stringResource(R.string.need_count, payload.agents.waiting), Palette.need)
-            }
+        Box(Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)).background(skyBrush(t)).padding(6.dp)) {
+            CatView(
+                payload?.cat ?: silhouette(), Modifier.fillMaxSize(),
+                // Still in the list, as on iPhone; the Mac's pane animates.
+                animates = false,
+            )
         }
-        val at = pairing.lastStateAtMs
-        Text(
-            when {
-                problem != null -> problem
-                at != null && now - at < 60_000 -> stringResource(if (direct) R.string.updated_now_direct else R.string.updated_now)
-                at != null -> stringResource(if (direct) R.string.updated_direct else R.string.updated, DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS))
-                else -> stringResource(R.string.waiting_mac)
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(pairing.macName, style = Type.section, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (payload != null) {
+                if (freshness != SnapshotFreshness.Fresh) {
+                    Footer(stringResource(R.string.last_known))
+                    if (!removed && freshness != null) snapshotMessage(freshness, pairing.macName, payload.generatedAtMs, now)?.let { Footer(it) }
+                }
+                CompactPills(payload.agents)
+            }
+            val at = pairing.lastStateAtMs
+            Footer(
+                when {
+                    problem != null -> problem
+                    at != null && now - at < 60_000 -> stringResource(if (direct) R.string.updated_now_direct else R.string.updated_now)
+                    at != null -> stringResource(if (direct) R.string.updated_direct else R.string.updated, DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS))
+                    else -> stringResource(R.string.waiting_mac)
+                },
+            )
+        }
+    }
+}
+
+/** Dot and count only; each read out as "2 working". */
+@Composable
+private fun CompactPills(agents: WidgetPayload.Agents) {
+    val t = tokens
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(
+            Triple(t.needs, agents.waiting, if (agents.waiting == 1) R.string.needs_count else R.string.need_count),
+            Triple(t.working, agents.active, R.string.working_count),
+            Triple(t.idle, agents.idle, R.string.idle_count),
+        ).forEach { (color, n, description) ->
+            val said = stringResource(description, n)
+            StatusPill(color, null, n, Modifier.clearAndSetSemantics { contentDescription = said }, compact = true)
+        }
     }
 }
 
@@ -246,64 +289,107 @@ private fun MacRow(pairing: Pairing, problem: String?, direct: Boolean, failed: 
 
 @Composable
 private fun MacPane(model: AppModel, id: String, selected: String?, back: (() -> Unit)?, onPick: (String) -> Unit) {
+    val t = tokens
     val pairing = model.pairing(id)
     var confirming by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val resources = LocalResources.current
     val now by rememberNow(30_000)
-    Scaffold(topBar = { Bar(pairing?.macName ?: stringResource(R.string.removed), back) }) { padding ->
+    Scaffold(containerColor = t.ground) { padding ->
         if (pairing == null) {
-            Message(padding, stringResource(R.string.removed), "")
+            Column(Modifier.padding(padding)) {
+                Header(stringResource(R.string.removed), back = back)
+                Message(stringResource(R.string.removed), "", Modifier.weight(1f))
+            }
             return@Scaffold
         }
         val payload = WidgetPayload.decode(pairing.lastState)
-        LazyColumn(contentPadding = padding) {
-            model.problems[id]?.let { problem ->
-                item { Text(problem, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+        LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Header(
+                    pairing.macName,
+                    subtitle = payload?.let {
+                        it.agents.headline(resources) + " · " + resources.getString(
+                            if (id in model.direct) R.string.as_of_direct else R.string.as_of_relay,
+                            DateFormat.getTimeFormat(context).format(Date(it.generatedAtMs)),
+                        )
+                    },
+                    back = back,
+                )
             }
+            model.problems[id]?.let { problem -> item { Notice(problem, Modifier.padding(top = 14.dp)) } }
             if (payload == null) {
-                item { Text(stringResource(R.string.first_update), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { Notice(stringResource(R.string.first_update), Modifier.padding(top = 14.dp)) }
             } else {
                 val freshness = snapshotFreshness(payload.generatedAtMs, now, id in model.stateTransportFailed, id in model.direct, id in model.removedPairings)
-                header(if (freshness == SnapshotFreshness.Fresh) payload.agents.headline(resources)
-                    else resources.getString(R.string.last_known_counts, payload.agents.headline(resources)))
                 if (freshness != SnapshotFreshness.Fresh && id !in model.removedPairings) {
-                    item {
-                        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            SnapshotNotice(freshness, pairing.macName, payload.generatedAtMs, now)
+                    item { snapshotMessage(freshness, pairing.macName, payload.generatedAtMs, now)?.let { Notice(it, Modifier.padding(top = 14.dp)) } }
+                }
+                item {
+                    val said = bubble(payload, resources)
+                    SkyBand(Modifier.padding(top = 18.dp)) {
+                        CatView(
+                            payload.cat, Modifier.width(188.dp).height(120.dp).rise(0, 6.dp),
+                            animates = freshness == SnapshotFreshness.Fresh && !payload.stopped,
+                        )
+                        Bubble(
+                            said, Modifier.rise(4, 0.dp, scaleFrom = 0.96f),
+                            prefix = if (freshness == SnapshotFreshness.Fresh) null else stringResource(R.string.last_known),
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(9.dp),
+                        ) {
+                            StatusPill(t.needs, stringResource(R.string.needs_you), payload.agents.waiting, Modifier.rise(5, 6.dp))
+                            StatusPill(t.working, stringResource(R.string.working_title), payload.agents.active, Modifier.rise(6, 6.dp))
+                            StatusPill(t.idle, stringResource(R.string.idle_title), payload.agents.idle, Modifier.rise(7, 6.dp))
                         }
                     }
                 }
                 item {
-                    CatView(
-                        payload.cat,
+                    Row(
                         Modifier
-                            .padding(horizontal = 16.dp)
+                            .padding(start = 20.dp, end = 20.dp, top = 22.dp)
                             .fillMaxWidth()
-                            .height(120.dp)
-                            .background(Palette.stage(), RoundedCornerShape(12.dp))
-                            .padding(8.dp),
-                        animates = freshness == SnapshotFreshness.Fresh && !payload.stopped,
+                            .rise(1)
+                            .card()
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        Metric(stringResource(R.string.tokens), payload.today.tokens)
+                        Metric(stringResource(R.string.est_cost), payload.today.cost)
+                        Metric(stringResource(R.string.output), payload.localizedOutputRate(resources))
+                    }
+                }
+                item {
+                    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 36.dp, bottom = 2.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                        Text(stringResource(R.string.sessions), Modifier.weight(1f), style = Type.section, color = t.ink)
+                        Footer(stringResource(R.string.sessions_active, payload.agents.waiting + payload.agents.active, payload.agents.waiting + payload.agents.active + payload.agents.idle))
+                    }
+                }
+                itemsIndexed(payload.sessions) { i, s ->
+                    SessionRow(s, s.key == selected, order = i + 2, Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)) { onPick(s.key) }
+                }
+                if (payload.today.costNote.isNotEmpty()) item {
+                    Footer(
+                        payload.today.localizedCostNote(resources),
+                        Modifier.padding(start = 20.dp, end = 20.dp, top = 36.dp).fillMaxWidth(), textAlign = TextAlign.Center,
                     )
                 }
-                item { Field(stringResource(R.string.needs_you), payload.agents.waiting.toString()) }
-                item { Field(stringResource(R.string.working_title), payload.agents.active.toString()) }
-                item { Field(stringResource(R.string.idle_title), payload.agents.idle.toString()) }
-                footer(resources.getString(if (id in model.direct) R.string.as_of_direct else R.string.as_of_relay, DateFormat.getTimeFormat(context).format(Date(payload.generatedAtMs))))
-                header(resources.getString(R.string.sessions))
-                if (payload.sessions.isEmpty()) {
-                    item { Text(stringResource(R.string.no_sessions), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-                items(payload.sessions) { s -> SessionRow(s, s.key == selected) { onPick(s.key) } }
-                header(resources.getString(R.string.today))
-                item { Field(stringResource(R.string.tokens), payload.today.tokens) }
-                item { Field(stringResource(R.string.cost), payload.today.cost) }
-                item { Field(stringResource(R.string.output_rate), payload.localizedOutputRate(resources)) }
-                if (payload.today.costNote.isNotEmpty()) footer(payload.today.localizedCostNote(resources))
             }
             item {
-                TextButton(onClick = { confirming = true }, Modifier.padding(8.dp)) {
-                    Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error)
+                Row(
+                    Modifier
+                        .padding(start = 20.dp, end = 20.dp, top = 22.dp)
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .pressable(RoundedCornerShape(24.dp)) { confirming = true }
+                        .background(t.removeBg),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Delete, contentDescription = null, Modifier.size(18.dp), tint = t.ink)
+                    Text(stringResource(R.string.remove), Modifier.padding(start = 7.dp), style = Type.button, color = t.ink)
                 }
             }
         }
@@ -324,139 +410,183 @@ private fun MacPane(model: AppModel, id: String, selected: String?, back: (() ->
     }
 }
 
+/** What the cat says, first match wins: someone waiting, agents working, all idle, none. */
+private fun bubble(payload: WidgetPayload, r: android.content.res.Resources): String {
+    val a = payload.agents
+    return when {
+        a.waiting > 0 -> payload.sessions.firstOrNull { it.status == "Waiting" }?.project?.let {
+            if (a.waiting == 1) r.getString(R.string.bubble_waiting, it) else r.getString(R.string.bubble_waiting_more, it, a.waiting - 1)
+        } ?: r.getString(if (a.waiting == 1) R.string.needs_count else R.string.need_count, a.waiting)
+        a.active > 0 -> r.getQuantityString(R.plurals.bubble_working, a.active, a.active)
+        a.idle > 0 -> r.getString(R.string.bubble_quiet)
+        else -> r.getString(R.string.no_sessions)
+    }
+}
+
 @Composable
-private fun SessionRow(s: WidgetPayload.Session, selected: Boolean, onClick: () -> Unit) {
-    val (color, status) = Palette.ribbon(s.status, LocalResources.current)
+private fun RowScope.Metric(label: String, value: String) {
+    val t = tokens
+    Column(Modifier.weight(1f)) {
+        Text(label, style = Type.label, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText(
+            value, Modifier.padding(top = 5.dp), style = Type.metric.copy(color = t.ink), maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 15.sp, maxFontSize = 25.sp),
+        )
+    }
+}
+
+@Composable
+private fun SessionRow(s: WidgetPayload.Session, selected: Boolean, order: Int, modifier: Modifier, onClick: () -> Unit) {
+    val t = tokens
+    val resources = LocalResources.current
+    val (dot, status) = sessionStatus(s.status, resources)
     val now by rememberNow(1000)
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .rise(order)
+            .pressable(CardShape, onClick)
+            .card(selected)
+            .padding(horizontal = 20.dp, vertical = 18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(s.project, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            s.startedAtMs?.let {
-                Text(elapsed(now - it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Chip(status, color)
+            StatusPill(dot, status, null, horizontal = 12.dp, vertical = 8.dp)
+            Spacer(Modifier.width(16.dp))
+            Badge(s)
             Text(
-                stringResource(R.string.session_summary, s.model, s.tokens, s.cost), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                s.project, Modifier.padding(start = 7.dp), style = Type.section, color = t.ink,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+        }
+        // Wraps rather than clips at large font sizes.
+        FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.session_tokens, s.tokens), style = Type.note, color = t.muted, maxLines = 1)
+            Text(estimate(s.cost), style = Type.note, color = t.muted, maxLines = 1)
+            s.startedAtMs?.let { Text(elapsed(now - it), style = Type.note, color = t.muted, maxLines = 1) }
         }
     }
 }
+
+/** The project's first letter on its model's tint; read out as the model. Grows with the font. */
+@Composable
+private fun Badge(s: WidgetPayload.Session) {
+    Box(
+        Modifier
+            .defaultMinSize(18.dp, 18.dp)
+            .background(badgeTint(s.model), RoundedCornerShape(5.dp))
+            .clearAndSetSemantics { contentDescription = s.model }
+            .padding(horizontal = 4.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(s.project.take(1).uppercase(), style = Type.badge, color = BadgeInk)
+    }
+}
+
+/** "$4.10 est.", or the payload's bare "—" when there is no price. */
+@Composable
+private fun estimate(cost: String) = if (cost == "—") cost else stringResource(R.string.session_cost, cost)
 
 // MARK: A session
 
 @Composable
 private fun SessionPane(model: AppModel, mac: String, key: String?, back: (() -> Unit)?) {
+    val t = tokens
     val payload = WidgetPayload.decode(model.pairing(mac)?.lastState)
     val s = payload?.sessions?.firstOrNull { it.key == key }
-    Scaffold(topBar = { Bar(s?.project ?: "", back) }) { padding ->
-        when {
-            key == null -> Message(padding, stringResource(R.string.no_selected), "")
-            s == null -> Message(padding, stringResource(R.string.session_ended), "")
-            else -> {
-                val (color, status) = Palette.ribbon(s.status, LocalResources.current)
-                val now by rememberNow(1000)
-                val context = LocalContext.current
-                val resources = LocalResources.current
-                LazyColumn(contentPadding = padding) {
-                    item {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.status), Modifier.weight(1f))
-                            Chip(status, color)
-                        }
-                    }
-                    item { Field(stringResource(R.string.model), s.model) }
-                    s.startedAtMs?.let { item { Field(stringResource(R.string.running_for), elapsed(now - it)) } }
-                    item { Field(stringResource(R.string.tokens), s.tokens) }
-                    item { Field(stringResource(R.string.cost), s.cost) }
-                    footer(resources.getString(R.string.as_of, DateFormat.getTimeFormat(context).format(Date(payload.generatedAtMs))))
+    Scaffold(containerColor = t.ground) { padding ->
+        if (s == null) {
+            Column(Modifier.padding(padding)) {
+                Header("", back = back)
+                Message(stringResource(if (key == null) R.string.no_selected else R.string.session_ended), "", Modifier.weight(1f))
+            }
+            return@Scaffold
+        }
+        val resources = LocalResources.current
+        val (dot, status) = sessionStatus(s.status, resources)
+        val now by rememberNow(1000)
+        val context = LocalContext.current
+        LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item { Header(s.project, back = back) }
+            item {
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp).fillMaxWidth().rise(0).card().padding(horizontal = 20.dp, vertical = 6.dp)) {
+                    Field(stringResource(R.string.status)) { StatusPill(dot, status, null, horizontal = 12.dp, vertical = 8.dp) }
+                    Field(stringResource(R.string.model), s.model)
+                    s.startedAtMs?.let { Field(stringResource(R.string.running_for), elapsed(now - it)) }
+                    Field(stringResource(R.string.tokens), s.tokens)
+                    Field(stringResource(R.string.cost), estimate(s.cost), last = true)
                 }
+            }
+            item {
+                Footer(
+                    resources.getString(R.string.as_of, DateFormat.getTimeFormat(context).format(Date(payload.generatedAtMs))),
+                    Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SnapshotNotice(freshness: SnapshotFreshness, name: String, generatedAtMs: Long, now: Long) {
+private fun Field(label: String, value: String, last: Boolean = false) =
+    Field(label, last) { Text(value, style = Type.section.copy(fontFeatureSettings = "tnum"), color = tokens.ink, textAlign = TextAlign.End) }
+
+/** A row of the session card: muted label, value at the end, a hairline under all but the last. */
+@Composable
+private fun Field(label: String, last: Boolean = false, value: @Composable () -> Unit) {
+    val t = tokens
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f).padding(end = 12.dp), style = Type.subtitle, color = t.muted)
+        value()
+    }
+    if (!last) HorizontalDivider(color = t.border)
+}
+
+@Composable
+private fun snapshotMessage(freshness: SnapshotFreshness, name: String, generatedAtMs: Long, now: Long): String? {
     val relative = DateUtils.getRelativeTimeSpanString(generatedAtMs, now, DateUtils.MINUTE_IN_MILLIS).toString()
-    val message = when (freshness) {
-        SnapshotFreshness.Fresh -> return
+    return when (freshness) {
+        SnapshotFreshness.Fresh -> null
         SnapshotFreshness.MacQuiet -> stringResource(R.string.mac_quiet, name, relative)
         SnapshotFreshness.Unreachable -> stringResource(R.string.mac_unreachable, name, relative)
     }
-    Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 // MARK: Parts
 
+/** A centred title and muted text, for a pane with nothing else to show. */
 @Composable
-private fun Bar(title: String, back: (() -> Unit)?) {
-    TopAppBar(
-        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        navigationIcon = {
-            if (back != null) {
-                IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) }
-            }
-        },
-    )
-}
-
-@Composable
-fun Message(padding: androidx.compose.foundation.layout.PaddingValues, title: String, text: String, textAlign: TextAlign = TextAlign.Unspecified, action: @Composable () -> Unit = {}) {
+fun Message(title: String, text: String, modifier: Modifier = Modifier) {
+    val t = tokens
     Column(
-        Modifier.fillMaxSize().padding(padding).padding(32.dp),
+        modifier.fillMaxWidth().padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge)
-        if (text.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = textAlign)
-        }
-        Spacer(Modifier.height(16.dp))
-        action()
+        Text(title, style = Type.section, color = t.ink, textAlign = TextAlign.Center)
+        if (text.isNotEmpty()) Text(text, Modifier.padding(top = 8.dp), style = Type.subtitle, color = t.muted, textAlign = TextAlign.Center)
     }
 }
 
+/** The sleeping cat as a grey silhouette, for a Mac that hasn't sent its first update. */
 @Composable
-private fun Field(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text(label, Modifier.weight(1f))
-        Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun silhouette(): WidgetPayload.Cat {
+    val c = tokens.idle
+    return remember(c) {
+        WidgetPayload.Cat(
+            state = "sleeping", width = 32, height = SLEEPING.size,
+            rows = SLEEPING.map { row -> row.map { if (it == '.') '.' else 'g' }.joinToString("") },
+            palette = mapOf("g" to listOf((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt(), 255)),
+        )
     }
 }
 
-private fun LazyListScope.header(text: String) = item {
-    Text(
-        text, Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
-        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-    )
-}
-
-private fun LazyListScope.footer(text: String) = item {
-    Text(
-        text, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
-private fun Chip(text: String, color: Color) {
-    Text(
-        text,
-        Modifier.background(color, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 1.dp),
-        color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
-    )
-}
+/** The Mac's sleeping cat (crates/agentpulse-app's sprite), its outline only. */
+private val SLEEPING = listOf(
+    "......................o....o....", ".............o..oooooobo..obo...", "............osoosbbsbbbboobbo...",
+    "...........oobsbbsbbsbbbbbbbbo..", "..........obbbbbbbbbbbbbbeebbo..", "..........obbbbbbbbbbbbbbbwwpo..",
+    "..........obbbbbbbbbbbbbbbboo...", "..........obbbwwwbbbbwwwbbbo....", "...........osssbbwwwwbsssoo.....",
+    "............ooosssssssooo.......", "...............ooooooo..........",
+)
 
 /** The Mac's cat sprite, scaled by whole pixels and centred (macos/Shared's CatView). */
 @Composable
@@ -505,9 +635,6 @@ object Palette {
     val need = Color(0xFFD92D6A)
     val work = Color(0xFF2F6FE0)
     val idle = Color(0xFF6E737B)
-
-    @Composable
-    fun stage() = if (isSystemInDarkTheme()) Color(0xFF30263A) else Color(0xFFF1EAF3)
 
     fun ribbon(status: String, resources: android.content.res.Resources) = when (status) {
         "Waiting" -> need to resources.getString(R.string.needs_lower)

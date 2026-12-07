@@ -14,15 +14,12 @@
     <string name="idle_title">Idle</string>
     <string name="sessions">Sessions</string>
     <string name="no_sessions">No live sessions</string>
-    <string name="today">Today</string>
     <string name="tokens">Tokens</string>
     <string name="cost">Cost</string>
-    <string name="output_rate">Output rate</string>
     <string name="remove">Remove</string>
     <string name="remove_mac">Remove %1$s?</string>
     <string name="remove_phone">This phone stops showing this Mac, and the Mac stops sending to it.</string>
     <string name="remove_tablet">This tablet stops showing this Mac, and the Mac stops sending to it.</string>
-    <string name="session_summary">%1$s · %2$s tokens · %3$s</string>
     <string name="no_selected">No Session Selected</string>
     <string name="session_ended">Session Ended</string>
     <string name="status">Status</string>
@@ -105,5 +102,16 @@
     <string name="last_known">Last known</string>
     <string name="mac_quiet">%1$s last updated %2$s. It may be asleep or offline.</string>
     <string name="mac_unreachable">Can\'t reach %1$s. Showing its last known status from %2$s.</string>
-    <string name="last_known_counts">Last known · %1$s</string>
+    <string name="output">Output</string>
+    <string name="est_cost">Est. cost</string>
+    <string name="sessions_active">%1$d of %2$d active</string>
+    <string name="session_tokens">%1$s tokens</string>
+    <string name="session_cost">%1$s est.</string>
+    <string name="bubble_waiting">%1$s is waiting for you.</string>
+    <string name="bubble_waiting_more">%1$s and %2$d more are waiting for you.</string>
+    <string name="bubble_quiet">All quiet.</string>
+    <plurals name="bubble_working">
+        <item quantity="one">%1$d agent working.</item>
+        <item quantity="other">%1$d agents working.</item>
+    </plurals>
 </resources>

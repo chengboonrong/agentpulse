@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentPulse — Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --ground: #f0eef3;
+      --ink: #171516;
+      --muted: #929093;
+      --sky-top: #75a9ef;
+      --sky-mid: #c7e0f3;
+      --sky-bot: #f4f2ec;
+      --sky-border: #f5f3ec;
+      --bubble: #f1f0e9;
+      --pill: #f0f0e7;
+      --card: #faf8fa;
+      --chip: #fafafa;
+      --border: #d7d5d8;
+      --meter-track: #e2e0e5;
+      --meter-tick: #8c8a8d;
+      --meter-high: #d9534f;
+      --dot-waiting: #f0b429;
+      --dot-working: #2da67a;
+      --dot-idle: #a6a5a8;
+      --dot-error: #d75353;
+      --badge-opus: #b8a8dc;
+      --badge-gpt5: #a6d8d0;
+      --badge-sonnet: #f0d8a8;
+      --badge-haiku: #f0b429;
+      --remove-bg: #d7b8b5;
+      --bar-bg: #c9e7e1;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      background-color: var(--ground);
+      color: var(--ink);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 24px 12px;
+    }
+
+    .phone-frame {
+      width: 390px;
+      background-color: var(--ground);
+      border: 1px solid var(--border);
+      border-radius: 48px;
+      box-shadow: 0 24px 48px rgba(23, 21, 22, 0.08);
+      overflow: hidden;
+      padding-top: 14px;
+      padding-bottom: 12px;
+    }
+
+    /* Header */
+    .header {
+      position: relative;
+      padding: 14px 20px 0 70px;
+      min-height: 62px;
+    }
+
+    .back-btn {
+      position: absolute;
+      top: 2px;
+      left: 20px;
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      background-color: var(--card);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      cursor: pointer;
+      transition: transform 120ms ease, border-color 150ms ease;
+    }
+
+    .back-btn svg {
+      width: 16px;
+      height: 16px;
+      transition: transform 140ms ease;
+    }
+
+    .back-btn:hover svg {
+      transform: translateX(-2px);
+    }
+
+    .back-btn:active {
+      transform: scale(0.96);
+    }
+
+    .title {
+      font-size: 30px;
+      line-height: 36px;
+      font-weight: 600;
+      letter-spacing: -0.6px;
+      color: var(--ink);
+    }
+
+    .subtitle {
+      margin-top: 4px;
+      font-size: 15px;
+      line-height: 21px;
+      font-weight: 400;
+      color: var(--muted);
+    }
+
+    /* Sky Band */
+    .sky-band-wrap {
+      margin: 18px 12px 0;
+      border-radius: 44px;
+      border: 10px solid var(--sky-border);
+      height: 700px;
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 52%, var(--sky-bot) 100%);
+    }
+
+    .sky-gradient-anim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 52%, var(--sky-bot) 100%);
+      transform: scale(1.02);
+      animation: skySettle 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes skySettle {
+      to {
+        transform: scale(1);
+      }
+    }
+
+    .cat-stage {
+      position: absolute;
+      top: 246px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 188px;
+      height: 205px;
+      z-index: 2;
+      will-change: transform;
+    }
+
+    .cat-sprite {
+      width: 188px;
+      height: 205px;
+      display: block;
+      opacity: 0;
+      transform: translateY(6px);
+      animation: catLand 300ms steps(1, end) 100ms forwards, catRise 300ms cubic-bezier(0.22, 1, 0.36, 1) 100ms forwards;
+    }
+
+    @keyframes catLand {
+      to { opacity: 1; }
+    }
+
+    @keyframes catRise {
+      to { transform: translateY(0); }
+    }
+
+    /* Speech Bubble */
+    .speech-bubble {
+      position: absolute;
+      top: 390px;
+      right: 28px;
+      width: 285px;
+      background-color: var(--bubble);
+      border-radius: 22px;
+      padding: 18px 22px;
+      font-size: 16px;
+      line-height: 23px;
+      font-weight: 500;
+      color: var(--ink);
+      z-index: 3;
+      transform-origin: 24px 100%;
+      opacity: 0;
+      transform: scale(0.96);
+      animation: bubbleIn 220ms cubic-bezier(0.22, 1, 0.36, 1) 450ms forwards;
+    }
+
+    .speech-bubble::after {
+      content: "";
+      position: absolute;
+      bottom: -8px;
+      left: 24px;
+      width: 14px;
+      height: 14px;
+      background-color: var(--bubble);
+      border-radius: 2px;
+      transform: rotate(45deg);
+    }
+
+    @keyframes bubbleIn {
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+
+    /* Status Row inside Sky Band */
+    .status-row {
+      position: absolute;
+      top: 512px;
+      left: 0;
+      right: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 9px;
+      padding: 0 10px;
+      z-index: 3;
+      flex-wrap: wrap;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      background-color: var(--pill);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 12px 14px;
+      font-size: 13px;
+      line-height: 18px;
+      font-weight: 500;
+      color: var(--ink);
+      opacity: 0;
+      transform: translateY(6px);
+    }
+
+    .status-pill.p1 { animation: pillIn 250ms cubic-bezier(0.22, 1, 0.36, 1) 520ms forwards; }
+    .status-pill.p2 { animation: pillIn 250ms cubic-bezier(0.22, 1, 0.36, 1) 580ms forwards; }
+    .status-pill.p3 { animation: pillIn 250ms cubic-bezier(0.22, 1, 0.36, 1) 640ms forwards; }
+    .status-pill.p4 { animation: pillIn 250ms cubic-bezier(0.22, 1, 0.36, 1) 700ms forwards; }
+
+    @keyframes pillIn {
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 6px;
+      flex-shrink: 0;
+    }
+
+    .dot-waiting { background-color: var(--dot-waiting); }
+    .dot-working { background-color: var(--dot-working); }
+    .dot-idle { background-color: var(--dot-idle); }
+    .dot-error { background-color: var(--dot-error); }
+
+    .count-chip {
+      margin-left: 6px;
+      background-color: var(--chip);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px 8px;
+      font-size: 12px;
+      line-height: 1;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    /* Main Content Column */
+    .content-col {
+      padding: 0 20px;
+    }
+
+    /* Today Strip */
+    .today-strip {
+      margin-top: 22px;
+      background-color: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 18px 20px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      opacity: 0;
+      transform: translateY(12px);
+      animation: cardRise 400ms cubic-bezier(0.22, 1, 0.36, 1) 650ms forwards;
+    }
+
+    .metric-label {
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 400;
+      color: var(--muted);
+    }
+
+    .metric-value {
+      margin-top: 5px;
+      font-size: 25px;
+      line-height: 30px;
+      font-weight: 600;
+      letter-spacing: -0.5px;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+    }
+
+    /* Sessions */
+    .sessions-header {
+      margin-top: 36px;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+
+    .sessions-title {
+      font-size: 17px;
+      line-height: 24px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .sessions-count {
+      font-size: 13px;
+      line-height: 18px;
+      font-weight: 400;
+      color: var(--muted);
+    }
+
+    .sessions-list {
+      margin-top: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .session-card {
+      background-color: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 18px 20px;
+      cursor: pointer;
+      opacity: 0;
+      transform: translateY(12px);
+      transition: border-color 150ms ease, transform 120ms ease;
+    }
+
+    .session-card.s1 { animation: cardRise 400ms cubic-bezier(0.22, 1, 0.36, 1) 720ms forwards; }
+    .session-card.s2 { animation: cardRise 400ms cubic-bezier(0.22, 1, 0.36, 1) 790ms forwards; }
+    .session-card.s3 { animation: cardRise 400ms cubic-bezier(0.22, 1, 0.36, 1) 860ms forwards; }
+    .session-card.s4 { animation: cardRise 400ms cubic-bezier(0.22, 1, 0.36, 1) 930ms forwards; }
+
+    @keyframes cardRise {
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .session-card:hover {
+      border-color: var(--muted);
+    }
+
+    .session-card:active {
+      transform: scale(0.98);
+    }
+
+    .session-top {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .session-pill {
+      display: inline-flex;
+      align-items: center;
+      background-color: var(--pill);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 8px 12px;
+      font-size: 13px;
+      line-height: 18px;
+      font-weight: 500;
+      color: var(--ink);
+      flex-shrink: 0;
+    }
+
+    .session-name-group {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .model-badge {
+      width: 16px;
+      height: 16px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--ink);
+      flex-shrink: 0;
+    }
+
+    .badge-opus { background-color: var(--badge-opus); }
+    .badge-gpt5 { background-color: var(--badge-gpt5); }
+    .badge-sonnet { background-color: var(--badge-sonnet); }
+    .badge-haiku { background-color: var(--badge-haiku); }
+
+    .session-name {
+      font-size: 17px;
+      line-height: 24px;
+      font-weight: 500;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .session-meta-row {
+      margin-top: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .session-meta {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 11.5px;
+      line-height: 16px;
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .meter {
+      width: 112px;
+      height: 12px;
+      display: flex;
+      align-items: flex-end;
+      gap: 6.8px;
+      flex-shrink: 0;
+    }
+
+    .meter-bar {
+      width: 4px;
+      height: 12px;
+      border-radius: 4px;
+      background-color: var(--meter-track);
+      transform-origin: bottom center;
+      transform: scaleY(0.2);
+      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease;
+    }
+
+    .meter.filled .meter-bar {
+      transform: scaleY(1);
+    }
+
+    .meter.filled .meter-bar.tick {
+      background-color: var(--meter-tick);
+    }
+
+    .meter.filled .meter-bar.high {
+      background-color: var(--meter-high);
+      transition-delay: 120ms;
+    }
+
+    /* Footer */
+    .cost-note {
+      margin-top: 36px;
+      text-align: center;
+      font-size: 11.5px;
+      line-height: 16px;
+      font-weight: 400;
+      color: var(--muted);
+    }
+
+    .remove-btn {
+      margin-top: 22px;
+      width: 100%;
+      height: 44px;
+      background-color: var(--remove-bg);
+      border: none;
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      font-family: inherit;
+      font-size: 15px;
+      line-height: 20px;
+      font-weight: 600;
+      color: var(--ink);
+      cursor: pointer;
+      transition: filter 150ms ease, transform 100ms ease;
+    }
+
+    .remove-btn:hover {
+      filter: brightness(0.96);
+    }
+
+    .remove-btn:active {
+      transform: translateY(1px);
+    }
+
+    .bottom-bar {
+      margin-top: 28px;
+      background-color: var(--bar-bg);
+      border-radius: 32px 32px 6px 6px;
+      padding: 14px 18px;
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      gap: 22px;
+    }
+
+    .tab-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      cursor: pointer;
+      text-decoration: none;
+      color: var(--ink);
+    }
+
+    .tab-glyph {
+      width: 15px;
+      height: 15px;
+      margin-bottom: 4px;
+      transition: transform 150ms ease;
+    }
+
+    .tab-item:hover .tab-glyph {
+      transform: translateY(-2px);
+    }
+
+    .tab-label {
+      font-size: 12px;
+      line-height: 14px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .tab-caption {
+      margin-top: 1px;
+      font-size: 10px;
+      line-height: 12px;
+      font-weight: 400;
+      color: var(--ink);
+      opacity: 0.72;
+    }
+
+    /* Responsive */
+    @media (max-width: 1100px) {
+      .cat-stage {
+        transform: translateX(-50%) scale(0.82);
+      }
+    }
+
+    @media (max-width: 760px) {
+      body {
+        padding: 24px 8px;
+      }
+      .cat-stage {
+        transform: translateX(-50%) scale(0.64);
+      }
+    }
+
+    @media (max-width: 700px) {
+      body {
+        padding: 16px 0;
+      }
+      .phone-frame {
+        width: 100%;
+        max-width: 390px;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+      }
+      .cat-stage {
+        transform: translateX(-50%) scale(1);
+      }
+      .speech-bubble {
+        right: 24px;
+      }
+    }
+
+    @media (max-width: 420px) {
+      .status-pill {
+        padding: 10px 10px;
+        font-size: 12px;
+      }
+      .speech-bubble {
+        width: calc(100% - 36px);
+        right: 18px;
+        font-size: 15px;
+      }
+      .meter {
+        width: 84px;
+        gap: 4px;
+      }
+      .session-meta {
+        font-size: 10px;
+        gap: 10px;
+      }
+    }
+
+    /* Reduced Motion */
+    @media (prefers-reduced-motion: reduce) {
+      .sky-gradient-anim,
+      .cat-sprite,
+      .speech-bubble,
+      .status-pill,
+      .today-strip,
+      .session-card {
+        animation: none !important;
+        opacity: 1 !important;
+        transform: none !important;
+      }
+      .meter-bar {
+        transform: scaleY(1) !important;
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="phone-frame">
+    <!-- Header -->
+    <header class="header">
+      <button class="back-btn" type="button" aria-label="Back to Macs list">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+      </button>
+      <h1 class="title">Studio</h1>
+      <p class="subtitle">4 agents · As of 1:38 AM · Connected directly</p>
+    </header>
+
+    <!-- Sky Band -->
+    <section class="sky-band-wrap" aria-label="Studio status room">
+      <div class="sky-gradient-anim" aria-hidden="true"></div>
+
+      <!-- Crisp Pixel Cat Hero (SVG with crispEdges, no photographs) -->
+      <div class="cat-stage" id="catStage">
+        <svg class="cat-sprite" viewBox="0 0 28 30" shape-rendering="crispEdges" role="img" aria-label="Pixel art cat crouched and alert">
+          <!-- Ears -->
+          <rect x="4" y="2" width="2" height="2" fill="#171516"/>
+          <rect x="6" y="3" width="2" height="3" fill="#171516"/>
+          <rect x="4" y="4" width="2" height="4" fill="#171516"/>
+          <rect x="5" y="4" width="2" height="3" fill="#e88b9e"/>
+          <rect x="16" y="2" width="2" height="2" fill="#171516"/>
+          <rect x="14" y="3" width="2" height="3" fill="#171516"/>
+          <rect x="16" y="4" width="2" height="4" fill="#171516"/>
+          <rect x="15" y="4" width="2" height="3" fill="#e88b9e"/>
+          <!-- Head -->
+          <rect x="4" y="6" width="14" height="10" fill="#171516"/>
+          <rect x="3" y="8" width="16" height="7" fill="#171516"/>
+          <!-- Eyes -->
+          <rect x="8" y="9" width="2" height="3" fill="#f0eef3"/>
+          <rect x="9" y="10" width="1" height="2" fill="#171516"/>
+          <rect x="14" y="9" width="2" height="3" fill="#f0eef3"/>
+          <rect x="15" y="10" width="1" height="2" fill="#171516"/>
+          <!-- Nose & Mouth -->
+          <rect x="11" y="12" width="2" height="1" fill="#e28799"/>
+          <rect x="9" y="13" width="4" height="2" fill="#f0eef3"/>
+          <!-- Collar -->
+          <rect x="5" y="16" width="12" height="2" fill="#75a9ef"/>
+          <!-- Crouched Body & Tail -->
+          <rect x="4" y="18" width="16" height="8" fill="#171516"/>
+          <rect x="6" y="17" width="15" height="9" fill="#171516"/>
+          <rect x="3" y="21" width="19" height="6" fill="#171516"/>
+          <rect x="21" y="23" width="4" height="4" fill="#171516"/>
+          <rect x="23" y="21" width="3" height="3" fill="#171516"/>
+        </svg>
+      </div>
+
+      <!-- Speech Bubble -->
+      <div class="speech-bubble" id="speechBubble">
+        agentpulse is waiting for your input.
+      </div>
+
+      <!-- Status Pills -->
+      <div class="status-row">
+        <div class="status-pill p1">
+          <span class="status-dot dot-waiting"></span>
+          <span>Waiting</span>
+          <span class="count-chip">1</span>
+        </div>
+        <div class="status-pill p2">
+          <span class="status-dot dot-working"></span>
+          <span>Working</span>
+          <span class="count-chip">2</span>
+        </div>
+        <div class="status-pill p3">
+          <span class="status-dot dot-idle"></span>
+          <span>Idle</span>
+          <span class="count-chip">1</span>
+        </div>
+        <div class="status-pill p4">
+          <span class="status-dot dot-error"></span>
+          <span>Error</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="content-col">
+      <!-- Today Strip -->
+      <section class="today-strip" aria-label="Today's summary">
+        <div>
+          <div class="metric-label">Tokens</div>
+          <div class="metric-value">2.1M</div>
+        </div>
+        <div>
+          <div class="metric-label">Est. cost</div>
+          <div class="metric-value">$6.40</div>
+        </div>
+        <div>
+          <div class="metric-label">Output</div>
+          <div class="metric-value">38 tok/s</div>
+        </div>
+      </section>
+
+      <!-- Sessions -->
+      <div class="sessions-header">
+        <h2 class="sessions-title">Sessions</h2>
+        <span class="sessions-count">3 of 4 active</span>
+      </div>
+
+      <section class="sessions-list" aria-label="Active and idle sessions">
+        <!-- Card 1: agentpulse -->
+        <article class="session-card s1" tabindex="0">
+          <div class="session-top">
+            <span class="session-pill">
+              <span class="status-dot dot-waiting"></span>Waiting
+            </span>
+            <div class="session-name-group">
+              <span class="model-badge badge-opus">A</span>
+              <span class="session-name">agentpulse</span>
+            </div>
+          </div>
+          <div class="session-meta-row">
+            <div class="session-meta">
+              <span>1.2M tokens</span>
+              <span>$4.10 est.</span>
+              <span>26:37</span>
+            </div>
+            <div class="meter" data-fill="9" data-high="true" aria-label="High token load">
+              <span class="meter-bar"></span><span class="meter-bar"></span><span class="meter-bar"></span>
+              <span class="meter-bar"></span><span class="meter-bar"></span><span class="meter-bar"></span>
+              <span class="meter-bar"></span><span class="meter-bar"></span><span class="meter-bar"></span>
+              <span class="meter-bar"></span><span class="meter-bar"></span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Card 2: kl-rush -->
+        <article class="session-card s2" tabindex="0">
+          <div class="session-top">
+            <span class="session-pill">
+              <span class="status-dot dot-working"></span>Working
+            </span>
+            <div class="session-name-group">
+              <span class="model-badge badge-gpt5">G</span>
+              <span class="session-name">kl-rush</span>
+            </div>
+          </div>
+          <div class="session-meta-row">
+            <div class="session-meta">
+              <span>380k tokens</span>
+              <span>$1.25 est.</span>
+              <span>11:27</span>
+            </div>
+            <div class="meter" data-fill="7" aria-label="Moderate-high token load">
+              <span class="meter-bar"></span><span class="meter-bar"></span><span class="meter-bar"></span>
+              <span class="meter-bar"></span><span class="meter-bar"></span><span class="meter-bar"></span>
+              <span class="meter-bar"></span><span class="meter-bar"></span><span class="meter-bar"></span>
+              <span class="meter-bar"></span><span class="meter-bar"></span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Card 3: relay -->
+        <article class="session-card s3" tabindex="0">
+          <div class="session-top">
+            <span class="session-pill">
+              <span class="status-dot dot-working"></span>Working
+            </span>
+            <div class="session-name-group">
+              <span class="model-badge badge-sonnet">S</span>
+              <span class="session-name">relay</span>
+            </div>
+          </div>
+          <div class="session-meta-row">
+            <div class="session-meta">
+              <span>41k tokens</span>
+              <span>$0.12 est.</span>
+              <span>2:52</span>
+            </div>
+            <div class="meter" data-fill="5" aria-label="Moderate token load">
+              <span class="meter-bar"></span><span class="meter-bar"></span><span class="meter-bar"></span>
+              <span class="meter-bar"></span><span class="meter-bar"></span><span class="meter-bar"></span>
+              <span class="meter-bar"></span><span class="meter-bar"></span><span class="meter-bar"></span>
+              <span class="meter-bar"></span><span class="meter-bar"></span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Card 4: notes -->
+        <article class="session-card s4" tabindex="0">
+          <div class="session-top">
+            <span class="session-pill">
+              <span class="status-dot dot-idle"></span>Idle
+            </span>
+            <div class="session-name-group">
+              <span class="model-badge badge-haiku">H</span>
+              <span class="session-name">notes</span>
+            </div>
+          </div>
+          <div class="session-meta-row">
+            <div class="session-meta">
+              <span>9k tokens</span>
+              <span>$0.01 est.</span>
+              <span>57:57</span>
+            </div>
+            <div class="meter" data-fill="3" aria-label="Low token load">
+              <span class="meter-bar"></span><span class="meter-bar"></span><span class="meter-bar"></span>
+              <span class="meter-bar"></span><span class="meter-bar"></span><span class="meter-bar"></span>
+              <span class="meter-bar"></span><span class="meter-bar"></span><span class="meter-bar"></span>
+              <span class="meter-bar"></span><span class="meter-bar"></span>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Cost Note -->
+      <p class="cost-note">Costs are estimates based on list prices.</p>
+
+      <!-- Remove Mac -->
+      <button class="remove-btn" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="12" rx="2"></rect>
+          <line x1="8" y1="20" x2="16" y2="20"></line>
+          <line x1="12" y1="16" x2="12" y2="20"></line>
+        </svg>
+        <span>Remove Mac</span>
+      </button>
+
+      <!-- Bottom Bar -->
+      <nav class="bottom-bar" aria-label="Primary">
+        <a class="tab-item" href="#macs">
+          <svg class="tab-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="16" height="11" rx="2"></rect>
+            <path d="M6 19h14a2 2 0 0 0 2-2V8"></path>
+          </svg>
+          <span class="tab-label">Macs</span>
+          <span class="tab-caption">Connected directly</span>
+        </a>
+        <a class="tab-item" href="#catalog">
+          <svg class="tab-glyph" viewBox="0 0 24 24" fill="none" stroke="#f0b429" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 9V4l4 3h6l4-3v5a7 7 0 0 1-14 0z"></path>
+          </svg>
+          <span class="tab-label">Catalog</span>
+          <span class="tab-caption">Your agents</span>
+        </a>
+        <a class="tab-item" href="#profile">
+          <svg class="tab-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="8" r="4"></circle>
+            <path d="M4 20c1.5-4 14.5-4 16 0"></path>
+          </svg>
+          <span class="tab-label">Profile</span>
+          <span class="tab-caption">Settings</span>
+        </a>
+      </nav>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const meters = document.querySelectorAll('.meter');
+
+      function fillMeter(meter) {
+        const count = parseInt(meter.dataset.fill || '0', 10);
+        const isHigh = meter.dataset.high === 'true';
+        const bars = meter.querySelectorAll('.meter-bar');
+        bars.forEach((bar, i) => {
+          if (i < count) {
+            bar.classList.add('tick');
+            if (!reduced) {
+              bar.style.transitionDelay = (i * 30) + 'ms';
+            }
+          }
+          if (isHigh && i === 9) {
+            bar.classList.add('high');
+          }
+        });
+        meter.classList.add('filled');
+      }
+
+      if (reduced) {
+        meters.forEach(fillMeter);
+        return;
+      }
+
+      // Trigger meters on load / scroll
+      const observer = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            fillMeter(entry.target);
+            observer.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.2 });
+
+      meters.forEach((m) => observer.observe(m));
+
+      // Subtle scroll parallax for cat & bubble inside sky band
+      const catStage = document.getElementById('catStage');
+      const bubble = document.getElementById('speechBubble');
+      window.addEventListener('scroll', () => {
+        const y = window.scrollY;
+        const offset = Math.min(y * 0.15, 48);
+        if (catStage) {
+          catStage.style.marginTop = (-offset) + 'px';
+        }
+        if (bubble) {
+          bubble.style.marginTop = (-offset * 0.85) + 'px';
+        }
+      }, { passive: true });
+    })();
+  </script>
+</body>
+</html>
