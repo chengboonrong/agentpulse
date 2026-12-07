@@ -11,7 +11,6 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,9 +21,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,7 +34,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,8 +44,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -81,29 +78,28 @@ fun PairScreen(model: AppModel, request: PairRequest) {
 
     LaunchedEffect(request) { if (request.step == null) request.link?.let(take) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.pair_mac)) },
-                navigationIcon = { TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) } },
-            )
-        },
-    ) { padding ->
+    Scaffold(containerColor = tokens.ground) { padding ->
         Column(
             Modifier
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp)
                 .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            Header(stringResource(R.string.pair_mac), back = cancel, backIcon = Icons.Filled.Close, backDescription = stringResource(R.string.cancel))
+            Column(
+                Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
             // An opened link is read first: the camera, and its permission dialog, only if it's bad.
             if (request.step == null && request.link != null && request.error == null) return@Column
             when (val s = request.step ?: PairStep.Scan) {
                 PairStep.Scan -> Scan(request.error, take)
                 is PairStep.Confirm -> Confirm(s.link, request.error, model.sendingHello) { model.pair(s.raw, device) }
                 is PairStep.Code -> Code(model, s.code, s.pairing)
+            }
             }
         }
     }
@@ -154,14 +150,14 @@ private fun Scan(error: String?, take: (String) -> Unit) {
             .widthIn(max = (LocalConfiguration.current.screenHeightDp - 280).coerceIn(160, 480).dp)
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .card(),
     ) {
         if (granted) Scanner(take, Modifier.fillMaxSize())
     }
     Text(
         error ?: stringResource(R.string.scan_hint),
-        color = if (error != null) MaterialTheme.colorScheme.error else Color.Unspecified,
+        style = Type.subtitle,
+        color = if (error != null) MaterialTheme.colorScheme.error else tokens.ink,
         textAlign = TextAlign.Center,
     )
     TextButton(onClick = { pasting = true }) { Text(stringResource(R.string.paste_instead)) }
@@ -181,10 +177,7 @@ private fun Paste(error: String?, take: (String) -> Unit, hint: String) {
         minLines = 3,
         maxLines = 6,
     )
-    Text(
-        hint,
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    Footer(hint, Modifier.fillMaxWidth())
     OutlinedButton(onClick = {
         val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
         clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.let { pasted = it.toString() }
@@ -196,21 +189,21 @@ private fun Paste(error: String?, take: (String) -> Unit, hint: String) {
 @Composable
 private fun Confirm(link: PairingLink, error: String?, working: Boolean, pair: () -> Unit) {
     Text(
-        stringResource(R.string.pair_with, link.macName), style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+        stringResource(R.string.pair_with, link.macName), style = Type.title, color = tokens.ink, textAlign = TextAlign.Center,
     )
     Row(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-            .padding(16.dp),
+            .card()
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stringResource(R.string.relay), Modifier.weight(1f))
-        Text(runCatching { URI(link.relay).host }.getOrNull() ?: link.relay, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.relay), Modifier.weight(1f).padding(end = 12.dp), style = Type.subtitle, color = tokens.muted)
+        Text(runCatching { URI(link.relay).host }.getOrNull() ?: link.relay, style = Type.section, color = tokens.ink)
     }
     Text(
         stringResource(if (isTablet()) R.string.pair_tablet_hint else R.string.pair_phone_hint),
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = Type.subtitle, color = tokens.muted,
         textAlign = TextAlign.Center,
     )
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -221,16 +214,16 @@ private fun Confirm(link: PairingLink, error: String?, working: Boolean, pair: (
 private fun Code(model: AppModel, code: String, pairing: Pairing) {
     val declined = stringResource(R.string.declined)
     var error by remember { mutableStateOf<String?>(null) }
-    Text(stringResource(R.string.check_code), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.check_code), style = Type.section, color = tokens.ink)
     Text(
         stringResource(R.string.pairing_code, code.take(3), code.takeLast(3)),
         Modifier.semantics { contentDescription = code.toList().joinToString(" ") },
-        fontSize = 56.sp, fontWeight = FontWeight.Bold,
+        color = tokens.ink, fontSize = 56.sp, fontWeight = FontWeight.SemiBold, style = Type.metric.copy(lineHeight = 64.sp),
     )
-    Text(stringResource(R.string.confirm_mac), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(stringResource(R.string.confirm_mac), style = Type.subtitle, color = tokens.muted)
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) } ?: run {
         CircularProgressIndicator()
-        Text(stringResource(R.string.waiting_for, pairing.macName), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.waiting_for, pairing.macName), style = Type.subtitle, color = tokens.muted)
     }
     // `GET down` every 2 s, while in the foreground, until the Mac confirms and its first state arrives.
     val lifecycle = LocalLifecycleOwner.current.lifecycle

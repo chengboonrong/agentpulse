@@ -14,15 +14,12 @@
     <string name="idle_title">空闲</string>
     <string name="sessions">会话</string>
     <string name="no_sessions">没有进行中的会话</string>
-    <string name="today">今天</string>
     <string name="tokens">Token</string>
     <string name="cost">费用</string>
-    <string name="output_rate">输出速率</string>
     <string name="remove">移除</string>
     <string name="remove_mac">移除 %1$s？</string>
     <string name="remove_phone">此手机将不再显示这台 Mac，Mac 也将停止向其发送数据。</string>
     <string name="remove_tablet">此平板电脑将不再显示这台 Mac，Mac 也将停止向其发送数据。</string>
-    <string name="session_summary">%1$s · %2$s Token · %3$s</string>
     <string name="no_selected">未选择会话</string>
     <string name="session_ended">会话已结束</string>
     <string name="status">状态</string>
@@ -100,5 +97,15 @@
     <string name="last_known">上次已知状态</string>
     <string name="mac_quiet">%1$s 上次更新于 %2$s。它可能已休眠或离线。</string>
     <string name="mac_unreachable">无法连接到 %1$s。正在显示 %2$s的上次已知状态。</string>
-    <string name="last_known_counts">上次已知状态 · %1$s</string>
+    <string name="output">输出</string>
+    <string name="est_cost">预估费用</string>
+    <string name="sessions_active">%1$d / %2$d 个活跃</string>
+    <string name="session_tokens">%1$s Token</string>
+    <string name="session_cost">约 %1$s</string>
+    <string name="bubble_waiting">%1$s 正在等你。</string>
+    <string name="bubble_waiting_more">%1$s 和另外 %2$d 个正在等你。</string>
+    <string name="bubble_quiet">一切安静。</string>
+    <plurals name="bubble_working">
+        <item quantity="other">%1$d 个智能体正在工作。</item>
+    </plurals>
 </resources>
