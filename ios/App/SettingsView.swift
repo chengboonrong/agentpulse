@@ -8,38 +8,68 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var model = model
         NavigationStack {
-            List {
-                Section("Macs") {
-                    if model.pairings.isEmpty {
-                        ContentUnavailableView("No Macs", systemImage: "laptopcomputer")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    ScreenHeader(title: String(localized: "Settings")) {
+                        EmptyView()
+                    } trailing: {
+                        RoundButton(title: "Done", systemImage: "xmark") { dismiss() }
                     }
-                    ForEach(model.pairings) { p in
-                        NavigationLink(p.macName) { MacSettingsView(pairing: p) }
+                    .padding(.horizontal, -20)
+                    CardSection(title: "Macs") {
+                        if model.pairings.isEmpty {
+                            ContentUnavailableView("No Macs", systemImage: "laptopcomputer")
+                        }
+                        ForEach(Array(model.pairings.enumerated()), id: \.element.id) { i, p in
+                            if i > 0 { CardDivider() }
+                            NavigationLink { MacSettingsView(pairing: p) } label: {
+                                ChevronLabel(title: Text(p.macName))
+                            }
+                            .buttonStyle(PressStyle())
+                            .cardRow()
+                        }
+                    }
+                    CardSection {
+                        NavigationLink {
+                            NotificationsView()
+                        } label: {
+                            ChevronLabel(title: Text("Notifications"), value: notificationSummary)
+                        }
+                        .buttonStyle(PressStyle())
+                        .cardRow()
+                    }
+                    CardSection(title: "Connection") {
+                        Toggle("Connect directly on the same network", isOn: $model.directEnabled)
+                            .tint(nil)
+                            .cardRow()
+                    }
+                    CardSection(title: "About") {
+                        LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                            .cardRow()
+                        CardDivider()
+                        Link(destination: URL(string: "https://agentpulse.snitco.com/privacy.html")!) {
+                            HStack {
+                                Text("Privacy Policy")
+                                Spacer()
+                                Image(systemName: "arrow.up.right")
+                                    .scaledFont(13, .semibold)
+                                    .foregroundStyle(Theme.muted)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .cardRow()
+                        CardDivider()
+                        LabeledContent("Relay", value: relayHosts)
+                            .cardRow()
                     }
                 }
-                Section {
-                    NavigationLink {
-                        NotificationsView()
-                    } label: {
-                        LabeledContent("Notifications", value: notificationSummary)
-                    }
-                }
-                Section("Connection") {
-                    Toggle("Connect directly on the same network", isOn: $model.directEnabled)
-                }
-                Section("About") {
-                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
-                    Link("Privacy Policy", destination: URL(string: "https://agentpulse.snitco.com/privacy.html")!)
-                    LabeledContent("Relay", value: relayHosts)
-                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
             }
+            .background(Theme.ground)
             .navigationTitle("Settings")
+            .modifier(HeaderBar(split: false))
             .navigationDestination(isPresented: $model.notificationsShown) { NotificationsView() }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
         }
     }
 
@@ -71,18 +101,33 @@ private struct MacSettingsView: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                TextField("Name", text: $name)
-                    .onSubmit { save() }
+        let title = model.pairing(pairing.id)?.macName ?? pairing.macName
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                ScreenHeader(title: title, back: ("Settings", { dismiss() }))
+                    .padding(.horizontal, -20)
+                CardSection {
+                    TextField("Name", text: $name)
+                        .onSubmit { save() }
+                        .cardRow()
+                }
+                Button(role: .destructive) { confirmingRemove = true } label: {
+                    Label("Remove", systemImage: "trash")
+                        .scaledFont(15, .semibold)
+                        .foregroundStyle(Theme.ink)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Theme.removeFill, in: .capsule)
+                }
+                .buttonStyle(PressStyle())
             }
-            Section {
-                Button("Remove", role: .destructive) { confirmingRemove = true }
-            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
         }
-        .navigationTitle(model.pairing(pairing.id)?.macName ?? pairing.macName)
+        .background(Theme.ground)
+        .navigationTitle(title)
+        .modifier(HeaderBar(split: false))
         .onDisappear { save() }
-        .confirmationDialog("Remove \(model.pairing(pairing.id)?.macName ?? pairing.macName)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+        .confirmationDialog("Remove \(title)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 Task {
                     await model.remove(pairing)

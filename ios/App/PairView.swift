@@ -24,20 +24,23 @@ struct PairView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            VStack(spacing: 0) {
+                ScreenHeader(title: String(localized: "Pair a Mac")) {
+                    EmptyView()
+                } trailing: {
+                    RoundButton(title: "Cancel", systemImage: "xmark") { dismiss() }
+                }
+                .padding(.bottom, 18)
                 switch step {
                 case .scan: scan
                 case .confirm(let link): confirm(link)
                 case .code(let code, let pairing): codeView(code, pairing)
                 }
             }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(Theme.ground)
             .navigationTitle("Pair a Mac")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .modifier(HeaderBar(split: false))
         }
         .onAppear {
             if let s = request.step {
@@ -56,34 +59,41 @@ struct PairView: View {
                 .ignoresSafeArea(edges: .bottom)
                 .overlay(alignment: .bottom) {
                     Text(error ?? String(localized: "Point the camera at the code on your Mac."))
-                        .font(.callout)
-                        .padding()
-                        .background(.regularMaterial, in: .rect(cornerRadius: 12))
-                        .padding()
+                        .scaledFont(15)
+                        .foregroundStyle(Theme.ink)
+                        .card()
+                        .padding(20)
                 }
         } else {
-            Form {
-                Section {
-                    TextField("agentpulse://pair?…", text: $pasted, axis: .vertical)
-                        .lineLimit(3...6)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.callout.monospaced())
-                    PasteButton(payloadType: String.self) { strings in
-                        if let s = strings.first { pasted = s }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    CardSection(title: "Pairing link") {
+                        TextField("agentpulse://pair?…", text: $pasted, axis: .vertical)
+                            .lineLimit(3...6)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.callout.monospaced())
+                            .padding(.vertical, 10)
+                            .cardRow()
+                        CardDivider()
+                        PasteButton(payloadType: String.self) { strings in
+                            if let s = strings.first { pasted = s }
+                        }
+                        .cardRow()
+                    } footer: {
+                        Text("The camera isn't available. On your Mac, copy the link under the pairing code and paste it here.")
                     }
-                } header: {
-                    Text("Pairing link")
-                } footer: {
-                    Text("The camera isn't available. On your Mac, copy the link under the pairing code and paste it here.")
-                }
-                if let error {
-                    Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
-                }
-                Section {
-                    Button("Continue") { take(pasted) }
+                    if let error {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .scaledFont(15)
+                            .foregroundStyle(Theme.ink)
+                            .card()
+                    }
+                    PrimaryButton(title: "Continue") { take(pasted) }
                         .disabled(pasted.isEmpty)
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
             }
         }
     }
@@ -106,35 +116,44 @@ struct PairView: View {
 
     private func confirm(_ link: PairingLink) -> some View {
         ScrollView {
-            VStack(spacing: 16) {
-                Image(systemName: "laptopcomputer")
-                    .font(.system(size: 56))
-                    .foregroundStyle(.tint)
-                    .accessibilityHidden(true)
-                Text("Pair with \(link.macName)?")
-                    .font(.title2.bold())
-                    .multilineTextAlignment(.center)
-                LabeledContent("Relay", value: link.relay.host() ?? link.relay.absoluteString)
-                    .padding()
-                    .background(.fill.tertiary, in: .rect(cornerRadius: 12))
-                Text("Pair only with a Mac you own. It will send its agents' status to this \(UIDevice.current.model), end-to-end encrypted.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+            VStack(spacing: 22) {
+                VStack(spacing: 16) {
+                    Image(systemName: "laptopcomputer")
+                        .scaledFont(30)
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 64, height: 64)
+                        .background(Theme.sky, in: .rect(cornerRadius: 16, style: .continuous))
+                        .accessibilityHidden(true)
+                    Text("Pair with \(link.macName)?")
+                        .scaledFont(25, .semibold)
+                        .tracking(-0.5)
+                        .foregroundStyle(Theme.ink)
+                        .multilineTextAlignment(.center)
+                    LabeledContent("Relay", value: link.relay.host() ?? link.relay.absoluteString)
+                        .scaledFont(17)
+                        .foregroundStyle(Theme.ink)
+                        .padding(.vertical, 14)
+                        .padding(.horizontal, 18)
+                        .background(Theme.pill, in: .rect(cornerRadius: 16, style: .continuous))
+                    Text("Pair only with a Mac you own. It will send its agents' status to this \(UIDevice.current.model), end-to-end encrypted.")
+                        .scaledFont(15)
+                        .foregroundStyle(Theme.muted)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .card()
+                .rise()
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
+                        .scaledFont(15)
+                        .foregroundStyle(Theme.ink)
+                        .card()
                 }
-                Button {
-                    pair(link)
-                } label: {
-                    Text("Pair").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(working)
+                PrimaryButton(title: "Pair") { pair(link) }
+                    .disabled(working)
             }
-            .padding()
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
         }
     }
 
@@ -160,22 +179,31 @@ struct PairView: View {
         return ScrollView {
             VStack(spacing: 20) {
                 Text("Check that your Mac shows")
-                    .font(.title3)
+                    .scaledFont(17, .medium)
+                    .foregroundStyle(Theme.ink)
                 Text(spaced)
-                    .font(.system(size: codeSize, weight: .bold, design: .rounded))
+                    .font(.system(size: codeSize, weight: .semibold))
+                    .tracking(-0.5)
                     .monospacedDigit()
+                    .foregroundStyle(Theme.ink)
                     .accessibilityLabel(code.map(String.init).joined(separator: " "))
                 Text("Then confirm on your Mac.")
-                    .foregroundStyle(.secondary)
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.muted)
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
+                        .scaledFont(15)
+                        .foregroundStyle(Theme.ink)
                 } else {
                     ProgressView("Waiting for \(pairing.macName)")
+                        .scaledFont(15)
+                        .foregroundStyle(Theme.muted)
                 }
             }
-            .padding()
             .frame(maxWidth: .infinity)
+            .card()
+            .rise()
+            .padding(.horizontal, 20)
         }
         .task { await waitForState(pairing) }
     }

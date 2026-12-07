@@ -45,38 +45,77 @@ struct MacsView: View {
     }
 
     private func macs(selection: Binding<String?>?) -> some View {
-        Group {
-            if let error = model.loadError {
-                ContentUnavailableView(
-                    "Can't Read Your Macs", systemImage: "exclamationmark.triangle",
-                    description: Text(error))
-            } else if model.pairings.isEmpty {
-                ContentUnavailableView {
-                    Label("No Macs", systemImage: "laptopcomputer")
-                } description: {
-                    Text("1. Install AgentPulse on your Mac from agentpulse.snitco.com.\n2. Open it, choose Phones in the sidebar, and click Pair a Phone.\n3. Tap Pair a Mac below and scan the code.")
-                        .multilineTextAlignment(.leading)
-                } actions: {
-                    Button("Pair a Mac") { model.pairRequest = PairRequest() }
-                        .buttonStyle(.borderedProminent)
-                }
-            } else {
-                List(model.pairings, selection: selection) { p in
-                    NavigationLink(value: p.id) {
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            MacRow(pairing: p, direct: model.direct.contains(p.id), problem: model.problems[p.id], failed: model.stateTransportFailed.contains(p.id), removed: model.removedPairings.contains(p.id), now: context.date)
-                        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ScreenHeader(title: String(localized: "Macs")) {
+                    EmptyView()
+                } trailing: {
+                    RoundButton(title: "Settings", systemImage: "gearshape") { model.settingsShown = true }
+                    if !model.pairings.isEmpty {
+                        RoundButton(title: "Pair a Mac", systemImage: "plus") { model.pairRequest = PairRequest() }
                     }
                 }
+                if let error = model.loadError {
+                    ContentUnavailableView(
+                        "Can't Read Your Macs", systemImage: "exclamationmark.triangle",
+                        description: Text(error))
+                } else if model.pairings.isEmpty {
+                    empty
+                } else {
+                    VStack(spacing: 14) {
+                        ForEach(Array(model.pairings.enumerated()), id: \.element.id) { i, p in
+                            macCard(p, selection: selection)
+                                .rise(delay: 0.07 * Double(min(i, 8)))
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 18)
+                }
             }
+            .padding(.bottom, 24)
         }
+        .background(Theme.ground)
         .navigationTitle("Macs")
-        .toolbar {
-            Button("Settings", systemImage: "gearshape") { model.settingsShown = true }
-            if !model.pairings.isEmpty {
-                Button("Pair a Mac", systemImage: "plus") { model.pairRequest = PairRequest() }
-            }
+        .modifier(HeaderBar(split: selection != nil))
+    }
+
+    @ViewBuilder
+    private func macCard(_ p: Pairing, selection: Binding<String?>?) -> some View {
+        let row = TimelineView(.periodic(from: .now, by: 30)) { context in
+            MacRow(pairing: p, direct: model.direct.contains(p.id), problem: model.problems[p.id], failed: model.stateTransportFailed.contains(p.id), removed: model.removedPairings.contains(p.id), now: context.date)
+                .card(border: selection?.wrappedValue == p.id ? Theme.ink : Theme.border)
         }
+        if let selection {
+            Button { selection.wrappedValue = p.id } label: { row }
+                .buttonStyle(PressStyle())
+                .accessibilityAddTraits(selection.wrappedValue == p.id ? .isSelected : [])
+        } else {
+            NavigationLink(value: p.id) { row }
+                .buttonStyle(PressStyle())
+        }
+    }
+
+    /// No Macs: the sleeping cat, the pairing steps, Pair a Mac.
+    private var empty: some View {
+        VStack(spacing: 22) {
+            SkyBand {
+                if let cat = Theme.sleepingCat {
+                    CatView(cat: cat, silhouette: true)
+                        .foregroundStyle(Theme.muted)
+                        .frame(width: 188, height: 110)
+                        .padding(.top, 40)
+                }
+                Bubble(text: Text("1. Install AgentPulse on your Mac from agentpulse.snitco.com.\n2. Open it, choose Phones in the sidebar, and click Pair a Phone.\n3. Tap Pair a Mac below and scan the code."))
+                    .rise(0, delay: 0.1, scale: 0.96)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 18)
+                    .padding(.bottom, 28)
+            }
+            PrimaryButton(title: "Pair a Mac") { model.pairRequest = PairRequest() }
+            .padding(.horizontal, 20)
+            .rise(delay: 0.2)
+        }
+        .padding(.top, 18)
     }
 }
 
@@ -90,51 +129,66 @@ private struct MacRow: View {
 
     var body: some View {
         let payload = pairing.lastState.flatMap(WidgetPayload.decode)
-        VStack(alignment: .leading, spacing: 4) {
-            Text(pairing.macName)
-                .font(.headline)
-            if let payload {
-                let freshness = SnapshotFreshness.evaluate(generatedAt: payload.generatedAt, now: now, failed: failed, directOpen: direct, removed: removed)
-                if freshness != .fresh {
-                    Text("Last known").font(.caption)
-                    if !removed {
-                        SnapshotNotice(freshness: freshness, name: pairing.macName, generatedAt: payload.generatedAt, now: now)
-                            .font(.footnote)
-                    }
-                }
-                HStack(spacing: 6) {
-                    Text(AgentPulseWidgetView.headline(payload.agents))
-                    if payload.agents.waiting > 0 {
-                        Text("\(payload.agents.waiting) need you")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .background(Palette(.light).need, in: .capsule)
-                    }
-                }
-                .font(.subheadline)
-            }
+        HStack(alignment: .top, spacing: 14) {
             Group {
-                if let problem {
-                    Text(problem).foregroundStyle(.red)
-                } else if payload == nil,
-                    let check = pairing.lastState.map(PayloadFormat.check),
-                    check == .macTooOld || check == .phoneTooOld
-                {
-                    Text("Needs an update")
-                } else if let at = pairing.lastStateAt {
-                    if direct {
-                        Text("Updated \(at, format: .relative(presentation: .named)) · Direct")
-                    } else {
-                        Text("Updated \(at, format: .relative(presentation: .named))")
-                    }
-                } else {
-                    Text("Waiting for your Mac")
+                if let cat = payload?.cat ?? Theme.sleepingCat {
+                    CatView(cat: cat, silhouette: payload == nil)
+                        .foregroundStyle(Theme.muted)
                 }
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .frame(width: 64, height: 64)
+            .background(Theme.sky, in: .rect(cornerRadius: 16, style: .continuous))
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(pairing.macName)
+                    .scaledFont(17, .medium)
+                    .foregroundStyle(Theme.ink)
+                if let payload {
+                    let freshness = SnapshotFreshness.evaluate(generatedAt: payload.generatedAt, now: now, failed: failed, directOpen: direct, removed: removed)
+                    if freshness != .fresh {
+                        Text("Last known")
+                        if !removed {
+                            SnapshotNotice(freshness: freshness, name: pairing.macName, generatedAt: payload.generatedAt, now: now)
+                        }
+                    }
+                    // In a row, or stacked when larger text doesn't fit.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { pills(payload.agents) }
+                        VStack(alignment: .leading, spacing: 6) { pills(payload.agents) }
+                    }
+                }
+                Group {
+                    if let problem {
+                        Text(problem)
+                    } else if payload == nil,
+                        let check = pairing.lastState.map(PayloadFormat.check),
+                        check == .macTooOld || check == .phoneTooOld
+                    {
+                        Text("Needs an update")
+                    } else if let at = pairing.lastStateAt {
+                        if direct {
+                            Text("Updated \(at, format: .relative(presentation: .named)) · Direct")
+                        } else {
+                            Text("Updated \(at, format: .relative(presentation: .named))")
+                        }
+                    } else {
+                        Text("Waiting for your Mac")
+                    }
+                }
+            }
+            .scaledFont(13)
+            .foregroundStyle(Theme.muted)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func pills(_ a: WidgetPayload.Agents) -> some View {
+        let pad = EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+        StatusPill(status: "Waiting", count: a.waiting, compact: true, padding: pad)
+        StatusPill(status: "Active", count: a.active, compact: true, padding: pad)
+        StatusPill(status: "Idle", count: a.idle, compact: true, padding: pad)
     }
 }
