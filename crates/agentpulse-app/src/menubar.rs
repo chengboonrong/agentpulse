@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use agentpulse_animation::{
-    CatAnimator, CatState, Ink, Palette, Sprite, frames, rasterize, skid_frames, windup_frames,
+    CatAnimator, CatState, Ink, Look, Palette, Sprite, frames, rasterize, skid_frames,
+    windup_frames,
 };
 use agentpulse_core::{AgentSession, Provider, RateLimits, RateWindow, SessionStatus};
 use agentpulse_platform_macos::{MenuAction, MenuImage, MenuLine, WIDEST_TITLE};
@@ -522,6 +523,13 @@ pub fn icon(sprite: &Sprite, stale: bool, dot: bool, palette: Option<Palette>) -
     }
 }
 
+/// The Touch Bar's bitmap: the menu bar icon, but a template (uncoloured) cat
+/// becomes the ginger tabby, the website's cat. Runners keep their palette.
+pub fn touch_bar_icon(sprite: &Sprite, stale: bool, dot: bool, palette: Option<Palette>) -> Icon {
+    let ginger = || Look::default_for(Provider::ClaudeCode).palette();
+    icon(sprite, stale, dot, Some(palette.unwrap_or_else(ginger)))
+}
+
 /// Writes the exact bitmaps handed to the status item, tinted the way macOS
 /// tints a template image: black on a light menu bar, white on a dark one.
 /// Also the faded and waiting-dot icons and samples of the menu's images.
@@ -639,10 +647,36 @@ pub fn status_label(status: SessionStatus) -> String {
 mod tests {
     use std::time::Duration;
 
-    use agentpulse_animation::Motion;
+    use agentpulse_animation::{Look, Motion, SprintRunner};
     use agentpulse_core::{Provider, Reading, ResourceUsage, TokenUsage};
 
     use super::*;
+
+    #[test]
+    fn touch_bar_cat_is_ginger_and_runners_keep_their_colours() {
+        let ginger = Look::default_for(Provider::ClaudeCode).palette();
+        let sitting = &frames(CatState::Sitting)[0];
+        assert_eq!(
+            touch_bar_icon(sitting, false, false, None).rgba,
+            icon(sitting, false, false, Some(ginger)).rgba
+        );
+        let dog = SprintRunner::Dog.colour(None).unwrap().look().palette();
+        let sprint = &frames(CatState::Sprinting)[0];
+        assert_eq!(
+            touch_bar_icon(sprint, false, false, Some(dog)).rgba,
+            icon(sprint, false, false, Some(dog)).rgba
+        );
+    }
+
+    #[test]
+    fn touch_bar_icon_keeps_fade_and_waiting_dot() {
+        let ginger = Look::default_for(Provider::ClaudeCode).palette();
+        let running = &frames(CatState::Running)[0];
+        assert_eq!(
+            touch_bar_icon(running, true, true, None).rgba,
+            icon(running, true, true, Some(ginger)).rgba
+        );
+    }
 
     fn session(status: SessionStatus, path: &str) -> AgentSession {
         AgentSession {

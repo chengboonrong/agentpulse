@@ -451,7 +451,7 @@ impl Drop for StatusItem {
     }
 }
 
-fn template_image(
+pub(crate) fn template_image(
     rgba: &[u8],
     width: usize,
     height: usize,

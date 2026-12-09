@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use agentpulse_animation::{CatAnimator, CatState, Motion, SprintRunner};
-use agentpulse_platform_macos::{MenuLine, StatusItem, reduce_motion};
+use agentpulse_platform_macos::{MenuLine, StatusItem, TouchBarItem, reduce_motion};
 use gpui::{Context, Task, prelude::*};
 
 use crate::collector::Snapshot;
@@ -51,6 +51,8 @@ pub struct Hub {
     pose: Pose,
     last_tick: Instant,
     item: StatusItem,
+    /// None on a macOS without the private Control Strip API.
+    touch_bar: Option<TouchBarItem>,
     title: String,
     /// What VoiceOver says for the item.
     label: String,
@@ -69,6 +71,7 @@ impl Hub {
     pub fn new(
         rx: async_channel::Receiver<Snapshot>,
         item: StatusItem,
+        touch_bar: Option<TouchBarItem>,
         settings: Settings,
         phones: PhoneLink,
         cx: &mut Context<Self>,
@@ -101,6 +104,14 @@ impl Hub {
             speed = motion.speed,
             "animation settings"
         );
+        // Quitting does not drop the hub, so take the cat out of the Control Strip here.
+        cx.on_app_quit(|hub: &mut Hub, _| {
+            if let Some(bar) = &hub.touch_bar {
+                bar.set_shown(false);
+            }
+            async {}
+        })
+        .detach();
         let cat = CatAnimator::new();
         let mut hub = Hub {
             snapshot: None,
@@ -124,6 +135,7 @@ impl Hub {
             cat,
             last_tick: Instant::now(),
             item,
+            touch_bar,
             title: String::new(),
             label: String::new(),
             lines: Vec::new(),
@@ -183,6 +195,19 @@ impl Hub {
     pub fn set_speed(&mut self, speed: f32, cx: &mut Context<Self>) {
         self.settings.update_animation(|a| a.speed = speed);
         self.refresh_motion();
+        self.follow(cx);
+    }
+
+    pub fn toggle_touch_bar(&mut self, cx: &mut Context<Self>) {
+        self.settings
+            .update_animation(|a| a.touch_bar = !a.touch_bar);
+        let on = self.settings.animation().touch_bar;
+        if let Some(bar) = &self.touch_bar {
+            bar.set_shown(on);
+        }
+        if on {
+            self.refresh_icon();
+        }
         self.follow(cx);
     }
 
@@ -449,12 +474,9 @@ impl Hub {
         let palette = runner
             .colour(animation.runner_colours.get(runner))
             .map(|colour| colour.look().palette());
-        let icon = menubar::icon(
-            sprite,
-            menubar::stale(s, self.stopped, now_ms()),
-            menubar::waiting(s, self.stopped),
-            palette,
-        );
+        let stale = menubar::stale(s, self.stopped, now_ms());
+        let dot = menubar::waiting(s, self.stopped);
+        let icon = menubar::icon(sprite, stale, dot, palette);
         self.item.set_icon(
             &icon.rgba,
             icon.width,
@@ -462,6 +484,16 @@ impl Hub {
             POINTS_HIGH,
             palette.is_none(),
         );
+        if let Some(bar) = &self.touch_bar
+            && animation.touch_bar
+        {
+            if palette.is_some() {
+                bar.set_icon(&icon.rgba, icon.width, icon.height);
+            } else {
+                let ginger = menubar::touch_bar_icon(sprite, stale, dot, None);
+                bar.set_icon(&ginger.rgba, ginger.width, ginger.height);
+            }
+        }
     }
 
     /// Title and rows follow snapshots, not animation frames.
@@ -476,6 +508,9 @@ impl Hub {
         let label = menubar::accessibility_label(self.snapshot.as_ref(), self.stopped, now);
         if label != self.label {
             self.item.set_accessibility_label(&label);
+            if let Some(bar) = &self.touch_bar {
+                bar.set_accessibility_label(&label);
+            }
             self.label = label;
         }
         let lines = menubar::lines(self.snapshot.as_ref(), self.stopped, now);
