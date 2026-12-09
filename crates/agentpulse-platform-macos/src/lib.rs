@@ -4,12 +4,14 @@ mod fetch;
 mod gpu;
 mod notify;
 mod status_item;
+mod touch_bar;
 
 pub use fetch::{Response, fetch, request};
 pub use gpu::gpu_utilization;
 pub use notify::notify;
 pub use objc2::MainThreadMarker;
 pub use status_item::{MenuAction, MenuImage, MenuLine, StatusItem, WIDEST_TITLE};
+pub use touch_bar::TouchBarItem;
 
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
