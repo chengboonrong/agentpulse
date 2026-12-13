@@ -15,7 +15,7 @@ android {
     compileSdk = 37
     androidResources { generateLocaleConfig = true }
     defaultConfig {
-        applicationId = "io.github.chengboonrong.agentpulse"
+        applicationId = "com.chrissnitco.agentpulse"
         minSdk = 26
         targetSdk = 36
         // Play's version code (max over all tracks + 1), passed by fastlane (android/fastlane).

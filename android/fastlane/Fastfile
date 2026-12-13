@@ -14,7 +14,7 @@ opt_out_usage
 skip_docs
 
 ANDROID = File.expand_path("..", __dir__)
-PACKAGE = "io.github.chengboonrong.agentpulse"
+PACKAGE = "com.chrissnitco.agentpulse"
 
 def play_key
   File.expand_path(ENV.fetch("PLAY_JSON_KEY_PATH"))
@@ -61,6 +61,7 @@ lane :play do |opts|
   aab = build_aab(opts[:version_code] || next_version_code)
   upload_to_play_store(
     package_name: PACKAGE, json_key: play_key, track: opts[:track] || "internal", aab: aab,
+    skip_upload_apk: true, # a stale debug APK in the lane context would block the upload
     # While the app is a draft (never published), Play only accepts draft releases; roll
     # them out in the console.
     release_status: ENV.fetch("PLAY_RELEASE_STATUS", "draft"),
