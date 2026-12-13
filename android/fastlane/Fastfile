@@ -62,9 +62,9 @@ lane :play do |opts|
   upload_to_play_store(
     package_name: PACKAGE, json_key: play_key, track: opts[:track] || "internal", aab: aab,
     skip_upload_apk: true, # a stale debug APK in the lane context would block the upload
-    # While the app is a draft (never published), Play only accepts draft releases; roll
-    # them out in the console.
-    release_status: ENV.fetch("PLAY_RELEASE_STATUS", "draft"),
+    # Rolls out to the track's testers at once; PLAY_RELEASE_STATUS=draft to roll out in
+    # the console instead.
+    release_status: ENV.fetch("PLAY_RELEASE_STATUS", "completed"),
     skip_upload_metadata: true, skip_upload_images: true,
     skip_upload_screenshots: true, skip_upload_changelogs: true
   )
