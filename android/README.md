@@ -18,7 +18,7 @@ cd android
 ./gradlew :link:test                  # crypto, link, store, relay client, direct connection
 ./gradlew :app:assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n io.github.chengboonrong.agentpulse/.MainActivity
+adb shell am start -n com.chrissnitco.agentpulse/io.github.chengboonrong.agentpulse.MainActivity
 ```
 
 Debug builds allow a relay at `http://localhost` for testing: `adb reverse tcp:8787 tcp:8787`
@@ -34,7 +34,7 @@ one until you choose.
 
 ## Fixtures (debug builds only)
 
-`adb shell am start -S -n io.github.chengboonrong.agentpulse/.MainActivity -e fixture <name>`
+`adb shell am start -S -n com.chrissnitco.agentpulse/io.github.chengboonrong.agentpulse.MainActivity -e fixture <name>`
 shows a screen from fixture data without network: `macs`, `mac`, `session`,
 `pair-confirm`, `pair-code`, `empty`, the same set as the iPhone app. `adb exec-out
 screencap -p > <png>` to capture.
