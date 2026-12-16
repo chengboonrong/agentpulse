@@ -21,9 +21,8 @@ Sessions with a per-session detail, Usage, Clean-up and Cats), a menu-bar cat, a
 
 ## Screenshots
 
-The window images are rendered by the app's own screenshot mode from the developer's live
-Claude Code and Codex sessions. The widget images are rendered by the widget views from a
-sample data file. None of them are screen captures of a real menu bar or desktop.
+The app's screenshot mode renders the Mac windows with sample Claude Code and Codex
+sessions. The widget views also use sample data.
 
 ### Window
 
@@ -34,8 +33,8 @@ sample data file. None of them are screen captures of a real menu bar or desktop
 | ![Overview at minimum size](docs/screenshots/light/overview-min.png) | ![Empty overview](docs/screenshots/light/overview-empty.png) |
 | **Usage.** Daily estimated cost, cache efficiency, today's timeline. | **Session detail.** Context size per request and running cost. |
 | ![Usage](docs/screenshots/light/usage.png) | ![Session detail](docs/screenshots/light/session-detail.png) |
-| **Cats.** A coat and eye colour per agent. | |
-| ![Cats](docs/screenshots/dark/cats.png) | |
+| **Appearance.** Choose a sprint runner, coat and eye colour. | |
+| ![Appearance](docs/screenshots/dark/cats.png) | |
 
 ### Menu bar
 
