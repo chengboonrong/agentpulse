@@ -1,1 +1,1 @@
-See how much of each plan limit you have left and when it resets. Open a paired Mac to see the new Usage balance card. Update AgentPulse on your Mac to 0.0.15 to share these readings.
+This update pairs with AgentPulse 0.0.16 for Mac. Update your Mac for the redesigned dashboard and extra checks before removing Git worktrees. Your existing pairings still work.
