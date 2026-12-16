@@ -101,12 +101,16 @@ not been measured.
 - Done: manual clean-up (rest of #60). Three cards under the process groups on Clean-up,
   each with Check (lists, changes nothing) and two-click actions that show what they freed.
   Disk caches: Homebrew (`brew cleanup`, unused formulae via `brew autoremove`), uv
-  (`uv cache prune`), npm (`npm cache clean --force`), sized with `du -sk`. Worktrees of repos
-  recent agent sessions worked in: Prune for deleted folders; stale ones (merged into the
-  default branch but not on or at its tip, or no commit for 14 days; none at all in a repo with
-  a live session) can be removed only when clean, every commit is on a remote, they hold no
-  other worktree and their ignored files are only build output, all re-checked just before,
-  never `--force`, branch kept. This Mac:
+  (`uv cache prune`), npm (`npm cache clean --force`), sized with `du -sk`. Check scans worktrees
+  in repos used by recent agent sessions. Prune clears registrations for deleted folders.
+  A linked worktree qualifies for removal if merged into the default branch (excluding that
+  branch and its tip), or if
+  both its commit and latest HEAD reflog entry are more than 14 days old. Missing HEAD history
+  prevents removal on age alone. A live session protects the whole repo. A same-user process
+  with a working directory in the checkout or a subdirectory blocks removal of that checkout.
+  This check cannot detect all open files. Removal still requires a clean checkout, every
+  commit on a remote, no nested worktree and only build output among ignored files. Confirmation
+  repeats the checks and keeps the branch. Git never gets `--force`. This Mac reports
   swap used of total, memory pressure, iOS simulators (shut down booted, delete unavailable),
   and VMs/emulators by memory, report only. Commands run on background tasks, never on the
   collector thread.
