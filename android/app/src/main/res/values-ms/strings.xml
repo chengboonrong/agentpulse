@@ -12,6 +12,14 @@
     <string name="needs_you">Menunggu anda</string>
     <string name="working_title">Sedang bekerja</string>
     <string name="idle_title">Melahu</string>
+    <string name="usage_balance">Baki penggunaan</string>
+    <string name="no_plan_limits">Mac ini belum melaporkan had pelan.</string>
+    <string name="limit_remaining">Baki %1$d%%</string>
+    <string name="limit_reset">Ditetapkan semula pada %1$s</string>
+    <string name="limit_expired">Had %1$s sudah lapuk</string>
+    <string name="limit_weekly">%1$s mingguan</string>
+    <string name="limit_daily">%1$s harian</string>
+    <string name="limit_plan">Pelan %1$s</string>
     <string name="sessions">Sesi</string>
     <string name="no_sessions">Tiada sesi langsung</string>
     <string name="tokens">Token</string>

@@ -1,1 +1,1 @@
-A fresh look: each Mac's cat now sits in a sky, with status pills and cards for its sessions.
+See how much of each plan limit you have left and when it resets. Open a paired Mac to see the new Usage balance card. Update AgentPulse on your Mac to 0.0.15 to share these readings.

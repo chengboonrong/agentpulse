@@ -105,7 +105,9 @@ paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple
   when working, and a cartoon-style sprint (spinning legs, speed lines, dust) under heavy
   output.
 - Lives in the menu bar: a cat that follows overall activity, the number of active agents,
-  and a menu with today's figures. Closing the window keeps it running.
+  and a menu with today's figures. Close the window (⌘W) to keep collecting and syncing
+  with paired phones in the background. Reopen it from the menu bar or Dock. Quit (⌘Q)
+  stops collection and sync.
 - Small and medium desktop widgets (see [macos/README.md](macos/README.md)). The widget's cat
   wears the coat of the agent it follows, so with default settings a widget driven by Codex
   shows Codex's dark cat, not the ginger one.
@@ -138,7 +140,8 @@ Phones (in the sidebar; opt-in, see [docs/mobile.md](docs/mobile.md)) make no re
 a phone is being paired or is paired. Pairing goes through the AgentPulse relay at
 `relay.snitco.com` unless you set your own relay address. A paired phone gets the
 widget's metadata (live sessions with their project's folder name, today's tokens and cost,
-the output rate, the cat), never paths, prompts or code, sealed end to end for that phone.
+the output rate, the cat) and each reported plan window's usage and reset time. These
+are sealed end to end for that phone. Paths, prompts and code stay on the Mac.
 The relay stores that ciphertext and passes on the phone's sealed replies; it can't read
 either. "Direct connection" (on by default) also sends
 it straight to the phone on the same network: the Mac advertises Bonjour `_agentpulse._tcp`

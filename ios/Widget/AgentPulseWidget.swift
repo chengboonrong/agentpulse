@@ -34,8 +34,11 @@ struct Provider: TimelineProvider {
             var pairing = (try? Self.client?.store.pairings())?.first
             if let p = pairing, let client = Self.client { pairing = (try? await client.fetchDown(p)) ?? p }
             var entries = [Self.entry(pairing, now)]
-            if let pairing, case .live(_, let asOf?, _) = entries[0].state {
+            if let pairing, case .live(let payload, let asOf?, _) = entries[0].state {
                 let staleAt = asOf.addingTimeInterval(WidgetState.ageLimit + 1)
+                if let expired = payload.limit?.resetsAt?.addingTimeInterval(1), expired > now, expired < staleAt {
+                    entries.append(Self.entry(pairing, expired))
+                }
                 entries.append(Self.entry(pairing, staleAt))
             }
             completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(Self.refresh))))

@@ -12,6 +12,14 @@
     <string name="needs_you">対応待ち</string>
     <string name="working_title">作業中</string>
     <string name="idle_title">アイドル</string>
+    <string name="usage_balance">利用可能な残量</string>
+    <string name="no_plan_limits">このMacから利用上限の報告はありません。</string>
+    <string name="limit_remaining">残り%1$d%%</string>
+    <string name="limit_reset">%1$s にリセット</string>
+    <string name="limit_expired">%1$s の上限データは期限切れです</string>
+    <string name="limit_weekly">%1$s 週間</string>
+    <string name="limit_daily">%1$s 1日</string>
+    <string name="limit_plan">%1$s プラン</string>
     <string name="sessions">セッション</string>
     <string name="no_sessions">実行中のセッションはありません</string>
     <string name="tokens">トークン</string>

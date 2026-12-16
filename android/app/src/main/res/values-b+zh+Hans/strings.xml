@@ -12,6 +12,14 @@
     <string name="needs_you">等待你</string>
     <string name="working_title">工作中</string>
     <string name="idle_title">空闲</string>
+    <string name="usage_balance">剩余额度</string>
+    <string name="no_plan_limits">这台 Mac 暂未提供套餐额度。</string>
+    <string name="limit_remaining">剩余 %1$d%%</string>
+    <string name="limit_reset">%1$s 重置</string>
+    <string name="limit_expired">%1$s 额度已过期</string>
+    <string name="limit_weekly">%1$s 每周</string>
+    <string name="limit_daily">%1$s 每天</string>
+    <string name="limit_plan">%1$s 套餐</string>
     <string name="sessions">会话</string>
     <string name="no_sessions">没有进行中的会话</string>
     <string name="tokens">Token</string>

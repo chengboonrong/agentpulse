@@ -12,6 +12,14 @@
     <string name="needs_you">Needs you</string>
     <string name="working_title">Working</string>
     <string name="idle_title">Idle</string>
+    <string name="usage_balance">Usage balance</string>
+    <string name="no_plan_limits">No plan limits reported by this Mac.</string>
+    <string name="limit_remaining">%1$d%% remaining</string>
+    <string name="limit_reset">Resets %1$s</string>
+    <string name="limit_expired">%1$s limit out of date</string>
+    <string name="limit_weekly">%1$s weekly</string>
+    <string name="limit_daily">%1$s daily</string>
+    <string name="limit_plan">%1$s plan</string>
     <string name="sessions">Sessions</string>
     <string name="no_sessions">No live sessions</string>
     <string name="tokens">Tokens</string>

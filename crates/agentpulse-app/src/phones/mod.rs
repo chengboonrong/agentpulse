@@ -383,10 +383,8 @@ impl Core {
 
     fn handle(&mut self, msg: Msg, now: i64) {
         match msg {
-            // The phone contract has no plan limit: it stays on this Mac's widget.
             Msg::Publish(p) => {
                 self.payload = Some(Payload {
-                    limit: None,
                     update: self.update.clone(),
                     ..*p
                 });

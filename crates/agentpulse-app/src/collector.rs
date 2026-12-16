@@ -1092,9 +1092,8 @@ pub fn spawn(
                     }
                     if let Some(p) = phones.as_ref().filter(|p| p.wants_payload()) {
                         p.notices(notifications.events(&snap.sessions, snap.taken_at_ms));
-                        p.publish(widget_export::payload(
+                        p.publish(widget_export::phone_payload(
                             &snap,
-                            false,
                             &settings.looks(),
                             settings.animation(),
                         ));

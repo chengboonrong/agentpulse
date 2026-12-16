@@ -44,6 +44,8 @@ struct MacView: View {
                         today(p)
                             .rise(delay: 0.2)
                             .padding(.top, 22)
+                        usageBalance(p.limits, now: now)
+                            .padding(.top, 18)
                         HStack(alignment: .firstTextBaseline) {
                             Text("Sessions")
                                 .scaledFont(17, .medium)
@@ -56,7 +58,7 @@ struct MacView: View {
                                 .foregroundStyle(Theme.muted)
                                 .monospacedDigit()
                         }
-                        .padding(.top, 36)
+                        .padding(.top, 22)
                         VStack(spacing: 14) {
                             ForEach(Array(p.sessions.enumerated()), id: \.offset) { i, s in
                                 sessionCard(s)
@@ -137,15 +139,13 @@ struct MacView: View {
         .padding(.top, 16)
     }
 
-    /// The cat, its speech bubble and the three counts; tighter in the split view's
-    /// column, so the first session shows without scrolling on a landscape iPad.
+    /// Keep room for the plan windows and sessions below the cat.
     private func sky(_ p: WidgetPayload, freshness: SnapshotFreshness) -> some View {
-        let split = session != nil
-        return SkyBand {
+        SkyBand {
             CatView(cat: p.cat, silhouette: false, animates: freshness == .fresh && !p.stopped)
-                .frame(width: 188, height: split ? 96 : 120)
+                .frame(width: 188, height: 96)
                 .rise(6, delay: 0.05)
-                .padding(.top, split ? 20 : 44)
+                .padding(.top, 16)
             Bubble(text: Text(bubble(p)), lastKnown: freshness != .fresh)
                 .rise(0, delay: 0.1, scale: 0.96)
                 .padding(.horizontal, 18)
@@ -172,12 +172,13 @@ struct MacView: View {
             }
             .padding(.horizontal, 10)
             .padding(.top, 22)
-            .padding(.bottom, split ? 22 : 32)
+            .padding(.bottom, 20)
         }
     }
 
     private func pill(_ status: String, _ count: Int, _ i: Int) -> some View {
-        StatusPill(status: status, count: count).rise(6, delay: 0.15 + 0.06 * Double(i))
+        StatusPill(status: status, count: count, padding: EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+            .rise(6, delay: 0.15 + 0.06 * Double(i))
     }
 
     /// First match wins: who needs you, then how many work, then quiet.
@@ -204,6 +205,49 @@ struct MacView: View {
         .card()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Today"))
+    }
+
+    private func usageBalance(_ limits: [WidgetPayload.Limit], now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Usage balance", tableName: "Phone")
+                .scaledFont(17, .medium)
+                .accessibilityAddTraits(.isHeader)
+            if limits.isEmpty {
+                Text("No plan limits reported by this Mac.", tableName: "Phone")
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.muted)
+            }
+            ForEach(Array(limits.enumerated()), id: \.offset) { _, limit in
+                VStack(alignment: .leading, spacing: 4) {
+                    if limit.outOfDate(at: now) {
+                        Text("\(limit.localizedLabel) limit out of date")
+                            .foregroundStyle(Theme.muted)
+                    } else {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(verbatim: limit.localizedLabel)
+                            Spacer()
+                            Text("\(100 - limit.percent)% remaining", tableName: "Phone")
+                                .scaledFont(15, .semibold)
+                                .monospacedDigit()
+                        }
+                        if let reset = limit.resetsAt {
+                            Text("Resets \(reset.formatted(date: .abbreviated, time: .shortened))", tableName: "Phone")
+                                .scaledFont(13)
+                                .foregroundStyle(Theme.muted)
+                        }
+                        if limit.old(at: now) {
+                            Text("As of \(limit.asOf.formatted(date: .abbreviated, time: .shortened))")
+                                .scaledFont(13)
+                                .foregroundStyle(Theme.muted)
+                        }
+                    }
+                }
+                .scaledFont(15)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .foregroundStyle(Theme.ink)
+        .card()
     }
 
     @ViewBuilder

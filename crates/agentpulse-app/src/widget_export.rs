@@ -68,9 +68,12 @@ pub struct Payload {
     /// when there is no reading; older widgets ignore it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<WidgetLimit>,
+    /// Paired phones also show the other windows on the Mac detail screen.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<WidgetLimit>,
 }
 
-/// The plan-limit window the Overview header shows.
+/// A single plan-limit window.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct WidgetLimit {
     /// "Codex 5h", "Claude Code weekly".
@@ -277,7 +280,32 @@ pub fn print_placeholder() -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn payload(snap: &Snapshot, stopped: bool, looks: &Looks, animation: Animation) -> Payload {
+fn plan_limit(p: Provider, as_of_ms: i64, w: &agentpulse_core::RateWindow) -> WidgetLimit {
+    WidgetLimit {
+        label: format!(
+            "{} {}",
+            p.label(),
+            crate::menubar::short_window(w.window_minutes)
+        ),
+        used_percent: w.used_percent,
+        resets_at_ms: w.resets_at_s.map(|r| r * 1000),
+        as_of_ms,
+    }
+}
+
+pub fn phone_payload(snap: &Snapshot, looks: &Looks, animation: Animation) -> Payload {
+    let mut phone = payload(snap, false, looks, animation);
+    for (&provider, limits) in &snap.limits {
+        for window in limits.primary.iter().chain(&limits.secondary) {
+            phone
+                .limits
+                .push(plan_limit(provider, limits.ts_ms, window));
+        }
+    }
+    phone
+}
+
+fn payload(snap: &Snapshot, stopped: bool, looks: &Looks, animation: Animation) -> Payload {
     let count = |st| snap.sessions.iter().filter(|s| s.status == st).count();
     let state = overall_cat(snap);
     let look = looks.get(overall_provider(snap));
@@ -322,18 +350,9 @@ pub fn payload(snap: &Snapshot, stopped: bool, looks: &Looks, animation: Animati
                 cost: format::approx_cost(s.cost_usd).unwrap_or_else(|| DASH.into()),
             })
             .collect(),
-        limit: crate::menubar::tightest_limit(&snap.limits, snap.taken_at_ms).map(|(p, l, w)| {
-            WidgetLimit {
-                label: format!(
-                    "{} {}",
-                    p.label(),
-                    crate::menubar::short_window(w.window_minutes)
-                ),
-                used_percent: w.used_percent,
-                resets_at_ms: w.resets_at_s.map(|r| r * 1000),
-                as_of_ms: l.ts_ms,
-            }
-        }),
+        limit: crate::menubar::tightest_limit(&snap.limits, snap.taken_at_ms)
+            .map(|(p, l, w)| plan_limit(p, l.ts_ms, w)),
+        limits: Vec::new(),
     }
 }
 
@@ -801,6 +820,8 @@ mod tests {
         let mut s = snap(&[Active], 0.0);
         let v = serde_json::to_value(payload(&s, false, &Looks::default())).unwrap();
         assert!(v.get("limit").is_none(), "no reading: no key");
+        let phone = phone_payload(&s, &Looks::default(), Animation::default());
+        assert!(serde_json::to_value(phone).unwrap().get("limits").is_none());
         let window = |minutes| RateWindow {
             used_percent: 62.5,
             window_minutes: Some(minutes),
@@ -840,6 +861,13 @@ mod tests {
         );
         let p = payload(&s, false, &Looks::default());
         assert_eq!(p.limit.unwrap().label, "Claude Code 5h");
+        assert!(p.limits.is_empty());
+        s.limits.get_mut(&Provider::Codex).unwrap().primary = Some(window(300));
+        let phone = phone_payload(&s, &Looks::default(), Animation::default());
+        assert_eq!(phone.limits.len(), 3);
+        assert_eq!(phone.limits[0].label, "Claude Code 5h");
+        assert_eq!(phone.limits[1].label, "Codex 5h");
+        assert_eq!(serde_json::to_value(&phone.limits[2]).unwrap(), v["limit"]);
     }
 
     #[test]

@@ -613,20 +613,23 @@ fn declining_deletes_the_pairing() {
 }
 
 #[test]
-fn phones_never_get_the_plan_limit() {
-    let mut r = rig("no-limit");
+fn phones_get_plan_windows_and_the_widget_limit() {
+    let mut r = rig("plan-limit");
     let id = r.pair();
     let mut p = payload(1, 1);
-    p.limit = Some(crate::widget_export::WidgetLimit {
+    let limit = crate::widget_export::WidgetLimit {
         label: "Codex 5h".into(),
         used_percent: 62.0,
         resets_at_ms: None,
         as_of_ms: 1,
-    });
+    };
+    p.limits.push(limit.clone());
+    p.limit = Some(limit);
     r.publish(p, T0 + 60_000);
     let sent = r.relay.down(&id).unwrap().1;
     assert_eq!(sent["payload"]["agents"]["active"], 1);
-    assert!(sent["payload"].get("limit").is_none());
+    assert_eq!(sent["payload"]["limits"][0]["used_percent"], 62.0);
+    assert_eq!(sent["payload"]["limits"][0], sent["payload"]["limit"]);
 }
 
 #[test]

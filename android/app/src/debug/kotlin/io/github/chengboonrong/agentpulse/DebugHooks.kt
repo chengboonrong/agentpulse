@@ -96,6 +96,8 @@ object DebugHooks {
         "agents":{"active":${agents.first},"waiting":${agents.second},"idle":${agents.third}},
         "today":{"tokens":"2.1M","cost":"$6.40","cost_note":"Estimated from list prices.","unpriced":0},
         "output_rate":"38 tok/s",
+        "limits":[{"label":"Codex 5h","used_percent":62,"resets_at_ms":${ms + 7200000},"as_of_ms":$ms},
+                  {"label":"Codex weekly","used_percent":15,"resets_at_ms":${ms + 172800000},"as_of_ms":$ms}],
         "cat":{"state":"sleeping","width":32,"height":16,"rows":[
         "................................","................................","................................",
         "................................","................................","......................o....o....",

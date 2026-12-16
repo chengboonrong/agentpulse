@@ -327,9 +327,9 @@ private fun MacPane(model: AppModel, id: String, selected: String?, back: (() ->
                 }
                 item {
                     val said = bubble(payload, resources)
-                    SkyBand(Modifier.padding(top = 18.dp)) {
+                    SkyBand(Modifier.padding(top = 18.dp), compact = true) {
                         CatView(
-                            payload.cat, Modifier.width(188.dp).height(120.dp).rise(0, 6.dp),
+                            payload.cat, Modifier.width(188.dp).height(96.dp).rise(0, 6.dp),
                             animates = freshness == SnapshotFreshness.Fresh && !payload.stopped,
                         )
                         Bubble(
@@ -340,9 +340,9 @@ private fun MacPane(model: AppModel, id: String, selected: String?, back: (() ->
                             horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
                             verticalArrangement = Arrangement.spacedBy(9.dp),
                         ) {
-                            StatusPill(t.needs, stringResource(R.string.needs_you), payload.agents.waiting, Modifier.rise(5, 6.dp))
-                            StatusPill(t.working, stringResource(R.string.working_title), payload.agents.active, Modifier.rise(6, 6.dp))
-                            StatusPill(t.idle, stringResource(R.string.idle_title), payload.agents.idle, Modifier.rise(7, 6.dp))
+                            StatusPill(t.needs, stringResource(R.string.needs_you), payload.agents.waiting, Modifier.rise(5, 6.dp), compact = true)
+                            StatusPill(t.working, stringResource(R.string.working_title), payload.agents.active, Modifier.rise(6, 6.dp), compact = true)
+                            StatusPill(t.idle, stringResource(R.string.idle_title), payload.agents.idle, Modifier.rise(7, 6.dp), compact = true)
                         }
                     }
                 }
@@ -361,8 +361,9 @@ private fun MacPane(model: AppModel, id: String, selected: String?, back: (() ->
                         Metric(stringResource(R.string.output), payload.localizedOutputRate(resources))
                     }
                 }
+                item { UsageBalance(payload.limits, now) }
                 item {
-                    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 36.dp, bottom = 2.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 2.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                         Text(stringResource(R.string.sessions), Modifier.weight(1f), style = Type.section, color = t.ink)
                         Footer(stringResource(R.string.sessions_active, payload.agents.waiting + payload.agents.active, payload.agents.waiting + payload.agents.active + payload.agents.idle))
                     }
@@ -420,6 +421,43 @@ private fun bubble(payload: WidgetPayload, r: android.content.res.Resources): St
         a.active > 0 -> r.getQuantityString(R.plurals.bubble_working, a.active, a.active)
         a.idle > 0 -> r.getString(R.string.bubble_quiet)
         else -> r.getString(R.string.no_sessions)
+    }
+}
+
+@Composable
+private fun UsageBalance(limits: List<WidgetPayload.Limit>, now: Long) {
+    val context = LocalContext.current
+    val t = tokens
+    fun date(ms: Long) = DateUtils.formatDateTime(context, ms, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)
+    Column(
+        Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp)
+            .fillMaxWidth().card().padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(stringResource(R.string.usage_balance), style = Type.section, color = t.ink)
+        if (limits.isEmpty()) Footer(stringResource(R.string.no_plan_limits))
+        for (limit in limits) {
+            val remaining = limit.remaining(now)
+            val provider = limit.label.substringBeforeLast(' ')
+            val label = when (limit.label.substringAfterLast(' ')) {
+                "weekly" -> stringResource(R.string.limit_weekly, provider)
+                "daily" -> stringResource(R.string.limit_daily, provider)
+                "plan" -> stringResource(R.string.limit_plan, provider)
+                else -> limit.label
+            }
+            if (remaining == null) {
+                Footer(stringResource(R.string.limit_expired, label))
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(label, Modifier.weight(1f), style = Type.subtitle, color = t.ink)
+                        Text(stringResource(R.string.limit_remaining, remaining), style = Type.bubble, color = t.ink)
+                    }
+                    limit.resetsAtMs?.let { Footer(stringResource(R.string.limit_reset, date(it))) }
+                    if (now - limit.asOfMs > DateUtils.HOUR_IN_MILLIS) Footer(stringResource(R.string.as_of, date(limit.asOfMs)))
+                }
+            }
+        }
     }
 }
 

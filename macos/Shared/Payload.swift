@@ -42,7 +42,7 @@ struct WidgetPayload: Decodable {
         }
     }
 
-    /// The fullest plan limit of any agent. Absent from older files and when no agent sent a reading.
+    /// A plan window. The widget shows the fullest one, the phone shows all of them.
     struct Limit: Decodable {
         let label: String
         let usedPercent: Double
@@ -84,12 +84,13 @@ struct WidgetPayload: Decodable {
     let cat: Cat
     let sessions: [Session]
     let limit: Limit?
+    let limits: [Limit]
     let update: String?
 
     var generatedAt: Date { Date(timeIntervalSince1970: Double(generatedAtMs) / 1000) }
 
     private enum CodingKeys: String, CodingKey {
-        case version, generatedAtMs, stopped, agents, today, outputRate, cat, sessions, limit, update
+        case version, generatedAtMs, stopped, agents, today, outputRate, cat, sessions, limit, limits, update
     }
 
     init(from decoder: Decoder) throws {
@@ -104,6 +105,7 @@ struct WidgetPayload: Decodable {
         sessions = try c.decode([Session].self, forKey: .sessions)
         // Optional and lenient: a malformed limit drops the bar, not the whole widget.
         limit = try? c.decodeIfPresent(Limit.self, forKey: .limit)
+        limits = (try? c.decode([Limit].self, forKey: .limits)) ?? limit.map { [$0] } ?? []
         update = try? c.decodeIfPresent(String.self, forKey: .update)
     }
 }
