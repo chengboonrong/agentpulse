@@ -1,6 +1,6 @@
 cask "agentpulse" do
-  version "0.0.13"
-  sha256 "b656a69f66c9a77aeea00f229eb6f0e394d55a796cab85631b79aac6a18e11f4"
+  version "0.0.15"
+  sha256 "fa8aa45a280fd788d19483209dfd2c3f1bc0efed60f0f299d4069e9c18d90cf9"
 
   url "https://github.com/chengboonrong/agentpulse/releases/download/v#{version}/AgentPulse-#{version}.dmg"
   name "AgentPulse"
