@@ -200,7 +200,7 @@ impl AppView {
     }
 }
 
-/// An armed button's second click, which cannot be undone: the fail ribbon's red.
+/// An armed button's second click confirms the destructive action.
 pub(super) fn danger(id: impl Into<ElementId>, label: &str, t: Theme) -> Stateful<Div> {
     div()
         .id(id)
@@ -210,8 +210,9 @@ pub(super) fn danger(id: impl Into<ElementId>, label: &str, t: Theme) -> Statefu
         .py(px(sp::XS))
         .rounded(px(8.))
         .with_focus_ring(t)
-        .bg(rgb(t.fail))
-        .text_color(rgb(ON_RIBBON))
+        .border_color(rgb(t.border))
+        .bg(rgb(t.remove_bg))
+        .text_color(rgb(t.text))
         .font_weight(FontWeight::MEDIUM)
         .hover(|s| s.opacity(0.9))
         .child(label.to_string())

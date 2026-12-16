@@ -788,7 +788,7 @@ fn phone_row(i: usize, p: &Phone, entity: &Entity<Hub>, t: Theme, now: i64) -> O
                         .rounded(px(8.))
                         .with_focus_ring(t)
                         .bg(rgb(t.work))
-                        .text_color(rgb(ON_RIBBON))
+                        .text_color(rgb(t.card))
                         .font_weight(FontWeight::MEDIUM)
                         .hover(|s| s.opacity(0.9))
                         .child(rust_i18n::t!("common.confirm").to_string())
@@ -1017,7 +1017,7 @@ fn switch(
                 .bg(rgb(if on { t.work } else { t.idle }))
                 .flex()
                 .when(on, |d| d.justify_end())
-                .child(div().size(px(16.)).rounded_full().bg(rgb(ON_RIBBON))),
+                .child(div().size(px(16.)).rounded_full().bg(rgb(t.card))),
         )
         .on_click(click)
 }

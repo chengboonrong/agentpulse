@@ -59,30 +59,31 @@ impl AppView {
                     .p(px(sp::L))
                     .rounded(px(CELL_RADIUS))
                     .bg(rgb(t.card))
-                    .border_2()
+                    .border_1()
                     .border_color(rgb(t.keyline))
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .gap(px(sp::XL))
                     .child(
-                        // The agent's profile stage, sitting and running.
-                        div()
-                            .flex()
-                            .items_end()
-                            .gap(px(sp::L))
-                            .px(px(sp::XL))
-                            .pt(px(sp::L))
-                            .pb(px(sp::M))
-                            .rounded(px(14.))
-                            .bg(rgb(t.stage(agent)))
-                            .children(self.preview[..2].iter().map(|a| {
-                                div().ml(px(-cat_overhang(PREVIEW_SCALE))).child(cat(
-                                    a.sprite(),
-                                    look,
-                                    PREVIEW_SCALE,
-                                ))
-                            })),
+                        // The agent's profile stage, sitting and running over the sky gradient.
+                        div().relative().child(sky_backdrop(t, 18.)).child(
+                            div()
+                                .relative()
+                                .flex()
+                                .items_end()
+                                .gap(px(sp::L))
+                                .px(px(sp::XL))
+                                .pt(px(sp::L))
+                                .pb(px(sp::M))
+                                .children(self.preview[..2].iter().map(|a| {
+                                    div().ml(px(-cat_overhang(PREVIEW_SCALE))).child(cat(
+                                        a.sprite(),
+                                        look,
+                                        PREVIEW_SCALE,
+                                    ))
+                                })),
+                        ),
                     )
                     .child(
                         div()
@@ -92,7 +93,7 @@ impl AppView {
                             .child(
                                 div()
                                     .text_size(px(ty::FIGURE))
-                                    .font_weight(FontWeight::EXTRA_BOLD)
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .child(look.coat.name),
                             )
                             .child(
@@ -150,7 +151,7 @@ impl AppView {
             .p(px(sp::L))
             .rounded(px(CELL_RADIUS))
             .bg(rgb(t.card))
-            .border_2()
+            .border_1()
             .border_color(rgb(t.keyline))
             .flex()
             .flex_col()
@@ -339,7 +340,6 @@ fn eyes(agent: Provider, look: Look, t: Theme, this: &WeakEntity<AppView>) -> St
                 .py(px(sp::XS))
                 .rounded_full()
                 .with_focus_ring(t)
-                .border_2()
                 .border_color(rgb(if on { t.text } else { t.keyline }))
                 .bg(rgb(t.card))
                 .when(on, |d| d.font_weight(FontWeight::BOLD))
@@ -383,7 +383,6 @@ fn swatch(
         .p(px(6.))
         .rounded(px(14.))
         .with_focus_ring(t)
-        .border_2()
         .bg(rgb(t.card))
         .border_color(rgb(if on { t.text } else { t.keyline }))
         .hover(|s| s.bg(rgb(t.surface)))

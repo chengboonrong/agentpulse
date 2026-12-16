@@ -19,8 +19,8 @@ use gpui::{
     Animation, AnimationExt, App, Bounds, Context, Div, ElementId, Entity, FocusHandle,
     FontFeatures, FontWeight, Global, KeyBinding, Menu, MenuItem, QuitMode, Rgba, Role,
     SharedString, Stateful, Task, TitlebarOptions, WeakEntity, Window, WindowAppearance,
-    WindowBounds, WindowOptions, actions, canvas, div, fill, point, prelude::*, px, rgb, size,
-    transparent_black,
+    WindowBounds, WindowOptions, actions, canvas, div, fill, linear_color_stop, linear_gradient,
+    point, prelude::*, px, relative, rgb, size, transparent_black,
 };
 
 use crate::collector::{Command, Key, Snapshot};
@@ -196,10 +196,8 @@ pub fn run(
     });
 }
 
-/// The rounded design of the system font (SF Pro Rounded) in every weight,
-/// named by CoreText as the plain one is `.AppleSystemUIFont`. Where it is
-/// missing, GPUI falls back to the system font.
-pub(super) const FONT_FAMILY: &str = ".AppleSystemUIFontRounded";
+/// Plain system font (SF Pro), matching the phone design system (`design/phone/SPEC.md`).
+pub(super) const FONT_FAMILY: &str = ".AppleSystemUIFont";
 
 /// Brings the window forward, or opens a new one if it was closed.
 fn show(cx: &mut App) {
@@ -274,9 +272,10 @@ fn open_window(options: Options, cx: &mut App) {
 // ------------------------------------------------------------------- theme
 
 /// Colours as 0xRRGGBB so the contrast test can check them.
+/// Aligned with the phone design system (`design/phone/SPEC.md`).
 #[derive(Clone, Copy)]
 struct Theme {
-    /// The ground behind every screen.
+    /// The ground behind every screen (`#F0EEF3` / `#121114`).
     window: u32,
     /// The sidebar.
     chrome: u32,
@@ -291,86 +290,122 @@ struct Theme {
     failed: u32,
     banner: u32,
     banner_border: u32,
-    /// Roster cells and chart cards, and their keyline.
+    /// Roster cells and chart cards, and their 1px hairline border.
     card: u32,
     keyline: u32,
-    /// A cat's stage, by agent; ended sessions stand on a neutral one.
+    /// Phone-aligned pill, count chip, speech bubble, and sky band tokens.
+    pill: u32,
+    chip: u32,
+    bubble: u32,
+    sky_border: u32,
+    sky_top: u32,
+    sky_mid: u32,
+    sky_bot: u32,
+    /// A cat's stage fallback fill; ended sessions stand on a neutral one.
     stage_claude: u32,
     stage_codex: u32,
     stage_ended: u32,
-    /// The pale ring around the cell that needs you.
+    /// Subtle warm halo around the cell that needs you.
     ring: u32,
-    /// Ribbons, one per state, with white labels except the pale ended one.
+    /// State accents for the roster border, switches, legend and actions.
     need: u32,
-    sprint: u32,
     work: u32,
     idle: u32,
-    ended: u32,
     ended_text: u32,
-    fail: u32,
+    remove_bg: u32,
+    /// Status dots inside pills (`#F0B429`, `#2DA67A`, `#A6A5A8`, ...).
+    dot_need: u32,
+    dot_sprint: u32,
+    dot_work: u32,
+    dot_idle: u32,
+    dot_fail: u32,
+    dot_ended: u32,
     /// Chart series per agent.
     series_claude: u32,
     series_codex: u32,
 }
 
-const ON_RIBBON: u32 = 0xFFFFFF;
+/// Model badge text stays dark in both modes (`design/phone/SPEC.md`).
+const BADGE_INK: u32 = 0x171516;
 
 const LIGHT: Theme = Theme {
-    window: 0xFFF6E8,
-    chrome: 0xF1EAF3,
-    surface: 0xF8EAD4,
-    border: 0xE8DACB,
-    selected: 0xE3D5E8,
-    text: 0x2B2430,
-    muted: 0x66596C,
-    waiting: 0xB9520A,
-    failed: 0xB4423E,
-    banner: 0xFFF3E0,
-    banner_border: 0xE6C46E,
-    card: 0xFFFFFF,
-    keyline: 0xEBDCC7,
-    stage_claude: 0xFFE9DC,
-    stage_codex: 0xE4E8F3,
-    stage_ended: 0xF1EEF2,
-    ring: 0xFFD6E5,
-    need: 0xD92D6A,
-    sprint: 0xB9520A,
-    work: 0x2F6FE0,
-    idle: 0x6E737B,
-    ended: 0xE5E1E8,
-    ended_text: 0x5A4F60,
-    fail: 0xB4423E,
-    series_claude: 0xD06A2E,
-    series_codex: 0x5F6FCB,
+    window: 0xF0EEF3,
+    chrome: 0xEAE7EF,
+    surface: 0xE6E3EC,
+    border: 0xD7D5D8,
+    selected: 0xFAF8FA,
+    text: 0x171516,
+    muted: 0x5E5C63,
+    waiting: 0xB4690E,
+    failed: 0xB83B3B,
+    banner: 0xF5F3EC,
+    banner_border: 0xD7D5D8,
+    card: 0xFAF8FA,
+    keyline: 0xD7D5D8,
+    pill: 0xF0F0E7,
+    chip: 0xFAFAFA,
+    bubble: 0xF1F0E9,
+    sky_border: 0xF5F3EC,
+    sky_top: 0x75A9EF,
+    sky_mid: 0xC7E0F3,
+    sky_bot: 0xF4F2EC,
+    stage_claude: 0xE8EFFA,
+    stage_codex: 0xE4ECF7,
+    stage_ended: 0xECEAEF,
+    ring: 0xF6E5BD,
+    need: 0x9A6500,
+    work: 0x1F7A59,
+    idle: 0x6B6970,
+    ended_text: 0x525057,
+    remove_bg: 0xD7B8B5,
+    dot_need: 0xF0B429,
+    dot_sprint: 0xD97706,
+    dot_work: 0x2DA67A,
+    dot_idle: 0xA6A5A8,
+    dot_fail: 0xC94A4A,
+    dot_ended: 0xC6C4CA,
+    series_claude: 0xC86428,
+    series_codex: 0x4E65C4,
 };
 
 const DARK: Theme = Theme {
-    window: 0x1F1823,
-    chrome: 0x2A2030,
-    surface: 0x30263A,
-    border: 0x3E3245,
-    selected: 0x45384E,
-    text: 0xF3ECF5,
-    muted: 0xB8ACBF,
-    waiting: 0xE59A55,
-    failed: 0xF0857C,
-    banner: 0x3A2F17,
-    banner_border: 0x6E5826,
-    card: 0x2B2231,
-    keyline: 0x40344A,
-    stage_claude: 0x4A3329,
-    stage_codex: 0x2E3452,
-    stage_ended: 0x342C39,
-    ring: 0x5C2440,
-    need: 0xD92D6A,
-    sprint: 0xB9520A,
-    work: 0x2F6FE0,
-    idle: 0x6E737B,
-    ended: 0x4A4150,
-    ended_text: 0xE0D8E4,
-    fail: 0xB4423E,
+    window: 0x121114,
+    chrome: 0x17161A,
+    surface: 0x222027,
+    border: 0x34313A,
+    selected: 0x26242B,
+    text: 0xF3F1F5,
+    muted: 0xA4A1AA,
+    waiting: 0xF0B429,
+    failed: 0xF07B78,
+    banner: 0x26242B,
+    banner_border: 0x34313A,
+    card: 0x1D1B20,
+    keyline: 0x34313A,
+    pill: 0x26242B,
+    chip: 0x2E2B33,
+    bubble: 0x26242B,
+    sky_border: 0x1D1B20,
+    sky_top: 0x22305E,
+    sky_mid: 0x3B3F70,
+    sky_bot: 0x1D1B20,
+    stage_claude: 0x262B45,
+    stage_codex: 0x232C42,
+    stage_ended: 0x242228,
+    ring: 0x3D3014,
+    need: 0xF0B429,
+    work: 0x3CC08F,
+    idle: 0x9A979E,
+    ended_text: 0xD7D5DC,
+    remove_bg: 0x4A2F2E,
+    dot_need: 0xF0B429,
+    dot_sprint: 0xF59E0B,
+    dot_work: 0x3CC08F,
+    dot_idle: 0x7E7C82,
+    dot_fail: 0xEF6C6C,
+    dot_ended: 0x524F59,
     series_claude: 0xF0A070,
-    series_codex: 0xA3AEF0,
+    series_codex: 0x95A4F0,
 };
 
 impl Theme {
@@ -381,15 +416,31 @@ impl Theme {
         }
     }
 
-    /// Ribbon fill and label colour.
-    fn ribbon(&self, r: Ribbon) -> (u32, u32) {
+    /// Status dot colour for a ribbon/pill.
+    fn dot(&self, r: Ribbon) -> u32 {
         match r {
-            Ribbon::NeedsYou => (self.need, ON_RIBBON),
-            Ribbon::Sprinting => (self.sprint, ON_RIBBON),
-            Ribbon::Working => (self.work, ON_RIBBON),
-            Ribbon::Idle => (self.idle, ON_RIBBON),
-            Ribbon::Failed => (self.fail, ON_RIBBON),
-            Ribbon::Ended => (self.ended, self.ended_text),
+            Ribbon::NeedsYou => self.dot_need,
+            Ribbon::Sprinting => self.dot_sprint,
+            Ribbon::Working => self.dot_work,
+            Ribbon::Idle => self.dot_idle,
+            Ribbon::Failed => self.dot_fail,
+            Ribbon::Ended => self.dot_ended,
+        }
+    }
+
+    /// Model badge tint (light in both modes, matching `design/phone/SPEC.md`).
+    fn model_badge(model: Option<&str>) -> u32 {
+        let m = model.unwrap_or_default().to_ascii_lowercase();
+        if m.contains("opus") {
+            0xB8A8DC
+        } else if m.contains("gpt") || m.contains("codex") {
+            0xA6D8D0
+        } else if m.contains("sonnet") {
+            0xF0D8A8
+        } else if m.contains("haiku") {
+            0xF0B429
+        } else {
+            0xD7D5D8
         }
     }
 }
@@ -1023,11 +1074,11 @@ mod sp {
 mod ty {
     pub const LABEL: f32 = 12.;
     pub const BODY: f32 = 13.;
-    pub const RIBBON: f32 = 11.;
+    pub const RIBBON: f32 = 12.;
     pub const ROW_TITLE: f32 = 15.;
     pub const PLATE: f32 = 17.;
-    pub const FIGURE: f32 = 22.;
-    pub const TITLE: f32 = 26.;
+    pub const FIGURE: f32 = 25.;
+    pub const TITLE: f32 = 28.;
 }
 
 const TITLEBAR_H: f32 = 38.;
@@ -1040,10 +1091,10 @@ const CHART_H: f32 = 96.;
 const CELL_MIN: f32 = 340.;
 const CELL_GAP: f32 = sp::L;
 const MAX_COLUMNS: usize = 3;
-/// A cell's stage is a square this wide; its cat is drawn at `STAGE_SCALE`.
-const STAGE: f32 = 96.;
-const STAGE_SCALE: f32 = 3.;
-const CELL_RADIUS: f32 = 18.;
+/// Roster stage size and sprite scale.
+const STAGE: f32 = 76.;
+const STAGE_SCALE: f32 = 2.5;
+const CELL_RADIUS: f32 = 22.;
 /// The pale ring around the cell that needs you.
 const RING: f32 = 3.;
 /// Ended sessions shown after the live ones, newest first.
@@ -1108,7 +1159,7 @@ fn table_cat_w() -> f32 {
 }
 
 const SESSION_COLUMNS: [Column; 9] = [
-    col("common.status", 128., false),
+    col("common.status", 152., false),
     col("common.project", 0., false),
     col("common.model", 104., false),
     col("common.started", 92., true),
@@ -1119,7 +1170,7 @@ const SESSION_COLUMNS: [Column; 9] = [
     col("common.claude_code", 76., true),
 ];
 /// The narrowest the project column gets before the table scrolls sideways.
-const PROJECT_MIN: f32 = 140.;
+const PROJECT_MIN: f32 = 116.;
 /// Left out where the whole table does not fit: Model, Started and Claude
 /// Code's own cost record, so the columns shown end on a whole column.
 const NARROW_HIDDEN: [usize; 3] = [2, 3, 8];
@@ -1396,6 +1447,27 @@ fn rate_text(r: f32) -> String {
     }
 }
 
+/// The roster's first live project leads the bubble when an agent needs you.
+fn overview_bubble(path: Option<&str>, need: usize, working: usize, idle: usize) -> String {
+    if need > 0 {
+        let project = format::project_name(path);
+        return match (project, need) {
+            (DASH, 1) => rust_i18n::t!("overview.one_need"),
+            (DASH, _) => rust_i18n::t!("overview.many_need", count = need),
+            (_, 1) => rust_i18n::t!("overview.waiting_one", project = project),
+            _ => rust_i18n::t!("overview.waiting_more", project = project, more = need - 1),
+        }
+        .to_string();
+    }
+    match working {
+        0 if idle > 0 => rust_i18n::t!("overview.quiet"),
+        0 => rust_i18n::t!("overview.no_live"),
+        1 => rust_i18n::t!("overview.working_one", count = working),
+        _ => rust_i18n::t!("overview.working_other", count = working),
+    }
+    .to_string()
+}
+
 /// An idle session's cat falls asleep after this long without activity.
 const DOZE_AFTER_MS: i64 = 10 * 60_000;
 
@@ -1481,11 +1553,13 @@ impl AppView {
             // so the sidebar lays out exactly as it did without one.
             .px(px(sp::M - 1.))
             .py(px(6. - 1.))
-            .rounded(px(8.))
+            .rounded(px(12.))
             .with_focus_ring(t)
             .map(|d| {
                 if on {
-                    d.bg(rgb(t.selected)).font_weight(FontWeight::BOLD)
+                    d.bg(rgb(t.selected))
+                        .border_color(rgb(t.border))
+                        .font_weight(FontWeight::SEMIBOLD)
                 } else {
                     d.text_color(rgb(t.muted)).hover(|s| s.bg(rgb(t.surface)))
                 }
@@ -1517,39 +1591,41 @@ impl AppView {
             count(&[Ribbon::Sprinting, Ribbon::Working]),
             count(&[Ribbon::Idle]),
         );
-        let any_live = live.clone().next().is_some();
+        let live_total = need + working + resting;
+        let active_total = need + working;
+        let lead = live.map(|&(i, _)| &s.sessions[i]).next();
+        let bubble_text = overview_bubble(
+            lead.and_then(|x| x.project_path.as_deref()),
+            need,
+            working,
+            resting,
+        );
+        let (hero_sprite, hero_look) = match lead {
+            Some(x) => {
+                let key = (x.provider, x.session_id.clone());
+                self.session_sprite(x, &key)
+            }
+            None => (
+                self.empty_cat.sprite(),
+                self.settings.looks().get(Provider::ClaudeCode),
+            ),
+        };
         let mut cells: Vec<gpui::AnyElement> = Vec::new();
-        if !any_live {
+        if lead.is_none() {
             cells.push(self.empty_cell(t).into_any_element());
         }
         cells.extend(order.iter().map(|&(i, r)| {
             self.cell(i, &s.sessions[i], r, s.taken_at_ms, t, &view)
                 .into_any_element()
         }));
-        let pills = any_live.then(|| {
-            div()
-                .flex()
-                .gap(px(sp::S))
-                .child(pill(
-                    &match need {
-                        0 => rust_i18n::t!("overview.none_need").to_string(),
-                        1 => rust_i18n::t!("overview.one_need").to_string(),
-                        n => rust_i18n::t!("overview.many_need", count = n).to_string(),
-                    },
-                    need > 0,
-                    t,
-                ))
-                .child(pill(
-                    rust_i18n::t!("overview.working_count", count = working).as_ref(),
-                    false,
-                    t,
-                ))
-                .child(pill(
-                    rust_i18n::t!("overview.resting_count", count = resting).as_ref(),
-                    false,
-                    t,
-                ))
-        });
+        let subtitle = rust_i18n::t!(
+            if live_total == 1 {
+                "overview.live_one"
+            } else {
+                "overview.live_other"
+            },
+            count = live_total
+        );
         div()
             .id("overview")
             .track_scroll(&self.page_scroll)
@@ -1565,16 +1641,84 @@ impl AppView {
                 div()
                     .flex()
                     .flex_wrap()
-                    .items_center()
+                    .items_end()
                     .gap(px(sp::M))
-                    .child(heading(rust_i18n::t!("overview.roster").to_string()))
-                    .children(pills)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(heading(rust_i18n::t!("overview.roster").to_string()))
+                            .child(secondary(&subtitle, t)),
+                    )
                     .child(today_figure(s, t).ml_auto()),
             )
             .children(notes.into_iter().map(|n| n.mt(px(sp::M))))
             .child(
                 div()
+                    .mt(px(sp::L))
+                    .p(px(10.))
+                    .rounded(px(34.))
+                    .bg(rgb(t.sky_border))
+                    .border_1()
+                    .border_color(rgb(t.border))
+                    .child(
+                        div().relative().child(sky_backdrop(t, 26.)).child(
+                            div()
+                                .relative()
+                                .px(px(sp::XL))
+                                .py(px(sp::XL))
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap(px(sp::L))
+                                .child(
+                                    div()
+                                        .pt(px(sp::S))
+                                        .pb(px(sp::XS))
+                                        .ml(px(-cat_overhang(4.5)))
+                                        .child(cat(hero_sprite, hero_look, 4.5)),
+                                )
+                                .child(speech_bubble(bubble_text, t))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .justify_center()
+                                        .gap(px(10.))
+                                        .child(status_count_pill(Ribbon::NeedsYou, need, t))
+                                        .child(status_count_pill(Ribbon::Working, working, t))
+                                        .child(status_count_pill(Ribbon::Idle, resting, t)),
+                                ),
+                        ),
+                    ),
+            )
+            .child(today_summary_card(s, t).mt(px(sp::L)))
+            .child(
+                div()
                     .mt(px(sp::XL))
+                    .flex()
+                    .items_baseline()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(ty::PLATE))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(t.text))
+                            .child(rust_i18n::t!("sessions.title").to_string()),
+                    )
+                    .child(secondary(
+                        &rust_i18n::t!(
+                            "overview.active_count",
+                            active = active_total,
+                            total = live_total
+                        ),
+                        t,
+                    )),
+            )
+            .child(
+                div()
+                    .mt(px(sp::M))
                     .grid()
                     .grid_cols(roster_columns(width) as u16)
                     .gap(px(CELL_GAP))
@@ -1583,7 +1727,7 @@ impl AppView {
             .child(legend(t).mt(px(sp::XL)))
             .child(
                 card(t)
-                    .mt(px(sp::XL))
+                    .mt(px(sp::L))
                     .child(rate(s, t, self.rate_hover, view.clone()))
                     .child(machine_line(s, t).mt(px(sp::L))),
             )
@@ -1632,11 +1776,11 @@ impl AppView {
                     .flex()
                     .items_center()
                     .gap(px(sp::L - 2.))
-                    .px(px(sp::L))
-                    .py(px(sp::M + 2.))
+                    .px(px(sp::L + 2.))
+                    .py(px(sp::L))
                     .rounded(px(CELL_RADIUS))
                     .bg(rgb(t.card))
-                    .border_2()
+                    .border_1()
                     .border_color(rgb(if need { t.need } else { t.keyline }))
                     .child(self.stage(x, &key, STAGE, STAGE, STAGE_SCALE, t))
                     .child(
@@ -1645,8 +1789,8 @@ impl AppView {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(sp::XS + 2.))
-                            .child(plate(&name, r, ty::PLATE, ended, t))
+                            .gap(px(sp::S))
+                            .child(plate(&name, x.model.as_deref(), r, ty::PLATE, ended, t))
                             .child(div().truncate().text_color(rgb(t.muted)).child(line))
                             .child(facts(x, t)),
                     ),
@@ -1685,21 +1829,19 @@ impl AppView {
             None => cat.into_any_element(),
         };
         div()
+            .relative()
             .w(px(w))
             .h(px(h))
             .flex_none()
-            .rounded(px(14.))
-            .bg(rgb(if ended {
-                t.stage_ended
-            } else {
-                t.stage(x.provider)
-            }))
+            .rounded(px(16.))
+            .when(ended, |d| d.bg(rgb(t.stage_ended)))
             .overflow_hidden()
             .flex()
             .items_end()
             .justify_center()
             .pb(px(h * 0.1))
-            .child(cat)
+            .when(!ended, |d| d.child(sky_backdrop(t, 16.)))
+            .child(div().relative().child(cat))
     }
 
     /// Stands first in the roster while no agent is live.
@@ -1713,13 +1855,13 @@ impl AppView {
                 .py(px(sp::M + 2.))
                 .rounded(px(CELL_RADIUS))
                 .bg(rgb(t.card))
-                .border_2()
+                .border_1()
                 .border_color(rgb(t.keyline))
                 .child(
                     div()
                         .size(px(STAGE))
                         .flex_none()
-                        .rounded(px(14.))
+                        .rounded(px(16.))
                         .bg(rgb(t.stage_ended))
                         .overflow_hidden()
                         .flex()
@@ -1742,7 +1884,7 @@ impl AppView {
                         .child(
                             div()
                                 .text_size(px(ty::PLATE))
-                                .font_weight(FontWeight::EXTRA_BOLD)
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .child(rust_i18n::t!("overview.no_agents").to_string()),
                         )
                         .child(
@@ -1807,6 +1949,7 @@ impl AppView {
                     .gap(px(sp::XS + 2.))
                     .child(plate(
                         format::project_name(path),
+                        x.model.as_deref(),
                         r,
                         ty::TITLE,
                         !x.status.is_live(),
@@ -1830,36 +1973,97 @@ impl AppView {
     }
 }
 
-/// Name plate: the project's name, heavy, and the state's ribbon.
-fn plate(name: &str, r: Ribbon, size: f32, ended: bool, t: Theme) -> Div {
+/// 3-stop sky gradient backdrop matching `design/phone/SPEC.md` (0% -> 52% -> 100%).
+fn sky_backdrop(t: Theme, radius: f32) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .w_full()
+                .h(relative(0.52))
+                .flex_none()
+                .rounded_t(px(radius))
+                .bg(linear_gradient(
+                    180.,
+                    linear_color_stop(rgb(t.sky_top), 0.),
+                    linear_color_stop(rgb(t.sky_mid), 1.),
+                )),
+        )
+        .child(
+            div()
+                .w_full()
+                .flex_1()
+                .rounded_b(px(radius))
+                .bg(linear_gradient(
+                    180.,
+                    linear_color_stop(rgb(t.sky_mid), 0.),
+                    linear_color_stop(rgb(t.sky_bot), 1.),
+                )),
+        )
+}
+
+/// 18px rounded square letter badge tinted by model (`design/phone/SPEC.md`).
+fn model_badge(name: &str, model: Option<&str>) -> Div {
+    let letter = name
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_else(|| DASH.to_string());
+    div()
+        .size(px(18.))
+        .flex_none()
+        .rounded(px(5.))
+        .bg(rgb(Theme::model_badge(model)))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(BADGE_INK))
+        .child(letter)
+}
+
+/// Phone-aligned name plate: status dot pill, model letter badge, and project name.
+fn plate(name: &str, model: Option<&str>, r: Ribbon, size: f32, ended: bool, t: Theme) -> Div {
     div()
         .flex()
         .items_center()
         .gap(px(sp::S))
         .min_w_0()
+        .child(ribbon(r, t))
+        .child(model_badge(name, model))
         .child(
             div()
                 .min_w_0()
                 .truncate()
                 .text_size(px(size))
-                .font_weight(FontWeight::EXTRA_BOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .when(ended, |d| d.text_color(rgb(t.muted)))
                 .child(name.to_string()),
         )
-        .child(ribbon(r, t))
 }
 
+/// Phone-aligned status pill: `#F0F0E7`/`#26242B` capsule, 1px border, 8px status dot, ink label.
 fn ribbon(r: Ribbon, t: Theme) -> Div {
-    let (bg, fg) = t.ribbon(r);
     div()
         .flex_none()
-        .px(px(sp::S))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .px(px(10.))
+        .py(px(4.))
         .rounded_full()
-        .bg(rgb(bg))
-        .text_color(rgb(fg))
+        .bg(rgb(t.pill))
+        .border_1()
+        .border_color(rgb(t.border))
+        .text_color(rgb(t.text))
         .text_size(px(ty::RIBBON))
-        .line_height(px(17.))
-        .font_weight(FontWeight::BOLD)
+        .line_height(px(16.))
+        .font_weight(FontWeight::MEDIUM)
+        .child(div().size(px(8.)).rounded_full().bg(rgb(t.dot(r))))
         .child(r.label())
 }
 
@@ -1886,25 +2090,111 @@ fn facts(x: &AgentSession, t: Theme) -> Div {
         .child(x.provider.label())
 }
 
-/// A count in the roster header; the needs-you count is filled in its ribbon colour.
-fn pill(text: &str, need: bool, t: Theme) -> Div {
-    div()
-        .px(px(sp::M))
-        .py(px(sp::XS))
-        .rounded_full()
-        .border_2()
-        .text_size(px(12.5))
-        .font_weight(FontWeight::BOLD)
-        .map(|d| {
-            if need {
-                d.bg(rgb(t.need))
-                    .border_color(rgb(t.need))
-                    .text_color(rgb(ON_RIBBON))
-            } else {
-                d.bg(rgb(t.card)).border_color(rgb(t.keyline))
+fn speech_bubble(text: String, t: Theme) -> Div {
+    // Paint the lower half of the diamond over the bubble's bottom border.
+    let tail = canvas(
+        |_, _, _| {},
+        move |b, _, window, _| {
+            for (inset, color) in [(0., t.border), (1.4, t.bubble)] {
+                let mut path = gpui::PathBuilder::fill();
+                path.move_to(point(b.left() + px(inset), b.top()));
+                path.line_to(point(b.center().x, b.bottom() - px(inset)));
+                path.line_to(point(b.right() - px(inset), b.top()));
+                path.close();
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, rgb(color));
+                }
             }
-        })
-        .child(text.to_string())
+        },
+    )
+    .absolute()
+    .left(px(21.))
+    .bottom(px(-10.))
+    .w(px(20.))
+    .h(px(10.));
+    div()
+        .relative()
+        .w_full()
+        .max_w(px(520.))
+        .px(px(22.))
+        .py(px(14.))
+        .rounded(px(22.))
+        .bg(rgb(t.bubble))
+        .border_1()
+        .border_color(rgb(t.border))
+        .text_size(px(16.))
+        .line_height(px(23.))
+        .font_weight(FontWeight::MEDIUM)
+        .child(text)
+        .child(tail)
+}
+
+fn status_count_pill(r: Ribbon, count: usize, t: Theme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .pl(px(12.))
+        .pr(px(8.))
+        .py(px(6.))
+        .rounded_full()
+        .bg(rgb(t.pill))
+        .border_1()
+        .border_color(rgb(t.border))
+        .text_size(px(13.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(t.text))
+        .child(div().size(px(10.)).rounded_full().bg(rgb(t.dot(r))))
+        .child(r.label())
+        .child(
+            div()
+                .px(px(8.))
+                .py(px(2.))
+                .rounded(px(10.))
+                .bg(rgb(t.chip))
+                .border_1()
+                .border_color(rgb(t.border))
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(t.text))
+                .child(count.to_string()),
+        )
+}
+
+/// Phone-aligned 3-column Today metrics card (Tokens / Est. cost / Output).
+fn today_summary_card(s: &Snapshot, t: Theme) -> Div {
+    let tokens = format::tokens(s.today_tokens.total());
+    let cost = format::approx_cost(s.today_cost_usd).unwrap_or_else(|| DASH.into());
+    let output = rate_text(s.output_rate);
+    let metric = |label: &str, value: String| {
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(secondary(label, t))
+            .child(
+                div()
+                    .text_size(px(ty::FIGURE))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(t.text))
+                    .child(value),
+            )
+    };
+    div()
+        .px(px(22.))
+        .py(px(18.))
+        .rounded(px(CELL_RADIUS))
+        .bg(rgb(t.card))
+        .border_1()
+        .border_color(rgb(t.keyline))
+        .flex()
+        .items_start()
+        .gap(px(sp::XL))
+        .child(metric(&rust_i18n::t!("common.tokens"), tokens))
+        .child(metric(&rust_i18n::t!("common.est_cost"), cost))
+        .child(metric(&rust_i18n::t!("usage.output"), output))
 }
 
 /// Today's estimated cost and the fullest plan limit, at the right of the header.
@@ -1977,25 +2267,25 @@ fn today_figure(s: &Snapshot, t: Theme) -> Div {
         .child(
             div()
                 .text_size(px(ty::FIGURE))
-                .font_weight(FontWeight::EXTRA_BOLD)
+                .font_weight(FontWeight::SEMIBOLD)
                 .child(cost),
         )
         .child(secondary(&what, t))
         .child(limit)
 }
 
-/// What each ribbon colour means.
+/// What each status dot colour means.
 fn legend(t: Theme) -> Div {
     div().flex().flex_wrap().gap(px(sp::L)).children(
         [
-            (t.need, rust_i18n::t!("overview.needs_you").to_string()),
-            (t.sprint, rust_i18n::t!("overview.sprinting").to_string()),
-            (t.work, rust_i18n::t!("overview.working").to_string()),
-            (t.idle, rust_i18n::t!("overview.idle").to_string()),
-            (t.fail, rust_i18n::t!("overview.failed").to_string()),
-            (t.ended, rust_i18n::t!("overview.ended").to_string()),
+            Ribbon::NeedsYou,
+            Ribbon::Sprinting,
+            Ribbon::Working,
+            Ribbon::Idle,
+            Ribbon::Failed,
+            Ribbon::Ended,
         ]
-        .map(|(c, label)| {
+        .map(|r| {
             div()
                 .flex()
                 .items_center()
@@ -2004,12 +2294,12 @@ fn legend(t: Theme) -> Div {
                     div()
                         .size(px(10.))
                         .rounded_full()
-                        .bg(rgb(c))
-                        .when(c == t.ended, |d| {
+                        .bg(rgb(t.dot(r)))
+                        .when(r == Ribbon::Ended, |d| {
                             d.border_1().border_color(rgb(t.ended_text))
                         }),
                 )
-                .child(secondary(&label, t))
+                .child(secondary(&r.label(), t))
         }),
     )
 }
@@ -2020,7 +2310,7 @@ fn card(t: Theme) -> Div {
         .p(px(sp::L + 4.))
         .rounded(px(CELL_RADIUS))
         .bg(rgb(t.card))
-        .border_2()
+        .border_1()
         .border_color(rgb(t.keyline))
         .flex()
         .flex_col()
@@ -2168,7 +2458,7 @@ fn rate(
                         .child(
                             div()
                                 .text_size(px(ty::FIGURE))
-                                .font_weight(FontWeight::EXTRA_BOLD)
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .child(format!("{:.1}", s.output_rate)),
                         )
                         .child(secondary(rust_i18n::t!("overview.rate_note").as_ref(), t)),
@@ -2353,7 +2643,8 @@ impl AppView {
                                             .flex_none()
                                             .flex()
                                             .items_center()
-                                            .gap(px(sp::S))
+                                            .flex_wrap()
+                                            .gap_x(px(sp::S))
                                             .child(
                                                 div()
                                                     .w(px(table_cat_w()))
@@ -2444,7 +2735,7 @@ impl AppView {
 fn heading(text: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(ty::TITLE))
-        .font_weight(FontWeight::EXTRA_BOLD)
+        .font_weight(FontWeight::SEMIBOLD)
         .child(text.into())
 }
 
@@ -2477,7 +2768,6 @@ fn header(columns: &[Column], t: Theme) -> Div {
         };
         d = d.child(
             cell.when(c.numeric, |c| c.text_right())
-                .truncate()
                 .child(rust_i18n::t!(c.title).to_string()),
         );
     }
@@ -2495,11 +2785,20 @@ fn project_cell(s: &AgentSession, t: Theme) -> Div {
         .flex_col()
         .child(
             div()
-                .truncate()
-                .text_size(px(ty::ROW_TITLE))
-                .font_weight(FontWeight::BOLD)
-                .when(!s.status.is_live(), |d| d.text_color(rgb(t.muted)))
-                .child(format::project_name(path).to_string()),
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .min_w_0()
+                .child(model_badge(format::project_name(path), s.model.as_deref()))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(ty::ROW_TITLE))
+                        .font_weight(FontWeight::MEDIUM)
+                        .when(!s.status.is_live(), |d| d.text_color(rgb(t.muted)))
+                        .child(format::project_name(path).to_string()),
+                ),
         )
         .child(
             secondary(
@@ -2611,7 +2910,7 @@ fn runs(sprite: &'static Sprite, look: Look) -> Arc<[Run]> {
         .clone()
 }
 
-/// Paints a sprite with square pixels at an integer scale, one quad per run of
+/// Paints a sprite with square pixels, one quad per run of
 /// equal colour in a row.
 fn cat(sprite: &'static Sprite, look: Look, scale: f32) -> impl IntoElement {
     cat_with(sprite, look, scale, false)
@@ -2695,14 +2994,36 @@ mod tests {
             let pairs = [
                 (
                     &[t.text][..],
-                    &[t.window, t.chrome, t.surface, t.selected, t.banner, t.card][..],
+                    &[
+                        t.window,
+                        t.chrome,
+                        t.surface,
+                        t.selected,
+                        t.banner,
+                        t.card,
+                        t.pill,
+                        t.chip,
+                        t.bubble,
+                        t.remove_bg,
+                    ][..],
                 ),
                 (
                     &[t.muted],
-                    &[t.window, t.chrome, t.surface, t.selected, t.card],
+                    &[
+                        t.window, t.chrome, t.surface, t.selected, t.card, t.pill, t.bubble,
+                    ],
                 ),
-                (&[ON_RIBBON], &[t.need, t.sprint, t.work, t.idle, t.fail]),
-                (&[t.ended_text], &[t.ended]),
+                (&[t.card], &[t.work]),
+                (
+                    &[BADGE_INK],
+                    &[
+                        Theme::model_badge(Some("opus")),
+                        Theme::model_badge(Some("gpt")),
+                        Theme::model_badge(Some("sonnet")),
+                        Theme::model_badge(Some("haiku")),
+                        Theme::model_badge(None),
+                    ],
+                ),
                 // The Phones screen's errors.
                 (&[t.failed], &[t.card]),
             ];
@@ -2711,6 +3032,9 @@ mod tests {
                     let c = contrast(fg, bg);
                     assert!(c >= 4.5, "{fg:06x} on {bg:06x}: {c:.2}");
                 }
+            }
+            for bg in [t.work, t.idle] {
+                assert!(contrast(t.card, bg) >= 3.0);
             }
             // Graphical objects on the cards and ground: chart series and
             // marks, the ended legend swatch's outline, and the keyline of
@@ -2777,6 +3101,21 @@ mod tests {
         );
         assert_eq!(order[0].1, Ribbon::NeedsYou);
         assert_eq!(order[1].1, Ribbon::Sprinting);
+    }
+
+    #[test]
+    fn overview_bubble_prioritizes_waiting_then_working() {
+        let path = Some("/projects/demo");
+        assert_eq!(
+            overview_bubble(path, 3, 1, 1),
+            "demo and 2 more are waiting for you."
+        );
+        assert_eq!(overview_bubble(path, 1, 1, 0), "demo is waiting for you.");
+        assert_eq!(overview_bubble(None, 1, 1, 0), "1 needs you");
+        assert_eq!(overview_bubble(path, 0, 2, 1), "2 agents working.");
+        assert_eq!(overview_bubble(path, 0, 1, 0), "1 agent working.");
+        assert_eq!(overview_bubble(path, 0, 0, 1), "All quiet.");
+        assert_eq!(overview_bubble(None, 0, 0, 0), "No live sessions.");
     }
 
     #[test]
@@ -2877,8 +3216,8 @@ mod tests {
         assert!(narrow.iter().all(|i| !NARROW_HIDDEN.contains(i)));
         let room = 880. - SIDEBAR_W - 2. * CONTENT_PAD;
         assert!(table_width(&narrow) <= room, "{}", table_width(&narrow));
-        // The leading column holds the cat and the widest ribbon.
-        assert!(table_cat_w() + sp::S + 72. <= SESSION_COLUMNS[0].width);
+        // The leading column holds the cat and a 96px pill. Longer translations wrap below the cat.
+        assert!(table_cat_w() + sp::S + 96. <= SESSION_COLUMNS[0].width);
     }
 
     #[test]

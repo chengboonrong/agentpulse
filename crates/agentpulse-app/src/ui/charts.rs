@@ -97,14 +97,14 @@ fn no_data_swatch(t: Theme) -> Div {
 }
 
 /// A big figure over a muted explanation.
-fn figure(value: String, note: &str, t: Theme) -> Div {
+fn figure(value: impl IntoElement, note: &str, t: Theme) -> Div {
     div()
         .flex()
         .flex_col()
         .child(
             div()
                 .text_size(px(ty::PLATE))
-                .font_weight(FontWeight::EXTRA_BOLD)
+                .font_weight(FontWeight::SEMIBOLD)
                 .child(value),
         )
         .child(secondary(note, t))
@@ -456,14 +456,14 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
     let any_data = u.days.iter().any(|d| day_cost(d).is_some());
     let today = u.days.last();
     let today_line = today.map(|d| {
-        d.agents
-            .iter()
-            .map(|(p, x)| {
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_x(px(sp::L))
+            .children(d.agents.iter().map(|(p, x)| {
                 let v = x.as_ref().map_or(DASH.into(), |x| approx(x.cost_usd));
-                format!("{} {v}", p.label())
-            })
-            .collect::<Vec<_>>()
-            .join(" · ")
+                div().flex_none().child(format!("{} {v}", p.label()))
+            }))
     });
     let mut legend_items: Vec<(Div, String)> = u
         .days
@@ -491,15 +491,18 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
             div()
                 .flex()
                 .flex_wrap()
-                .gap(px(sp::XL))
+                .gap_x(px(sp::XL))
+                .gap_y(px(sp::S))
                 .child(figure(
                     if any_data { approx(total) } else { DASH.into() },
                     rust_i18n::t!("usage.days_estimate", n = USAGE_DAYS).as_ref(),
                     t,
                 ))
-                .children(
-                    today_line.map(|l| figure(l, rust_i18n::t!("usage.today_lower").as_ref(), t)),
-                ),
+                .children(today_line.map(|l| {
+                    figure(l, rust_i18n::t!("usage.today_lower").as_ref(), t)
+                        .min_w_0()
+                        .max_w(gpui::relative(1.))
+                })),
         )
         .child(legend(legend_items, t))
         .child(
