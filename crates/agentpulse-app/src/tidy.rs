@@ -11,9 +11,10 @@
 //! - A worktree is removed only when no live session is in its repo, it holds
 //!   no other worktree, `git status --porcelain` and `git rev-list HEAD --not
 //!   --remotes` are both empty, and its ignored files are all build output;
-//!   its identity and eligibility are checked again just before removal.
+//!   its identity, eligibility and process occupancy are checked again before removal.
 //! - VMs and emulators are reported, never stopped: ending one can corrupt its disk.
 
+use std::cell::LazyCell;
 use std::collections::HashSet;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -22,7 +23,7 @@ use std::time::SystemTime;
 
 use agentpulse_process::Pressure;
 
-/// An unmerged worktree whose last commit is older than this is stale.
+/// Age alone requires both the commit and the checkout's HEAD activity to be older.
 const STALE_DAYS: i64 = 14;
 
 /// A tool's path. A GUI app doesn't get the shell's PATH, so these folders are
@@ -468,7 +469,7 @@ pub struct Facts {
     pub ancestor: bool,
     /// HEAD is the default branch's tip.
     pub at_default_tip: bool,
-    /// Since its last commit.
+    /// Since the later of the commit and HEAD reflog entry. Zero if unknown.
     pub age_days: i64,
     pub safety: Safety,
 }
@@ -502,7 +503,7 @@ pub fn verdict(f: &Facts) -> Verdict {
     let why = match f.merged_into() {
         Some(b) => rust_i18n::t!("cleanup.merged", branch = b).to_string(),
         None if f.age_days > STALE_DAYS => {
-            rust_i18n::t!("cleanup.last_commit", days = f.age_days).to_string()
+            rust_i18n::t!("cleanup.last_activity", days = f.age_days).to_string()
         }
         None => return Verdict::Keep,
     };
@@ -535,6 +536,33 @@ fn default_branch(bin: &Path, repo: &Path) -> Option<String> {
         .map(String::from)
 }
 
+/// With --date=unix, %gD is HEAD@{seconds}. Unknown activity never qualifies by age.
+fn inactive_days(bin: &Path, w: &Worktree, now_s: i64) -> Option<i64> {
+    // Avoid falling back to the branch log for a missing (exists) or empty (@{now}) HEAD log.
+    git(bin, &w.path, &["reflog", "exists", "HEAD"]).ok()?;
+    let entry = git(
+        bin,
+        &w.path,
+        &[
+            "reflog",
+            "show",
+            "-1",
+            "--date=unix",
+            "--format=%H %ct %gD",
+            "HEAD@{now}",
+        ],
+    )
+    .ok()?;
+    let (head, dates) = entry.trim().split_once(' ')?;
+    if head != w.head {
+        return None;
+    }
+    let (commit, activity) = dates.split_once(" HEAD@{")?;
+    let commit = commit.parse::<i64>().ok()?;
+    let activity = activity.strip_suffix('}')?.parse().ok()?;
+    Some(now_s.saturating_sub(commit.max(activity)) / 86_400)
+}
+
 fn facts(bin: &Path, w: &Worktree, default: Option<&str>, others: &[&Path], now_s: i64) -> Facts {
     let at = &w.path;
     let rev = |r: &str| {
@@ -549,10 +577,7 @@ fn facts(bin: &Path, w: &Worktree, default: Option<&str>, others: &[&Path], now_
         ancestor: default
             .is_some_and(|d| git(bin, at, &["merge-base", "--is-ancestor", "HEAD", d]).is_ok()),
         at_default_tip: default.is_some_and(|d| rev("HEAD").is_some_and(|h| rev(d) == Some(h))),
-        age_days: git(bin, at, &["log", "-1", "--format=%ct", "HEAD"])
-            .ok()
-            .and_then(|o| o.trim().parse::<i64>().ok())
-            .map_or(0, |ct| (now_s - ct) / 86_400),
+        age_days: inactive_days(bin, w, now_s).unwrap_or(0),
         safety: safety(bin, at, others),
     }
 }
@@ -575,6 +600,27 @@ fn live_repos(bin: &Path, live: &[String]) -> HashSet<PathBuf> {
     live.iter()
         .filter_map(|p| common_dir(bin, Path::new(p)))
         .collect()
+}
+
+fn working_directories() -> HashSet<PathBuf> {
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    agentpulse_process::processes_where(|_| true)
+        .into_iter()
+        .filter(|&p| agentpulse_process::details(p).is_some_and(|d| d.uid == uid))
+        .filter_map(agentpulse_process::cwd)
+        .map(|dir| real(Path::new(&dir)))
+        .collect()
+}
+
+fn cwd_blocker(path: &Path, dirs: &HashSet<PathBuf>) -> Option<String> {
+    if dirs.is_empty() {
+        return Some(rust_i18n::t!("cleanup.cannot_check_processes").into());
+    }
+    let at = real(path);
+    dirs.iter()
+        .any(|dir| dir.starts_with(&at))
+        .then(|| rust_i18n::t!("cleanup.worktree_busy").into())
 }
 
 #[derive(Debug)]
@@ -605,6 +651,7 @@ pub fn check_worktrees(projects: &[String], live: &[String]) -> Vec<Repo> {
         return Vec::new();
     };
     let live = live_repos(&bin, live);
+    let dirs: LazyCell<_> = LazyCell::new(working_directories);
     let now_s = chrono::Utc::now().timestamp();
     let mut seen = HashSet::new();
     projects
@@ -613,14 +660,20 @@ pub fn check_worktrees(projects: &[String], live: &[String]) -> Vec<Repo> {
         .filter_map(|p| {
             let common = common_dir(&bin, p)?;
             seen.insert(common.clone())
-                .then(|| repo(&bin, p, live.contains(&common), now_s))
+                .then(|| repo(&bin, p, live.contains(&common), now_s, &dirs))
                 .flatten()
         })
         .filter(|r| r.prunable > 0 || !r.stale.is_empty())
         .collect()
 }
 
-fn repo(bin: &Path, any: &Path, live: bool, now_s: i64) -> Option<Repo> {
+fn repo(
+    bin: &Path,
+    any: &Path,
+    live: bool,
+    now_s: i64,
+    dirs: &LazyCell<HashSet<PathBuf>>,
+) -> Option<Repo> {
     let list = list_worktrees(bin, any)?;
     let (main, rest) = list.split_first()?;
     let default = default_branch(bin, &main.path);
@@ -636,11 +689,14 @@ fn repo(bin: &Path, any: &Path, live: bool, now_s: i64) -> Option<Repo> {
                 return None;
             };
             let remove = match (blocker.is_none(), identity) {
-                (true, Some(identity)) => Some(Action::Remove {
-                    main: main.path.clone(),
-                    path: w.path.clone(),
-                    identity,
-                }),
+                (true, Some(identity)) => {
+                    blocker = cwd_blocker(&w.path, dirs);
+                    blocker.is_none().then(|| Action::Remove {
+                        main: main.path.clone(),
+                        path: w.path.clone(),
+                        identity,
+                    })
+                }
                 (true, None) => {
                     blocker = Some(worktree_changed());
                     None
@@ -712,11 +768,16 @@ fn remove(
         &paths,
         chrono::Utc::now().timestamp(),
     )) {
-        Verdict::Keep => return Err(worktree_changed()),
+        Verdict::Keep => {
+            return Err(rust_i18n::t!("cleanup.cannot_confirm_inactive", days = STALE_DAYS).into());
+        }
         Verdict::Stale {
             blocker: Some(why), ..
         } => return Err(why),
         Verdict::Stale { blocker: None, .. } => {}
+    }
+    if let Some(why) = cwd_blocker(path, &working_directories()) {
+        return Err(why);
     }
     let current = list_worktrees(bin, main).ok_or_else(worktree_changed)?;
     if holds_worktree(&at, current.iter().map(|w| w.path.as_path())) {
@@ -909,6 +970,7 @@ mod tests {
             worktree.git(&["config", "user.name", "Worktree Test"]);
             worktree.git(&["config", "user.email", "worktree@example.invalid"]);
             worktree.git(&["config", "commit.gpgSign", "false"]);
+            worktree.git(&["config", "core.logAllRefUpdates", "true"]);
             worktree.git(&["config", "core.hooksPath", "/dev/null"]);
             worktree.git(&["commit", "--allow-empty", "-m", "Finished work"]);
             worktree.git(&["branch", "finished"]);
@@ -932,9 +994,16 @@ mod tests {
             git(&self.git, &self.main, args).unwrap()
         }
 
+        fn scan(&self) -> Vec<Stale> {
+            check_worktrees(&[self.main.to_str().unwrap().into()], &[])
+                .into_iter()
+                .flat_map(|r| r.stale)
+                .collect()
+        }
+
         fn check(&self) -> Action {
-            let repo = repo(&self.git, &self.main, false, chrono::Utc::now().timestamp()).unwrap();
-            let [row] = repo.stale.as_slice() else {
+            let rows = self.scan();
+            let [row] = rows.as_slice() else {
                 panic!("expected one stale worktree")
             };
             assert!(row.blocker.is_none(), "{:?}", row.blocker);
@@ -946,6 +1015,94 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.root);
         }
+    }
+
+    fn old_unmerged_worktree() -> TestWorktree {
+        let w = TestWorktree::new();
+        // An unmerged branch with an old, pushed commit and matching old reflog entry.
+        output(
+            command(&w.git)
+                .current_dir(&w.linked)
+                .env("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z")
+                .args(["commit", "--allow-empty", "-m", "Old work"]),
+        )
+        .unwrap();
+        w.git(&["update-ref", "refs/remotes/origin/finished", "finished"]);
+        w
+    }
+
+    #[test]
+    fn age_requires_an_old_commit_and_an_old_worktree_reflog() {
+        let w = old_unmerged_worktree();
+        let action = w.check();
+        git(&w.git, &w.linked, &["checkout", "--detach", "finished"]).unwrap();
+        git(&w.git, &w.linked, &["checkout", "finished"]).unwrap();
+        assert!(w.scan().is_empty());
+        assert_eq!(
+            act(&action, &[]).unwrap_err(),
+            "Couldn't verify more than 14 days of inactivity"
+        );
+        assert!(w.linked.is_dir());
+
+        git(
+            &w.git,
+            &w.linked,
+            &["reflog", "expire", "--expire=all", "HEAD"],
+        )
+        .unwrap();
+        assert!(w.scan().is_empty());
+
+        let path = w.linked.to_str().unwrap();
+        w.git(&["worktree", "remove", path]);
+        w.git(&["config", "core.logAllRefUpdates", "false"]);
+        w.git(&["worktree", "add", path, "finished"]);
+        assert!(w.scan().is_empty());
+    }
+
+    #[test]
+    fn worktree_cwd_blocks_preview_and_confirmation_but_not_a_similar_sibling() {
+        let w = TestWorktree::new();
+        let nested = w.linked.join("subdir");
+        let sibling = w.root.join("finished-other");
+        std::fs::create_dir(&nested).unwrap();
+        std::fs::create_dir(&sibling).unwrap();
+        let occupy = |dir: &Path| {
+            Command::new("/bin/cat")
+                .current_dir(dir)
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let mut outside = occupy(&sibling);
+        let action = w.check();
+        let mut inside = occupy(&nested);
+        let rows = w.scan();
+        let result = act(&action, &[]);
+        // wait closes the child's stdin, which lets cat exit.
+        inside.wait().unwrap();
+        outside.wait().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].remove.is_none());
+        assert_eq!(
+            rows[0].blocker.as_deref(),
+            Some("A process is using this worktree")
+        );
+        assert_eq!(result.unwrap_err(), "A process is using this worktree");
+        assert!(nested.is_dir());
+        assert_eq!(w.check(), action);
+    }
+
+    #[test]
+    fn cwd_check_covers_the_worktree_root_and_an_unavailable_scan() {
+        let root = std::env::temp_dir();
+        assert_eq!(
+            cwd_blocker(&root, &HashSet::from([real(&root)])).as_deref(),
+            Some("A process is using this worktree")
+        );
+        assert_eq!(
+            cwd_blocker(&root, &HashSet::new()).as_deref(),
+            Some("Couldn't check working directories")
+        );
     }
 
     #[test]
@@ -997,11 +1154,12 @@ mod tests {
 
     #[test]
     fn confirmed_remove_deletes_an_unchanged_checkout_and_keeps_its_branch() {
-        let w = TestWorktree::new();
-        let action = w.check();
-        assert!(act(&action, &[]).is_ok());
-        assert!(!w.linked.exists());
-        w.git(&["show-ref", "--verify", "refs/heads/finished"]);
+        for w in [TestWorktree::new(), old_unmerged_worktree()] {
+            let action = w.check();
+            assert!(act(&action, &[]).is_ok());
+            assert!(!w.linked.exists());
+            w.git(&["show-ref", "--verify", "refs/heads/finished"]);
+        }
     }
 
     /// `git worktree list --porcelain -z`: NUL after each field, and one more after each entry.
@@ -1066,7 +1224,7 @@ mod tests {
             age_days: 20,
             ..clean_merged()
         };
-        assert_eq!(verdict(&old), stale("Last commit 20 days ago", None));
+        assert_eq!(verdict(&old), stale("Last Git activity 20 days ago", None));
 
         // Not listed: locked, or unmerged and recent.
         let locked = Facts {
@@ -1089,7 +1247,7 @@ mod tests {
         assert_eq!(verdict(&on_main(3)), Verdict::Keep);
         assert_eq!(
             verdict(&on_main(30)),
-            stale("Last commit 30 days ago", None)
+            stale("Last Git activity 30 days ago", None)
         );
         let at_tip = Facts {
             at_default_tip: true,
