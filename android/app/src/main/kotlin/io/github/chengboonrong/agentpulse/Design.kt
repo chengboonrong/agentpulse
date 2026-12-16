@@ -294,7 +294,7 @@ fun skyBrush(t: Tokens) = Brush.verticalGradient(0f to t.skyTop, 0.52f to t.skyM
 
 /** The sky band: 12 margin, radius 44, a 10px frame, the vertical sky; content centred. */
 @Composable
-fun SkyBand(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun SkyBand(modifier: Modifier = Modifier, compact: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val t = tokens
     Column(
         modifier
@@ -305,8 +305,8 @@ fun SkyBand(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -
             .padding(10.dp)
             .clip(RoundedCornerShape(34.dp))
             .background(skyBrush(t))
-            .heightIn(min = 400.dp)
-            .padding(horizontal = 18.dp, vertical = 32.dp),
+            .heightIn(min = if (compact) 0.dp else 400.dp)
+            .padding(horizontal = 18.dp, vertical = if (compact) 18.dp else 32.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
         content = content,

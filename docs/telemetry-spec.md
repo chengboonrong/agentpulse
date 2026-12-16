@@ -616,7 +616,8 @@ here and only to the own relay); `GET
 every 10 s, else every 5 minutes); `DELETE /v1/pairings/<id>` when a pairing is removed,
 cancelled, declined or its QR code expires. Bodies hold random
 pairing ids, token hashes and ciphertext only: the state is the widget payload (live
-sessions' folder names, counts, today's tokens and cost, the output rate, the cat), sealed
+sessions' folder names, counts, today's tokens and cost, the output rate, the cat)
+and plan windows (label, usage percentage, reading time and reset time), sealed
 with HPKE for that phone, so the relay sees its size and timing, not its content; the relay
 sees the IP address, as with any connection. "Direct connection" (on by default) adds a
 local-network listener while a phone is paired and has a state to receive: Bonjour

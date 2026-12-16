@@ -3,6 +3,7 @@ package io.github.chengboonrong.agentpulse
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.math.roundToInt
 
 /**
  * The widget.json contract (version 1, crates/agentpulse-app/src/widget_export.rs), as a
@@ -18,7 +19,20 @@ data class WidgetPayload(
     @SerialName("output_rate") val outputRate: String,
     val cat: Cat,
     val sessions: List<Session>,
+    val limits: List<Limit> = emptyList(),
 ) {
+    @Serializable
+    data class Limit(
+        val label: String,
+        @SerialName("used_percent") val usedPercent: Double,
+        @SerialName("resets_at_ms") val resetsAtMs: Long? = null,
+        @SerialName("as_of_ms") val asOfMs: Long,
+    ) {
+        fun remaining(now: Long): Int? =
+            if (resetsAtMs != null && resetsAtMs < now) null
+            else 100 - usedPercent.coerceIn(0.0, 100.0).roundToInt()
+    }
+
     @Serializable
     data class Agents(val active: Int, val waiting: Int, val idle: Int) {
         fun headline(resources: android.content.res.Resources): String {

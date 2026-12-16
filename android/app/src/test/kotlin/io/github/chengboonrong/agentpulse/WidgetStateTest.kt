@@ -18,6 +18,20 @@ class WidgetStateTest {
     """
 
     @Test
+    fun showsOnlyUnexpiredBalancesAndReadsOlderMacs() {
+        assertEquals(emptyList(), requireNotNull(WidgetPayload.decode(state(now))).limits)
+        val snapshot = state(now).replace(
+            "\"extra\":true",
+            """"limits":[{"label":"Codex 5h","used_percent":62.5,"resets_at_ms":$now,"as_of_ms":1}]""",
+        )
+        val limit = requireNotNull(WidgetPayload.decode(snapshot)).limits.single()
+        assertEquals(37, limit.remaining(now - 1))
+        assertEquals(null, limit.remaining(now + 1))
+        assertEquals(0, limit.copy(usedPercent = 101.0, resetsAtMs = null).remaining(now))
+        assertEquals(100, limit.copy(usedPercent = -1.0, resetsAtMs = null).remaining(now))
+    }
+
+    @Test
     fun followsTheFirstMacsStoredState() {
         assertEquals(WidgetState.Unpaired, WidgetState.of(null, now))
         assertEquals(WidgetState.Waiting("Studio"), WidgetState.of(mac, now))

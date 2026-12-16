@@ -8,8 +8,8 @@ Apple Developer Program membership and deploys it.
 
 An iPhone app, its home-screen widgets and a Live Activity (Lock Screen and Dynamic
 Island) show what the Mac app shows in its own widget: live sessions, who needs you,
-today's tokens and estimated cost, the output rate and the cat. Data comes from one or
-more Macs through a relay that sees only ciphertext.
+today's tokens and estimated cost, the output rate, plan limits and the cat. Data comes
+from one or more Macs through a relay that sees only ciphertext.
 
 ## Rules (owner)
 
@@ -87,6 +87,13 @@ JSON objects with `seq` (a counter per pairing and direction, from 0) and `type`
 | up | `notify` | `waiting`, `finished`, `failed`: booleans; latest notification choices, saved per pairing on the Mac |
 | up | `unpair` | none; the Mac removes the pairing, and deletes it at the relay |
 | alert | `alert` | `events`: array of objects with `kind` (`waiting`, `finished` or `failed`), `agent` (provider label), `project` (folder name) |
+
+The phone payload includes the widget's optional `limit` and an optional `limits` array
+of all reported plan windows for visible agents. Each entry contains just `label`,
+`used_percent`, `as_of_ms` and an optional `resets_at_ms`. The Mac detail screen shows
+the remaining percentage, marks expired readings and shows the time of readings over an hour old.
+Older Macs omit the fields. Closing the Mac window keeps collection and sync running
+until the app quits or the Mac sleeps.
 
 Sprint runners use the existing `cat.rows` and `cat.palette` for a still image. The
 optional `cat.runner` identifies the selected variant. When animation is enabled,
