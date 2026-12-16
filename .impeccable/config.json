@@ -1,0 +1,35 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "site/index.html"
+        ],
+        "createdAt": "2026-11-18T12:29:27.724Z",
+        "reason": "Claude: the flagged div.table wraps a <table> whose th/td carry 12px 16px padding; 1440 and 320 px renders show text inset 16px from the keyline"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "design/phone/mac-detail-v2.html"
+        ],
+        "createdAt": "2026-12-07T08:29:19.247Z",
+        "reason": "Claude: Juice reference mock, not shipped; the contrast and size fixes are made in design/phone/SPEC.md and the native iOS/Android builds"
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "design/phone/mac-detail-v2.html"
+        ],
+        "createdAt": "2026-12-07T08:29:19.270Z",
+        "reason": "Claude: Juice reference mock, not shipped; the contrast and size fixes are made in design/phone/SPEC.md and the native iOS/Android builds"
+      }
+    ]
+  }
+}
