@@ -253,7 +253,6 @@ impl Render for StripView {
         let size_ = window.viewport_size();
         let (w, h) = (f32::from(size_.width), f32::from(size_.height));
         let scale = if full { 2. } else { 1. };
-        let (cell_w, cell_h) = (CELL_W as f32 * scale, CELL_H as f32 * scale);
         let wall_top = h - LEDGE - if full { STUDIO } else { 0. };
         let boxed = full && strip.hud_expanded;
         let hud = if boxed {
@@ -272,34 +271,15 @@ impl Render for StripView {
                 size(px(PILL_W), px(PILL_H)),
             )
         };
-        let first = EDGE + if full { RACK_W + GAP } else { 0. };
-        // Cats left of the HUD, GAP apart and GAP clear of it.
-        let fits = ((f32::from(hud.origin.x) - first) / (cell_w + GAP)).max(0.) as usize;
-        let placed: Vec<(Bounds<Pixels>, &Cat)> = cats
-            .iter()
-            .take(fits)
-            .enumerate()
-            .map(|(i, cat)| {
-                let x = first + i as f32 * (cell_w + GAP);
-                let b = Bounds::new(
-                    point(px(x), px(h - LEDGE - cell_h)),
-                    size(px(cell_w), px(cell_h)),
-                );
-                (b, cat)
-            })
-            .collect();
+        let hud_left = f32::from(hud.origin.x);
+        let cells = cat_cells(full, h, hud_left, cats.len());
+        let placed: Vec<(Bounds<Pixels>, &Cat)> = cells.iter().copied().zip(&cats).collect();
         let shown = self.pinned.as_ref().or(self.hovered.as_ref());
         let popover = placed
             .iter()
             .find(|(_, c)| Some(&c.id) == shown)
-            .map(|&(b, cat)| {
-                let x = (f32::from(b.origin.x) + cell_w + 4.).min(w - POP_W - 4.);
-                let bottom = if full { h - LEDGE - 4. } else { h - 4. };
-                (
-                    Bounds::new(point(px(x), px(bottom - POP_H)), size(px(POP_W), px(POP_H))),
-                    cat,
-                )
-            });
+            .map(|&(b, cat)| (popover_at(full, b, &cells, hud_left), cat));
+        let selected = popover.map(|(_, c)| c.id.clone());
 
         // What takes the mouse; everything else is sky that clicks pass through.
         let mut hits = vec![Bounds::new(
@@ -332,7 +312,11 @@ impl Render for StripView {
             .font_weight(FontWeight::BOLD)
             .text_color(rgb(PAPER))
             .child(backdrop)
-            .children(placed.iter().map(|&(b, cat)| self.cat(b, cat, scale, cx)))
+            .children(placed.iter().map(|&(b, cat)| {
+                // Full's popover sits right above its cat; Slim's is off to the side.
+                let on = !full && selected.as_ref() == Some(&cat.id);
+                self.cat(b, cat, scale, on, cx)
+            }))
             .child(if boxed {
                 self.hud_box(hud, &cats, &today, cx).into_any_element()
             } else {
@@ -341,6 +325,52 @@ impl Render for StripView {
             })
             .children(popover.map(|(b, cat)| self.popover(b, cat, cx)))
     }
+}
+
+/// Each cat's cell, left to right on the ledge, as many as fit left of the HUD.
+/// Slim keeps a popover's width free after the last cat, since it has no room above them.
+fn cat_cells(full: bool, h: f32, hud_left: f32, n: usize) -> Vec<Bounds<Pixels>> {
+    let scale = if full { 2. } else { 1. };
+    let (cell_w, cell_h) = (CELL_W as f32 * scale, CELL_H as f32 * scale);
+    let first = EDGE + if full { RACK_W + GAP } else { 0. };
+    let reserved = if full { 0. } else { POP_W + GAP };
+    // Full's popover needs its width left of the HUD; no room, no cats (narrower than any Mac screen).
+    if full && hud_left - GAP - POP_W < 4. {
+        return Vec::new();
+    }
+    // Cats GAP apart and GAP clear of the HUD (or the popover's slot).
+    let fits = ((hud_left - reserved - first) / (cell_w + GAP)).max(0.) as usize;
+    (0..n.min(fits))
+        .map(|i| {
+            Bounds::new(
+                point(
+                    px(first + i as f32 * (cell_w + GAP)),
+                    px(h - LEDGE - cell_h),
+                ),
+                size(px(cell_w), px(cell_h)),
+            )
+        })
+        .collect()
+}
+
+/// Where `cat`'s popover goes without covering any cat or the HUD: in Full above
+/// the cat, on the studio wall; in Slim in the slot after the last cat.
+fn popover_at(
+    full: bool,
+    cat: Bounds<Pixels>,
+    cells: &[Bounds<Pixels>],
+    hud_left: f32,
+) -> Bounds<Pixels> {
+    let (x, y) = if full {
+        let x = f32::from(cat.origin.x).min(hud_left - GAP - POP_W).max(4.);
+        (x, f32::from(cat.origin.y) - 4. - POP_H)
+    } else {
+        let end = cells.last().map_or(EDGE, |c| f32::from(c.right()) + GAP);
+        // Slim is barely taller than the popover: it sits 4 pt above the window's
+        // bottom (the ledge's, under the cats' feet), over the ledge.
+        (end, f32::from(cat.bottom()) + LEDGE - 4. - POP_H)
+    };
+    Bounds::new(point(px(x), px(y)), size(px(POP_W), px(POP_H)))
 }
 
 /// Positioned at `b` in the window.
@@ -375,6 +405,7 @@ impl StripView {
         b: Bounds<Pixels>,
         cat: &Cat,
         scale: f32,
+        selected: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let id = cat.id.clone();
@@ -392,6 +423,16 @@ impl StripView {
                 scale,
                 false,
             ))
+            // Ties the cat to its popover when that sits elsewhere.
+            .when(selected, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .border_2()
+                        .border_color(rgb(PAPER)),
+                )
+            })
             .on_hover(cx.listener(move |v, on: &bool, _, cx| {
                 if *on {
                     v.hovered = Some(hover_id.clone());
@@ -513,13 +554,7 @@ impl StripView {
                             .text_color(rgb(tag_colour(c.pose)))
                             .child(format!("[{}]", c.pose.tag())),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .child(c.name.clone()),
-                    )
+                    .child(div().flex_1().truncate().child(c.name.clone()))
                     .child(div().flex_none().child(format::tokens(c.tokens)))
             }))
     }
@@ -565,19 +600,12 @@ impl StripView {
                 div()
                     .flex()
                     .gap(px(4.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .child(cat.name.clone()),
-                    )
+                    .child(div().flex_1().truncate().child(cat.name.clone()))
                     .children(cat.model.as_ref().map(|m| {
                         div()
                             .flex_none()
                             .max_w(px(110.))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
+                            .truncate()
                             .px(px(3.))
                             .bg(rgb(Theme::model_badge(Some(m))))
                             .text_color(rgb(BADGE_INK))
@@ -718,4 +746,40 @@ fn fixture() -> Vec<Cat> {
         rss: Some(340 << 20),
     })
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Mode, window height and the HUD's left edge: a 1920 pt screen, and
+    /// windows so narrow that one cat barely fits.
+    const MODES: [(bool, f32, f32); 6] = [
+        (false, 76., 1920. - EDGE - PILL_W),
+        (true, 176., 1920. - EDGE - BOX_W),
+        (false, 76., 300.),
+        (true, 176., 160.),
+        (true, 176., 200.),
+        (true, 176., 250.),
+    ];
+
+    #[test]
+    fn popovers_cover_no_cat_and_no_hud() {
+        for (full, h, hud_left) in MODES {
+            for n in [1, 3, 40] {
+                let cells = cat_cells(full, h, hud_left, n);
+                assert!(cells.len() <= n);
+                for &cat in &cells {
+                    let pop = popover_at(full, cat, &cells, hud_left);
+                    assert!(
+                        cells.iter().all(|c| !c.intersects(&pop)),
+                        "full={full} n={n}: popover {pop:?} covers a cat"
+                    );
+                    assert!(f32::from(pop.right()) <= hud_left - GAP, "covers the HUD");
+                    assert!(f32::from(pop.left()) >= 0. && f32::from(pop.top()) >= 0.);
+                    assert!(f32::from(pop.bottom()) <= h, "leaves the window");
+                }
+            }
+        }
+    }
 }
