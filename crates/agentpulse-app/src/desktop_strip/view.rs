@@ -1,0 +1,714 @@
+//! The strip's content: the ledge (and in Full the studio), one cat per live
+//! session, the HUD, and a cat's popover.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use agentpulse_animation::Look;
+use agentpulse_platform_macos::strip_window::{StripNsWindow, StripWatch};
+use gpui::{
+    Bounds, Context, Entity, FontWeight, Pixels, Role, SharedString, Subscription, Task, Window,
+    canvas, div, fill, point, prelude::*, px, rgb, size,
+};
+
+use super::sprites::{CELL_H, CELL_W, runs};
+use super::{Pose, StripMode, macos_window, tick_interval};
+use crate::collector::Snapshot;
+use crate::format;
+use crate::hub::Hub;
+use crate::menubar::session_id;
+use crate::ui::{BADGE_INK, Theme, runs_canvas};
+
+const LEDGE: f32 = 24.;
+/// Full mode's studio wall above the ledge; the rest of the window is sky.
+const STUDIO: f32 = 112.;
+const EDGE: f32 = 16.;
+const GAP: f32 = 8.;
+const PILL_W: f32 = 300.;
+const PILL_H: f32 = 24.;
+const BOX_W: f32 = 240.;
+const POP_W: f32 = 228.;
+const POP_H: f32 = 70.;
+/// Full mode's server rack, left of the cats.
+const RACK_W: f32 = 28.;
+/// The most rows the HUD box lists.
+const HUD_ROWS: usize = 5;
+const MONO: &str = "Menlo";
+
+const INK: u32 = 0x121114;
+const BRICK: u32 = 0x1c1a21;
+const MORTAR: u32 = 0x0b0a0d;
+const PAPER: u32 = 0xf2efe6;
+const MUTED: u32 = 0xa9a3b5;
+const GRASS: u32 = 0x3fae4a;
+const GRASS_DARK: u32 = 0x2c8a37;
+const WOOD: u32 = 0x8b5a2b;
+const WOOD_DARK: u32 = 0x5c3a1a;
+const LED_ON: u32 = 0x5cff7a;
+const LED_WARM: u32 = 0xffb84c;
+
+fn tag_colour(p: Pose) -> u32 {
+    match p {
+        Pose::Type => 0x5cff7a,
+        Pose::Sprint => 0x3ce0ff,
+        Pose::Wait => 0xff3c8e,
+        Pose::Sleep => 0xcfe3ff,
+    }
+}
+
+/// What the strip shows of one live session.
+struct Cat {
+    id: String,
+    look: Look,
+    pose: Pose,
+    name: String,
+    model: Option<String>,
+    tokens: u64,
+    cost: Option<String>,
+    cpu: Option<f32>,
+    rss: Option<u64>,
+}
+
+/// The HUD's totals.
+struct Today {
+    tokens: u64,
+    cost: Option<String>,
+}
+
+pub struct StripView {
+    hub: Entity<Hub>,
+    /// Screenshots set the mode; otherwise it is the settings'.
+    forced: Option<StripMode>,
+    frame: usize,
+    interval: Option<Duration>,
+    ticker: Option<Task<()>>,
+    hovered: Option<String>,
+    pinned: Option<String>,
+    /// What takes the mouse, in window points; the sky around it lets clicks through.
+    hits: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+    /// None if GPUI's handle is not AppKit's; the strip then stays where GPUI put it.
+    ns: Option<Rc<StripNsWindow>>,
+    _watch: Option<StripWatch>,
+    _hub: Subscription,
+    _screens: Task<()>,
+}
+
+impl StripView {
+    pub fn new(
+        hub: Entity<Hub>,
+        forced: Option<StripMode>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let observe = cx.observe(&hub, |v, _, cx| {
+            v.schedule(cx);
+            cx.notify();
+        });
+        let hits = Rc::new(RefCell::new(Vec::<Bounds<Pixels>>::new()));
+        let (tx, rx) = async_channel::unbounded::<()>();
+        let ns = macos_window::ns_window(window).map(Rc::new);
+        // Screenshots draw offscreen: no click-through, no screen watching.
+        let watch = ns.as_ref().filter(|_| forced.is_none()).map(|ns| {
+            let hits = hits.clone();
+            StripWatch::new(
+                ns,
+                Box::new(move || {
+                    tx.try_send(()).ok();
+                }),
+                Box::new(move |x, y| {
+                    let p = point(px(x as f32), px(y as f32));
+                    hits.borrow().iter().any(|b| b.contains(&p))
+                }),
+            )
+        });
+        let screens = cx.spawn(async move |this, cx| {
+            while rx.recv().await.is_ok() {
+                if this.update(cx, |v, cx| v.place(cx)).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut view = StripView {
+            hub,
+            forced,
+            frame: 0,
+            interval: None,
+            ticker: None,
+            hovered: None,
+            pinned: None,
+            hits,
+            ns,
+            _watch: watch,
+            _hub: observe,
+            _screens: screens,
+        };
+        view.place(cx);
+        view.schedule(cx);
+        view
+    }
+
+    fn mode(&self, cx: &gpui::App) -> StripMode {
+        self.forced
+            .unwrap_or_else(|| self.hub.read(cx).settings.strip().mode)
+    }
+
+    /// Re-applies level and anchoring, for a mode, pin or screen change.
+    pub fn place(&mut self, cx: &mut Context<Self>) {
+        let (mode, pin) = (self.mode(cx), self.hub.read(cx).settings.strip().pin);
+        let Some(ns) = self.ns.clone() else { return };
+        // On the next turn of the loop, as GPUI's own resize does: AppKit reports
+        // the new size from inside `setFrame`, which must not land in an update.
+        cx.spawn(async move |_, _| macos_window::place(&ns, mode, pin))
+            .detach();
+        cx.notify();
+    }
+
+    /// One timer at the busiest cat's pace; none while nothing moves.
+    fn schedule(&mut self, cx: &mut Context<Self>) {
+        let hub = self.hub.read(cx);
+        let interval = hub
+            .motion
+            .enabled
+            .then(|| tick_interval(live(hub.snapshot.as_ref()).map(|(_, p)| p)))
+            .flatten();
+        if interval == self.interval {
+            return;
+        }
+        self.interval = interval;
+        if interval.is_none() {
+            // Reduce Motion or no cats: hold the first frame.
+            self.frame = 0;
+        }
+        self.ticker = interval.map(|every| {
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(every).await;
+                    let ticked = this.update(cx, |v, cx| {
+                        v.frame = v.frame.wrapping_add(1);
+                        cx.notify();
+                    });
+                    if ticked.is_err() {
+                        return;
+                    }
+                }
+            })
+        });
+    }
+
+    fn set_strip(&self, cx: &mut Context<Self>, f: impl FnOnce(&mut super::Strip) + 'static) {
+        self.hub.update(cx, |h, cx| h.update_strip(f, cx));
+    }
+
+    fn cats(&self, cx: &gpui::App) -> (Vec<Cat>, Today) {
+        let hub = self.hub.read(cx);
+        let looks = hub.settings.looks();
+        let s = hub.snapshot.as_ref();
+        #[allow(unused_mut)]
+        let mut cats: Vec<Cat> = live(s)
+            .map(|(x, pose)| Cat {
+                id: session_id(x),
+                look: looks.get(x.provider),
+                pose,
+                name: format::project_name(x.project_path.as_deref()).to_string(),
+                model: x.model.clone(),
+                tokens: x.tokens.total(),
+                cost: format::approx_cost(x.cost_usd),
+                cpu: x.resources.value().and_then(|r| r.cpu_percent),
+                rss: x.resources.value().map(|r| r.rss_bytes),
+            })
+            .collect();
+        let today = Today {
+            tokens: s.map_or(0, |s| s.today_tokens.total()),
+            cost: s.and_then(|s| format::approx_cost(s.today_cost_usd)),
+        };
+        #[cfg(feature = "screenshot")]
+        if self.forced.is_some() && cats.is_empty() {
+            cats = fixture();
+        }
+        (cats, today)
+    }
+}
+
+/// Live sessions and their poses, in the snapshot's order (newest activity first).
+fn live(s: Option<&Snapshot>) -> impl Iterator<Item = (&agentpulse_core::AgentSession, Pose)> + '_ {
+    s.into_iter()
+        .flat_map(|s| &s.sessions)
+        .filter_map(|x| Some((x, Pose::of(x)?)))
+}
+
+impl Render for StripView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mode = self.mode(cx);
+        let strip = self.hub.read(cx).settings.strip();
+        let full = mode == StripMode::Full;
+        let (cats, today) = self.cats(cx);
+        let size_ = window.viewport_size();
+        let (w, h) = (f32::from(size_.width), f32::from(size_.height));
+        let scale = if full { 2. } else { 1. };
+        let (cell_w, cell_h) = (CELL_W as f32 * scale, CELL_H as f32 * scale);
+        let wall_top = h - LEDGE - if full { STUDIO } else { 0. };
+        let boxed = full && strip.hud_expanded;
+        let hud = if boxed {
+            Bounds::new(
+                point(px(w - EDGE - BOX_W), px(wall_top + 6.)),
+                size(px(BOX_W), px(STUDIO - 12.)),
+            )
+        } else {
+            let y = if full {
+                wall_top + 8.
+            } else {
+                (h - LEDGE - PILL_H) / 2.
+            };
+            Bounds::new(
+                point(px(w - EDGE - PILL_W), px(y)),
+                size(px(PILL_W), px(PILL_H)),
+            )
+        };
+        let first = EDGE + if full { RACK_W + GAP } else { 0. };
+        // Cats left of the HUD, GAP apart and GAP clear of it.
+        let fits = ((f32::from(hud.origin.x) - first) / (cell_w + GAP)).max(0.) as usize;
+        let placed: Vec<(Bounds<Pixels>, &Cat)> = cats
+            .iter()
+            .take(fits)
+            .enumerate()
+            .map(|(i, cat)| {
+                let x = first + i as f32 * (cell_w + GAP);
+                let b = Bounds::new(
+                    point(px(x), px(h - LEDGE - cell_h)),
+                    size(px(cell_w), px(cell_h)),
+                );
+                (b, cat)
+            })
+            .collect();
+        let shown = self.pinned.as_ref().or(self.hovered.as_ref());
+        let popover = placed
+            .iter()
+            .find(|(_, c)| Some(&c.id) == shown)
+            .map(|&(b, cat)| {
+                let x = (f32::from(b.origin.x) + cell_w + 4.).min(w - POP_W - 4.);
+                let bottom = if full { h - LEDGE - 4. } else { h - 4. };
+                (
+                    Bounds::new(point(px(x), px(bottom - POP_H)), size(px(POP_W), px(POP_H))),
+                    cat,
+                )
+            });
+
+        // What takes the mouse; everything else is sky that clicks pass through.
+        let mut hits = vec![Bounds::new(
+            point(px(0.), px(wall_top)),
+            size(px(w), px(h - wall_top)),
+        )];
+        hits.extend(placed.iter().map(|(b, _)| *b));
+        hits.push(hud);
+        hits.extend(popover.map(|(b, _)| b));
+        *self.hits.borrow_mut() = hits;
+
+        let frame = self.frame;
+        let backdrop = canvas(
+            |_, _, _| {},
+            move |b, _, window, _| paint_backdrop(b, full, wall_top, frame, window),
+        )
+        .absolute()
+        .size_full();
+
+        div()
+            .id("desktop-strip")
+            .role(Role::Group)
+            .aria_label(rust_i18n::t!("strip.label").to_string())
+            .size_full()
+            .relative()
+            .font_family(MONO)
+            .text_size(px(11.))
+            // A header and HUD_ROWS rows fit the box at this height.
+            .line_height(px(14.))
+            .font_weight(FontWeight::BOLD)
+            .text_color(rgb(PAPER))
+            .child(backdrop)
+            .children(placed.iter().map(|&(b, cat)| self.cat(b, cat, scale, cx)))
+            .child(if boxed {
+                self.hud_box(hud, &cats, &today, cx).into_any_element()
+            } else {
+                self.hud_pill(hud, &cats, &today, full, cx)
+                    .into_any_element()
+            })
+            .children(popover.map(|(b, cat)| self.popover(b, cat, cx)))
+    }
+}
+
+/// Positioned at `b` in the window.
+fn at(b: Bounds<Pixels>) -> gpui::Div {
+    div()
+        .absolute()
+        .left(b.origin.x)
+        .top(b.origin.y)
+        .w(b.size.width)
+        .h(b.size.height)
+}
+
+/// An 8-bit box: flat fill, a 2 pt square border.
+fn panel(b: Bounds<Pixels>) -> gpui::Div {
+    at(b).bg(rgb(INK)).border_2().border_color(rgb(PAPER))
+}
+
+fn button(id: &'static str, text: &str, label: String) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .px(px(3.))
+        .text_color(rgb(PAPER))
+        .hover(|s| s.bg(rgb(PAPER)).text_color(rgb(INK)))
+        .child(text.to_string())
+}
+
+impl StripView {
+    fn cat(
+        &self,
+        b: Bounds<Pixels>,
+        cat: &Cat,
+        scale: f32,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let id = cat.id.clone();
+        let (hover_id, click_id) = (id.clone(), id.clone());
+        let waiting = cat.pose == Pose::Wait;
+        at(b)
+            .id(SharedString::from(format!("cat-{id}")))
+            .role(Role::Button)
+            .aria_label(format!("{}, {}", cat.name, cat.pose.tag()))
+            .cursor_pointer()
+            .child(runs_canvas(
+                runs(cat.look, cat.pose, self.frame),
+                CELL_W,
+                CELL_H,
+                scale,
+                false,
+            ))
+            .on_hover(cx.listener(move |v, on: &bool, _, cx| {
+                if *on {
+                    v.hovered = Some(hover_id.clone());
+                } else if v.hovered.as_ref() == Some(&hover_id) {
+                    v.hovered = None;
+                }
+                cx.notify();
+            }))
+            .on_click(cx.listener(move |v, _, _, cx| {
+                if waiting {
+                    // A waiting cat needs the user: straight to its session.
+                    let hub = v.hub.clone();
+                    crate::ui::open_session(&hub, &click_id, cx);
+                } else {
+                    v.pinned = (v.pinned.as_ref() != Some(&click_id)).then(|| click_id.clone());
+                    cx.notify();
+                }
+            }))
+    }
+
+    fn hud_pill(
+        &self,
+        b: Bounds<Pixels>,
+        cats: &[Cat],
+        today: &Today,
+        full: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let work = cats
+            .iter()
+            .filter(|c| matches!(c.pose, Pose::Type | Pose::Sprint))
+            .count();
+        let wait = cats.iter().filter(|c| c.pose == Pose::Wait).count();
+        let mut text = format!(
+            "{} · {} · {}",
+            rust_i18n::t!("strip.hud_work", count = work),
+            rust_i18n::t!("strip.hud_wait", count = wait),
+            format::tokens(today.tokens)
+        );
+        if let Some(cost) = &today.cost {
+            text = format!("{text} · {cost}");
+        }
+        panel(b)
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(px(6.))
+            .child(div().overflow_hidden().whitespace_nowrap().child(text))
+            .child(
+                button(
+                    "hud-expand",
+                    "[+]",
+                    rust_i18n::t!("strip.expand").to_string(),
+                )
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.set_strip(cx, move |s| {
+                        if full {
+                            s.hud_expanded = true;
+                        } else {
+                            s.mode = StripMode::Full;
+                            s.hud_expanded = true;
+                        }
+                    })
+                })),
+            )
+    }
+
+    fn hud_box(
+        &self,
+        b: Bounds<Pixels>,
+        cats: &[Cat],
+        today: &Today,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let total = match &today.cost {
+            Some(c) => format!("{} {}", format::tokens(today.tokens), c),
+            None => format::tokens(today.tokens),
+        };
+        panel(b)
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .p(px(4.))
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_color(rgb(MUTED))
+                            .child(rust_i18n::t!("strip.today").to_string()),
+                    )
+                    .child(div().flex_1().px(px(4.)).child(total))
+                    .child(
+                        button("hud-slim", "[_]", rust_i18n::t!("strip.slim").to_string())
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                v.set_strip(cx, |s| s.mode = StripMode::Slim)
+                            })),
+                    )
+                    .child(
+                        button(
+                            "hud-collapse",
+                            "[-]",
+                            rust_i18n::t!("strip.collapse").to_string(),
+                        )
+                        .on_click(
+                            cx.listener(|v, _, _, cx| v.set_strip(cx, |s| s.hud_expanded = false)),
+                        ),
+                    ),
+            )
+            .children(cats.iter().take(HUD_ROWS).map(|c| {
+                div()
+                    .flex()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .w(px(64.))
+                            .flex_none()
+                            .text_color(rgb(tag_colour(c.pose)))
+                            .child(format!("[{}]", c.pose.tag())),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(c.name.clone()),
+                    )
+                    .child(div().flex_none().child(format::tokens(c.tokens)))
+            }))
+    }
+
+    fn popover(
+        &self,
+        b: Bounds<Pixels>,
+        cat: &Cat,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let id = cat.id.clone();
+        let keep = id.clone();
+        let usage = match &cat.cost {
+            Some(c) => format!(
+                "{} · {c}",
+                rust_i18n::t!("strip.tokens", tokens = format::tokens(cat.tokens))
+            ),
+            None => rust_i18n::t!("strip.tokens", tokens = format::tokens(cat.tokens)).to_string(),
+        };
+        let machine = rust_i18n::t!(
+            "strip.cpu_ram",
+            cpu = cat
+                .cpu
+                .map_or(format::DASH.to_string(), |c| format!("{c:.0}%")),
+            ram = cat.rss.map_or(format::DASH.to_string(), format::bytes)
+        )
+        .to_string();
+        panel(b)
+            .id("popover")
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .p(px(4.))
+            .on_hover(cx.listener(move |v, on: &bool, _, cx| {
+                if *on {
+                    v.hovered = Some(keep.clone());
+                } else if v.hovered.as_ref() == Some(&keep) {
+                    v.hovered = None;
+                }
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(cat.name.clone()),
+                    )
+                    .children(cat.model.as_ref().map(|m| {
+                        div()
+                            .flex_none()
+                            .max_w(px(110.))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .px(px(3.))
+                            .bg(rgb(Theme::model_badge(Some(m))))
+                            .text_color(rgb(BADGE_INK))
+                            .child(m.clone())
+                    })),
+            )
+            .child(div().child(usage))
+            .child(div().text_color(rgb(MUTED)).child(machine))
+            .child(
+                div().flex().child(
+                    button(
+                        "open-session",
+                        &format!("[{}]", rust_i18n::t!("strip.open")),
+                        rust_i18n::t!("strip.open").to_string(),
+                    )
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        let hub = v.hub.clone();
+                        v.pinned = None;
+                        v.hovered = None;
+                        cx.notify();
+                        crate::ui::open_session(&hub, &id, cx);
+                    })),
+                ),
+            )
+    }
+}
+
+/// The ledge, and in Full the brick studio wall with its blinking server rack.
+/// Whole-point rectangles only, so nothing is antialiased.
+fn paint_backdrop(b: Bounds<Pixels>, full: bool, wall_top: f32, frame: usize, window: &mut Window) {
+    let o = b.origin;
+    let w = f32::from(b.size.width);
+    let h = f32::from(b.size.height);
+    let mut rect = |x: f32, y: f32, rw: f32, rh: f32, c: u32| {
+        window.paint_quad(fill(
+            Bounds::new(o + point(px(x), px(y)), size(px(rw), px(rh))),
+            rgb(c),
+        ));
+    };
+    if full {
+        rect(0., wall_top, w, STUDIO, BRICK);
+        // Mortar: a line under each 8 pt course, a joint every 32 pt, offset each course.
+        let mut y = wall_top + 7.;
+        let mut course = 0;
+        while y < h - LEDGE {
+            rect(0., y, w, 1., MORTAR);
+            let mut x = if course % 2 == 0 { 0. } else { 16. };
+            while x < w {
+                rect(x, y - 7., 1., 7., MORTAR);
+                x += 32.;
+            }
+            y += 8.;
+            course += 1;
+        }
+        // Server rack with LEDs that blink with the frames.
+        let (rx, ry) = (EDGE, wall_top + 8.);
+        let rh = STUDIO - 16.;
+        rect(rx, ry, RACK_W, rh, 0x2b2a33);
+        let mut slot = 0;
+        let mut sy = ry + 4.;
+        while sy + 8. < ry + rh {
+            rect(rx + 3., sy, RACK_W - 6., 6., 0x3d3b48);
+            let on = (frame / 2 + slot) % 3;
+            rect(
+                rx + 5.,
+                sy + 2.,
+                2.,
+                2.,
+                if on == 0 { LED_WARM } else { LED_ON },
+            );
+            if on != 1 {
+                rect(rx + 9., sy + 2., 2., 2., LED_ON);
+            }
+            sy += 10.;
+            slot += 1;
+        }
+    }
+    // Grass on a wooden ledge, in 4 pt blocks.
+    let top = h - LEDGE;
+    rect(0., top, w, LEDGE, WOOD);
+    rect(0., top, w, 4., GRASS);
+    let mut x = 0.;
+    let mut i = 0;
+    while x < w {
+        if i % 3 != 1 {
+            rect(x, top + 4., 4., 2., GRASS_DARK);
+        }
+        if i % 8 == 0 {
+            rect(x, top + 8., 1., LEDGE - 8., WOOD_DARK);
+        }
+        x += 4.;
+        i += 1;
+    }
+    rect(0., top + 15., w, 1., WOOD_DARK);
+}
+
+/// One cat per pose, for screenshots run without live sessions.
+#[cfg(feature = "screenshot")]
+fn fixture() -> Vec<Cat> {
+    use agentpulse_core::Provider;
+    [
+        (
+            Provider::ClaudeCode,
+            Pose::Type,
+            "agentpulse",
+            "claude-opus-4-5",
+            412_000,
+            1.84,
+        ),
+        (
+            Provider::Codex,
+            Pose::Sprint,
+            "relay",
+            "gpt-5-codex",
+            268_000,
+            0.92,
+        ),
+        (Provider::Grok, Pose::Wait, "site", "grok-4", 96_000, 0.31),
+        (
+            Provider::OpenCode,
+            Pose::Sleep,
+            "notes",
+            "sonnet-4-5",
+            64_000,
+            0.13,
+        ),
+    ]
+    .into_iter()
+    .map(|(p, pose, name, model, tokens, usd)| Cat {
+        id: format!("{}:{name}", p.as_str()),
+        look: Look::default_for(p),
+        pose,
+        name: name.into(),
+        model: Some(model.into()),
+        tokens,
+        cost: Some(format!("≈ {}", format::cost(usd))),
+        cpu: Some(12.),
+        rss: Some(340 << 20),
+    })
+    .collect()
+}

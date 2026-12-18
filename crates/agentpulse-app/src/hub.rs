@@ -9,6 +9,7 @@ use agentpulse_platform_macos::{MenuLine, StatusItem, TouchBarItem, reduce_motio
 use gpui::{Context, Task, prelude::*};
 
 use crate::collector::Snapshot;
+use crate::desktop_strip::{self, Strip};
 use crate::menubar::{self, POINTS_HIGH, Pose};
 use crate::phones::{self, PhoneLink};
 use crate::settings::{self, Settings};
@@ -225,6 +226,16 @@ impl Hub {
     ) {
         self.settings.set_runner_colour(runner, colour);
         self.refresh_icon();
+        cx.notify();
+    }
+
+    /// Saves a desktop strip change, then opens, closes or re-places the strip.
+    pub fn update_strip(&mut self, f: impl FnOnce(&mut Strip), cx: &mut Context<Self>) {
+        self.settings.update_strip(f);
+        self.refresh_text();
+        // The strip window reads the hub as it opens, so not inside this update.
+        let hub = cx.entity();
+        cx.defer(move |cx| desktop_strip::sync(hub, cx));
         cx.notify();
     }
 
@@ -513,7 +524,8 @@ impl Hub {
             }
             self.label = label;
         }
-        let lines = menubar::lines(self.snapshot.as_ref(), self.stopped, now);
+        let mut lines = menubar::lines(self.snapshot.as_ref(), self.stopped, now);
+        lines.extend(desktop_strip::menu_lines(self.settings.strip()));
         if lines != self.lines {
             let rows: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
             tracing::debug!(?rows, "menu bar rows");

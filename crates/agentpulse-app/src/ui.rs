@@ -19,8 +19,8 @@ use gpui::{
     Animation, AnimationExt, App, Bounds, Context, Div, ElementId, Entity, FocusHandle,
     FontFeatures, FontWeight, Global, KeyBinding, Menu, MenuItem, QuitMode, Rgba, Role,
     SharedString, Stateful, Task, TitlebarOptions, WeakEntity, Window, WindowAppearance,
-    WindowBounds, WindowOptions, actions, canvas, div, fill, linear_color_stop, linear_gradient,
-    point, prelude::*, px, relative, rgb, size, transparent_black,
+    WindowBounds, WindowHandle, WindowOptions, actions, canvas, div, fill, linear_color_stop,
+    linear_gradient, point, prelude::*, px, relative, rgb, size, transparent_black,
 };
 
 use crate::collector::{Command, Key, Snapshot};
@@ -179,6 +179,12 @@ pub fn run(
                 cx.update(|cx| match action {
                     MenuAction::OpenDashboard => show(cx),
                     MenuAction::OpenSession(id) => open_session(&hub, &id, cx),
+                    MenuAction::CycleDesktopStrip => {
+                        hub.update(cx, |h, cx| h.update_strip(|s| s.mode = s.mode.next(), cx))
+                    }
+                    MenuAction::ToggleStripPin => {
+                        hub.update(cx, |h, cx| h.update_strip(|s| s.pin = s.pin.toggled(), cx))
+                    }
                     MenuAction::OpenUpdate => {
                         if let Some(r) = hub.read(cx).available().cloned() {
                             updates::install(&r, cx);
@@ -191,6 +197,9 @@ pub fn run(
             }
         })
         .detach();
+        if !screenshot {
+            crate::desktop_strip::sync(cx.global::<Shared>().hub.clone(), cx);
+        }
         open_window(options, cx);
         cx.activate(true);
     });
@@ -201,9 +210,10 @@ pub(super) const FONT_FAMILY: &str = ".AppleSystemUIFont";
 
 /// Brings the window forward, or opens a new one if it was closed.
 fn show(cx: &mut App) {
-    tracing::debug!(existing = !cx.windows().is_empty(), "show window");
+    let main = main_window(cx);
+    tracing::debug!(existing = main.is_some(), "show window");
     cx.activate(true);
-    match cx.windows().first() {
+    match main {
         Some(w) => {
             w.update(cx, |_, window, _| window.activate_window()).ok();
         }
@@ -222,8 +232,13 @@ fn show(cx: &mut App) {
     }
 }
 
+/// The dashboard window, not the desktop strip.
+fn main_window(cx: &App) -> Option<WindowHandle<AppView>> {
+    cx.windows().iter().find_map(|w| w.downcast::<AppView>())
+}
+
 /// Shows the window on a session's detail, from its menu row; on Sessions if it has gone.
-fn open_session(hub: &Entity<Hub>, id: &str, cx: &mut App) {
+pub(crate) fn open_session(hub: &Entity<Hub>, id: &str, cx: &mut App) {
     let key = hub.read(cx).snapshot.as_ref().and_then(|s| {
         s.sessions
             .iter()
@@ -231,8 +246,7 @@ fn open_session(hub: &Entity<Hub>, id: &str, cx: &mut App) {
             .map(|x| (x.provider, x.session_id.clone()))
     });
     show(cx);
-    let view = cx.windows().first().and_then(|w| w.downcast::<AppView>());
-    if let Some(view) = view {
+    if let Some(view) = main_window(cx) {
         view.update(cx, |v, _, cx| {
             v.screen = Screen::Sessions;
             v.show_detail(key, cx);
@@ -274,7 +288,7 @@ fn open_window(options: Options, cx: &mut App) {
 /// Colours as 0xRRGGBB so the contrast test can check them.
 /// Aligned with the phone design system (`design/phone/SPEC.md`).
 #[derive(Clone, Copy)]
-struct Theme {
+pub(crate) struct Theme {
     /// The ground behind every screen (`#F0EEF3` / `#121114`).
     window: u32,
     /// The sidebar.
@@ -326,7 +340,7 @@ struct Theme {
 }
 
 /// Model badge text stays dark in both modes (`design/phone/SPEC.md`).
-const BADGE_INK: u32 = 0x171516;
+pub(crate) const BADGE_INK: u32 = 0x171516;
 
 const LIGHT: Theme = Theme {
     window: 0xF0EEF3,
@@ -429,7 +443,7 @@ impl Theme {
     }
 
     /// Model badge tint (light in both modes, matching `design/phone/SPEC.md`).
-    fn model_badge(model: Option<&str>) -> u32 {
+    pub(crate) fn model_badge(model: Option<&str>) -> u32 {
         let m = model.unwrap_or_default().to_ascii_lowercase();
         if m.contains("opus") {
             0xB8A8DC
@@ -939,6 +953,27 @@ async fn screenshot(
         cx.notify();
     })?;
     cx.update(|window, cx| capture(window, cx, &dir.join("cleanup-fixture-end.png")))??;
+    // The desktop strip in both heights, from fixture cats when no session is live.
+    let hub = this.update(cx, |this, _| this.hub.clone())?;
+    for (mode, file) in [
+        (crate::desktop_strip::StripMode::Slim, "strip-slim.png"),
+        (crate::desktop_strip::StripMode::Full, "strip-full.png"),
+    ] {
+        let strip = cx
+            .update(|_, cx| crate::desktop_strip::open_for_screenshot(hub.clone(), mode, cx))?
+            .context("cannot open the desktop strip")?;
+        cx.background_executor()
+            .timer(Duration::from_millis(500))
+            .await;
+        // Through the window, not the view: drawing renders the root view.
+        cx.update(|_, cx| {
+            cx.update_window(strip.into(), |_, window, cx| {
+                let saved = capture(window, cx, &dir.join(file));
+                window.remove_window();
+                saved
+            })
+        })???;
+    }
     tracing::info!(dir = %dir.display(), "saved screenshots");
     Ok(())
 }
@@ -2870,7 +2905,25 @@ fn faded(c: Rgba) -> Rgba {
 }
 
 /// One run of equal colour in a sprite row: x, y, length, colour.
-type Run = (usize, usize, usize, Rgba);
+pub(crate) type Run = (usize, usize, usize, Rgba);
+
+/// Row-major pixels `w` wide as runs of equal colour; clear pixels are left out.
+pub(crate) fn pixel_runs(pixels: &[Option<[u8; 4]>], w: usize) -> Vec<Run> {
+    let mut runs = Vec::new();
+    for (y, row) in pixels.chunks(w).enumerate() {
+        let mut x = 0;
+        while x < w {
+            let (start, color) = (x, row[x]);
+            while x < w && row[x] == color {
+                x += 1;
+            }
+            if let Some(c) = color {
+                runs.push((start, y, x - start, rgba(c)));
+            }
+        }
+    }
+    runs
+}
 
 /// A look's sprite as runs, memoised: a pattern costs a pass over every pixel,
 /// and the Appearance screen repaints all its swatches on each preview frame.
@@ -2889,24 +2942,7 @@ fn runs(sprite: &'static Sprite, look: Look) -> Arc<[Run]> {
     }
     cache
         .entry(key)
-        .or_insert_with(|| {
-            let w = sprite.width();
-            let pixels = look.paint(sprite);
-            let mut runs = Vec::new();
-            for (y, row) in pixels.chunks(w).enumerate() {
-                let mut x = 0;
-                while x < w {
-                    let (start, color) = (x, row[x]);
-                    while x < w && row[x] == color {
-                        x += 1;
-                    }
-                    if let Some(c) = color {
-                        runs.push((start, y, x - start, rgba(c)));
-                    }
-                }
-            }
-            runs.into()
-        })
+        .or_insert_with(|| pixel_runs(&look.paint(sprite), sprite.width()).into())
         .clone()
 }
 
@@ -2918,8 +2954,23 @@ fn cat(sprite: &'static Sprite, look: Look, scale: f32) -> impl IntoElement {
 
 /// [`cat`], [`faded`] when `ended`.
 fn cat_with(sprite: &'static Sprite, look: Look, scale: f32, ended: bool) -> impl IntoElement {
-    let (w, h) = (sprite.width(), sprite.height());
-    let runs = runs(sprite, look);
+    runs_canvas(
+        runs(sprite, look),
+        sprite.width(),
+        sprite.height(),
+        scale,
+        ended,
+    )
+}
+
+/// Runs of a `w` × `h` pixel image drawn with square `scale`-point pixels.
+pub(crate) fn runs_canvas(
+    runs: Arc<[Run]>,
+    w: usize,
+    h: usize,
+    scale: f32,
+    ended: bool,
+) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |b, _, window, _| {

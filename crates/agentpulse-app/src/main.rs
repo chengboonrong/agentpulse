@@ -2,6 +2,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 
 mod cleanup;
 mod collector;
+mod desktop_strip;
 mod format;
 mod hub;
 mod localization;

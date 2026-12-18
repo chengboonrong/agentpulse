@@ -107,6 +107,7 @@ pub(super) fn screen(
         .child(heading(rust_i18n::t!("settings.title").to_string()))
         .child(agents_card(hub, entity, t).mt(px(sp::XL)))
         .child(animation_card(hub, entity, t).mt(px(sp::L)))
+        .child(strip_card(hub, entity, t).mt(px(sp::L)))
         .child(cleanup_card(hub, entity, t).mt(px(sp::L)))
         .child(updates_card(hub, entity, t).mt(px(sp::L)))
 }
@@ -150,6 +151,63 @@ fn detected(p: Provider) -> bool {
         Provider::Gemini => GeminiAdapter::default_root(),
     }
     .is_some_and(|root| root.exists())
+}
+
+/// Desktop strip: Off, Slim or Full, and above or behind windows.
+fn strip_card(hub: &Hub, entity: &Entity<Hub>, t: Theme) -> Div {
+    use crate::desktop_strip::{PinLayer, StripMode};
+    let s = hub.settings.strip();
+    let group = |id: &'static str, label: String, buttons: Vec<Stateful<Div>>| {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(sp::M))
+            .px(px(sp::S))
+            .child(div().font_weight(FontWeight::MEDIUM).child(label.clone()))
+            .child(
+                div()
+                    .id(id)
+                    .role(Role::RadioGroup)
+                    .aria_label(label)
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(sp::XS))
+                    .children(buttons),
+            )
+    };
+    let modes = StripMode::ALL
+        .into_iter()
+        .map(|m| {
+            super::cats::runner_button("strip-mode", m as usize, &m.label(), m == s.mode, t)
+                .on_click(on_hub(entity, move |h, cx| {
+                    h.update_strip(|s| s.mode = m, cx)
+                }))
+        })
+        .collect();
+    let pins = PinLayer::ALL
+        .into_iter()
+        .map(|p| {
+            super::cats::runner_button("strip-pin", p as usize, &p.label(), p == s.pin, t).on_click(
+                on_hub(entity, move |h, cx| h.update_strip(|s| s.pin = p, cx)),
+            )
+        })
+        .collect();
+    card(t)
+        .max_w(px(CARD_MAX_W))
+        .gap(px(sp::M))
+        .child(card_title(&rust_i18n::t!("strip.title")))
+        .child(group(
+            "strip-mode",
+            rust_i18n::t!("strip.mode").to_string(),
+            modes,
+        ))
+        .child(group(
+            "strip-pin",
+            rust_i18n::t!("strip.pin").to_string(),
+            pins,
+        ))
+        .child(secondary(&rust_i18n::t!("strip.detail"), t).px(px(sp::S)))
 }
 
 fn animation_card(hub: &Hub, entity: &Entity<Hub>, t: Theme) -> Div {
