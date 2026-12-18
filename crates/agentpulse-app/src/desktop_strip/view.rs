@@ -204,8 +204,15 @@ impl StripView {
         let hub = self.hub.read(cx);
         let looks = hub.settings.looks();
         let s = hub.snapshot.as_ref();
+        // Each cat keeps its spot: the snapshot's newest-activity order would swap
+        // busy cats on every update, under the pointer.
+        let mut sessions: Vec<_> = live(s).collect();
+        sessions.sort_by(|(a, _), (b, _)| {
+            (a.started_at_ms, &a.session_id).cmp(&(b.started_at_ms, &b.session_id))
+        });
         #[allow(unused_mut)]
-        let mut cats: Vec<Cat> = live(s)
+        let mut cats: Vec<Cat> = sessions
+            .into_iter()
             .map(|(x, pose)| Cat {
                 id: session_id(x),
                 look: looks.get(x.provider),
