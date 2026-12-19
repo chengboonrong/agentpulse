@@ -200,6 +200,13 @@ impl StripView {
         self.hub.update(cx, |h, cx| h.update_strip(f, cx));
     }
 
+    /// Pins the first cat's popover, for screenshots.
+    #[cfg(feature = "screenshot")]
+    pub fn pin_first(&mut self, cx: &mut Context<Self>) {
+        self.pinned = self.cats(cx).0.first().map(|c| c.id.clone());
+        cx.notify();
+    }
+
     fn cats(&self, cx: &gpui::App) -> (Vec<Cat>, Today) {
         let hub = self.hub.read(cx);
         let looks = hub.settings.looks();
@@ -710,8 +717,9 @@ fn fixture() -> Vec<Cat> {
         (
             Provider::ClaudeCode,
             Pose::Type,
-            "agentpulse",
-            "claude-opus-4-5",
+            // Long enough to end in an ellipsis in the HUD row and the popover.
+            "agentpulse-desktop-strip-worktree",
+            "claude-sonnet-4-5-20250929",
             412_000,
             1.84,
         ),

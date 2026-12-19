@@ -955,9 +955,17 @@ async fn screenshot(
     cx.update(|window, cx| capture(window, cx, &dir.join("cleanup-fixture-end.png")))??;
     // The desktop strip in both heights, from fixture cats when no session is live.
     let hub = this.update(cx, |this, _| this.hub.clone())?;
-    for (mode, file) in [
-        (crate::desktop_strip::StripMode::Slim, "strip-slim.png"),
-        (crate::desktop_strip::StripMode::Full, "strip-full.png"),
+    for (mode, file, popover) in [
+        (
+            crate::desktop_strip::StripMode::Slim,
+            "strip-slim.png",
+            "strip-slim-popover.png",
+        ),
+        (
+            crate::desktop_strip::StripMode::Full,
+            "strip-full.png",
+            "strip-full-popover.png",
+        ),
     ] {
         let strip = cx
             .update(|_, cx| crate::desktop_strip::open_for_screenshot(hub.clone(), mode, cx))?
@@ -968,7 +976,14 @@ async fn screenshot(
         // Through the window, not the view: drawing renders the root view.
         cx.update(|_, cx| {
             cx.update_window(strip.into(), |_, window, cx| {
-                let saved = capture(window, cx, &dir.join(file));
+                capture(window, cx, &dir.join(file))
+            })
+        })???;
+        // Then with the first cat's popover pinned open.
+        strip.update(cx, |v, _, cx| v.pin_first(cx))?;
+        cx.update(|_, cx| {
+            cx.update_window(strip.into(), |_, window, cx| {
+                let saved = capture(window, cx, &dir.join(popover));
                 window.remove_window();
                 saved
             })
