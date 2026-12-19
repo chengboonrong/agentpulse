@@ -14,7 +14,8 @@ Mac are doing right now: tokens, estimated cost, runtime, CPU and memory, with a
 per agent whose behaviour follows the agent's real activity.
 
 This is an early build: **Claude Code** and **Codex CLI** sessions, five screens (Overview,
-Sessions with a per-session detail, Usage, Clean-up and Cats), a menu-bar cat, and desktop widgets. See
+Sessions with a per-session detail, Usage, Clean-up and Cats), a menu-bar cat, an 8-bit desktop
+strip above the Dock, and desktop widgets. See
 [docs/roadmap.md](docs/roadmap.md) for what is and is not built.
 
 ![Overview, dark](docs/screenshots/dark/overview.png)
@@ -45,6 +46,16 @@ the template image on a light and a dark bar, enlarged 8×.
 |:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | ![Sleeping](docs/screenshots/menubar/sleeping.png) | ![Sitting](docs/screenshots/menubar/sitting.png) | ![Looking around](docs/screenshots/menubar/lookingaround.png) | ![Running](docs/screenshots/menubar/running.png) | ![Wind-up](docs/screenshots/menubar/windup.png) | ![Sprinting](docs/screenshots/menubar/sprinting.png) | ![Skid](docs/screenshots/menubar/skid.png) |
 | No agents | Idle | Waiting on you | Working | Before a sprint | Heavy output | Stopping |
+
+### Desktop strip
+
+An optional 8-bit strip docked above the Dock, one pixel cat per live agent at its desk:
+typing when working, sprinting under heavy output, a "!" when it waits on you, asleep when
+idle. Slim (76 pt) and Full (176 pt, with a brick wall and a server rack); a HUD on the right
+shows today's figures. Hover or click a cat for its project, model, tokens and cost.
+
+![Desktop strip, Slim, with a cat's popover open](docs/screenshots/strip/slim.png)
+![Desktop strip, Full, with a cat's popover open](docs/screenshots/strip/full.png)
 
 ### Widgets
 
@@ -103,6 +114,10 @@ paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple
 - Animates one cat per live agent: sitting when idle, looking around when waiting, running
   when working, and a cartoon-style sprint (spinning legs, speed lines, dust) under heavy
   output.
+- An optional desktop strip above the Dock (menu bar or **Settings → Desktop strip**: Off,
+  Slim or Full, pinned above or behind your windows). It stays on every Space, follows the
+  Dock when it moves or hides, and lets clicks on its empty sky through to the windows
+  underneath.
 - Lives in the menu bar: a cat that follows overall activity, the number of active agents,
   and a menu with today's figures. Close the window (⌘W) to keep collecting and syncing
   with paired phones in the background. Reopen it from the menu bar or Dock. Quit (⌘Q)

@@ -168,6 +168,7 @@ figcaption strong, .row p strong { color: var(--ink); }
 .menubar img { display: block; border-radius: 10px; image-rendering: pixelated; }
 .widgets { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .widgets picture { display: block; min-width: 0; }
+.strip-shot { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
 .widgets img { display: block; border-radius: 22px; box-shadow: 0 8px 24px var(--shadow); }
 
 /* iPhone and iPad */
