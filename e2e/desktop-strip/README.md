@@ -72,3 +72,11 @@ shown: Height=76;Width=1920;X=0;Y=910;}1
 autohidden: Height=76;Width=1920;X=0;Y=1004;}1
 restored: Height=76;Width=1920;X=0;Y=910;}1
 ```
+
+## Follow-up: popover overlap and name truncation fixed
+
+Rendered offscreen by the app's own screenshot target, using sample sessions (`--screenshot`), from the merged code on `main`.
+
+- `fixed-slim-popover.png`: the Slim popover sits in the space after the last cat, and the selected cat is outlined.
+- `fixed-full-popover.png`: the Full popover sits above its cat, away from the other cats and the HUD.
+- Long project and model names end with "…".
