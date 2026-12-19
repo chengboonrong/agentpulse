@@ -13,8 +13,8 @@ Watch your agents work. A native macOS app that shows what the AI coding agents 
 Mac are doing right now: tokens, estimated cost, runtime, CPU and memory, with a pixel cat
 per agent whose behaviour follows the agent's real activity.
 
-This is an early build: **Claude Code**, **Codex CLI**, **OpenCode**, **Grok CLI** and
-**Qwen Code** sessions, five screens (Overview,
+This is an early build: **Claude Code**, **Codex CLI**, **OpenCode**, **Grok CLI**,
+**Qwen Code** and **Gemini CLI** sessions, five screens (Overview,
 Sessions with a per-session detail, Usage, Clean-up and Cats), a menu-bar cat, an 8-bit desktop
 strip above the Dock, and desktop widgets. See
 [docs/roadmap.md](docs/roadmap.md) for what is and is not built.
@@ -92,7 +92,8 @@ paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple
 
 ## What it does
 
-- Finds Claude Code, Codex, OpenCode, Grok CLI and Qwen Code sessions, including subagents,
+- Finds Claude Code, Codex, OpenCode, Grok CLI, Qwen Code and Gemini CLI sessions, including
+  subagents,
   and tails their transcripts (OpenCode's are read from its SQLite store).
   Each row says which agent it is.
 - Counts tokens once per API response (Claude Code logs each response several times).
@@ -230,6 +231,7 @@ cargo test --workspace
 | OpenCode store | `XDG_DATA_HOME` (default `~/.local/share`), then `opencode/opencode.db` |
 | Grok CLI directory | `GROK_HOME` (default `~/.grok`) |
 | Qwen Code directory | `QWEN_RUNTIME_DIR` (default `~/.qwen`) |
+| Gemini CLI directory | `GEMINI_CLI_HOME`, then `.gemini` (default `~/.gemini`) |
 | Prices | Put a `pricing.toml` in the data directory; it replaces the built-in table. Format: [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
 | Animation on/off | The Settings screen. `AGENTPULSE_ANIMATION=on` or `off` overrides it; macOS Reduce Motion always stops it |
 | Animation speed | The Settings screen. `AGENTPULSE_ANIMATION_SPEED=1.5` (0.25 to 3) overrides it |
