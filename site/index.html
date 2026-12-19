@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentPulse | AI Coding Agent Monitor for macOS</title>
-<meta name="description" content="Track Claude Code, Codex CLI, OpenCode, Grok CLI and Qwen Code on your Mac. See live session status, token usage and cost with AgentPulse, a free local monitor.">
+<meta name="description" content="Track Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code and Gemini CLI on your Mac. See live session status, token usage and cost with AgentPulse, a free local monitor.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://agentpulse.snitco.com/">
 <link rel="icon" href="img/favicon.png" type="image/png">
@@ -13,7 +13,7 @@
 <script defer src="install.js"></script>
 <meta property="og:type" content="website">
 <meta property="og:title" content="AgentPulse | AI Coding Agent Monitor for macOS">
-<meta property="og:description" content="Track Claude Code, Codex CLI, OpenCode, Grok CLI and Qwen Code on your Mac. See live session status, token usage and cost with AgentPulse, a free local monitor.">
+<meta property="og:description" content="Track Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code and Gemini CLI on your Mac. See live session status, token usage and cost with AgentPulse, a free local monitor.">
 <meta property="og:url" content="https://agentpulse.snitco.com/">
 <meta property="og:image" content="https://agentpulse.snitco.com/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -28,7 +28,7 @@
     <img class="icon" src="img/icon-light.png" width="96" height="96" alt="AgentPulse icon: a pixel cat's face peeking up from the bottom edge">
   </picture>
   <h1>Monitor AI coding agents on your Mac</h1>
-  <p class="lede">AgentPulse shows live activity for <strong>Claude Code</strong>, <strong>Codex CLI</strong>, <strong>OpenCode</strong>, <strong>Grok CLI</strong> and <strong>Qwen Code</strong>. See status, token usage, cost and resource metrics where available, with a pixel cat for each session.</p>
+  <p class="lede">AgentPulse shows live activity for <strong>Claude Code</strong>, <strong>Codex CLI</strong>, <strong>OpenCode</strong>, <strong>Grok CLI</strong>, <strong>Qwen Code</strong> and <strong>Gemini CLI</strong>. See status, token usage, cost and resource metrics where available, with a pixel cat for each session.</p>
   <div class="install-command" role="group" aria-label="Install from Terminal">
     <pre><code id="install-command">curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &amp;&amp;
   sh install-agentpulse.sh</code></pre>
@@ -231,7 +231,7 @@
     <thead><tr><th scope="col">Figure</th><th scope="col">How sure</th><th scope="col">From</th></tr></thead>
     <tbody>
       <tr><th scope="row">Tokens, model, start and last activity</th><td><span class="tag measured">measured</span></td><td>The agent's own usage records</td></tr>
-      <tr><th scope="row">Working, waiting, idle</th><td><span class="tag measured">measured</span></td><td>The agent's own session state. Codex CLI and OpenCode record no waiting-on-you state, so their sessions never show as waiting.</td></tr>
+      <tr><th scope="row">Working, waiting, idle</th><td><span class="tag measured">measured</span></td><td>The agent's own session state. Codex CLI, OpenCode, Qwen Code and Gemini CLI record no waiting-on-you state, so their sessions never show as waiting.</td></tr>
       <tr><th scope="row">CPU and memory per session</th><td><span class="tag measured">measured</span></td><td>The macOS process table</td></tr>
       <tr><th scope="row">Cost, Claude Code and Codex CLI</th><td><span class="tag estimated">estimated</span></td><td>Tokens × API list prices, from a price table you can edit. A subscription plan is not reflected.</td></tr>
       <tr><th scope="row">Cost, OpenCode and Grok CLI</th><td><span class="tag measured">recorded</span></td><td>The agent's own charge for each response; list prices where it records none</td></tr>
@@ -259,6 +259,7 @@
     <li>OpenCode</li>
     <li>Grok CLI</li>
     <li>Qwen Code</li>
+    <li>Gemini CLI</li>
   </ul>
   <p class="intro">Subagents included. Nothing to install or configure in the agents.</p>
 </section>
@@ -282,7 +283,7 @@
       <h3 id="requirements">Requirements</h3>
       <ul>
         <li>macOS 14 or later on an Apple Silicon Mac.</li>
-        <li>At least one of Claude Code, Codex CLI, OpenCode, Grok CLI or Qwen Code on the same Mac.</li>
+        <li>At least one of Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code or Gemini CLI on the same Mac.</li>
       </ul>
     </div>
     <div class="faq">
@@ -312,7 +313,7 @@
     <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/roadmap.md">Roadmap</a>
     <a href="privacy.html">Privacy</a>
   </nav>
-  <p>Licensed under <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> or <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a>. Not affiliated with Anthropic, OpenAI, OpenCode or xAI.</p>
+  <p>Licensed under <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> or <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a>. Not affiliated with Anthropic, OpenAI, OpenCode, xAI or Google.</p>
 </footer>
 </body>
 </html>
