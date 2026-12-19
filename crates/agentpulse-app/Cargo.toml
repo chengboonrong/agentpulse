@@ -36,6 +36,8 @@ gpui_platform = { workspace = true, features = ["font-kit"] }
 # getrusage for `--bench`; already in the tree through agentpulse-process.
 libc = "0.2.191"
 png = { workspace = true, optional = true }
+# The strip's NSWindow, from GPUI's window handle; the version GPUI already uses.
+raw-window-handle = "0.6.2"
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

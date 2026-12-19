@@ -28,6 +28,10 @@ pub enum MenuAction {
     /// A session row was clicked; the id is the one its [`MenuLine`] carried.
     OpenSession(String),
     OpenUpdate,
+    /// Desktop strip: Off, Slim, Full, then Off again.
+    CycleDesktopStrip,
+    /// Desktop strip: above windows or behind them.
+    ToggleStripPin,
     Quit,
     /// The menu opened or closed, so its rows can be kept current while it is open.
     MenuOpened,

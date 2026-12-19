@@ -4,6 +4,7 @@ mod fetch;
 mod gpu;
 mod notify;
 mod status_item;
+pub mod strip_window;
 mod touch_bar;
 
 pub use fetch::{Response, fetch, request};

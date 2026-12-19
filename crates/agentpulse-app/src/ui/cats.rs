@@ -244,7 +244,13 @@ impl AppView {
     }
 }
 
-fn runner_button(group: &'static str, id: usize, label: &str, on: bool, t: Theme) -> Stateful<Div> {
+pub(super) fn runner_button(
+    group: &'static str,
+    id: usize,
+    label: &str,
+    on: bool,
+    t: Theme,
+) -> Stateful<Div> {
     button((group, id), label, t)
         .flex()
         .items_center()

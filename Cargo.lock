@@ -103,6 +103,7 @@ dependencies = [
  "gpui_platform",
  "libc",
  "png 0.18.1",
+ "raw-window-handle",
  "rust-i18n",
  "serde",
  "serde_json",

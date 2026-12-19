@@ -8,7 +8,8 @@
 //!  "updates": {"auto": true, "last_checked_ms": 0, "dismissed": "0.0.5", "notified": ["0.0.5"]},
 //!  "phones": {"relay": "https://relay.example", "direct": true},
 //!  "cleanup": {"warn_after_hours": 3, "clean_after_hours": 24, "auto_clean": true},
-//!  "agents": {"hidden": ["codex"]}}
+//!  "agents": {"hidden": ["codex"]},
+//!  "strip": {"mode": "slim", "pin": "above", "hud_expanded": true}}
 //! ```
 //!
 //! `eye: null` keeps the coat's own eyes. A missing file, section, entry or
@@ -16,7 +17,7 @@
 //! used for: a section that is not an object; a cat entry that is not
 //! `{"coat": <string>, "eye": <string or null>}`, names an unknown agent or an
 //! unknown coat (that agent's default look); an unknown eye (the coat's own);
-//! a field of the wrong type (that field); a speed outside 0.25 to 3 is clamped;
+//! a field of the wrong type or an unknown strip mode or pin (that field); a speed outside 0.25 to 3 is clamped;
 //! a clean-up hours value that is 0 or not a whole number (that field); a
 //! `clean_after_hours` below `warn_after_hours` is raised to it; a `hidden`
 //! that is not a list of strings (none hidden).
@@ -27,10 +28,10 @@
 //!
 //! Every change first takes up what is on disk (another instance may have
 //! written it), then writes back only what it changed: one agent's entry in
-//! `cats`, or the whole `animation`, `updates`, `phones`, `cleanup` or `agents` section.
+//! `cats`, or the whole `animation`, `updates`, `phones`, `cleanup`, `agents` or `strip` section.
 //! Unknown top-level keys and the other entries in `cats`, including agents this
 //! version does not know, are kept, as are unknown agents in `hidden`; unknown fields
-//! inside `animation`, `updates`, `phones`, `cleanup` or `agents` are dropped when that
+//! inside `animation`, `updates`, `phones`, `cleanup`, `agents` or `strip` are dropped when that
 //! section is saved. A blank relay is null.
 
 use std::collections::BTreeSet;
@@ -43,6 +44,8 @@ use agentpulse_animation::{Look, SprintRunner, find_coat, find_eye};
 use agentpulse_core::Provider;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+use crate::desktop_strip::{PinLayer, Strip, StripMode};
 
 pub const FILE_NAME: &str = "settings.json";
 
@@ -289,6 +292,7 @@ struct State {
     phones: Phones,
     cleanup: Cleanup,
     agents: Agents,
+    strip: Strip,
 }
 
 /// What one change touches; only that part of the file is rewritten.
@@ -300,6 +304,7 @@ enum Part {
     Phones,
     Cleanup,
     Agents,
+    Strip,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -339,6 +344,7 @@ fn parse(bytes: &[u8]) -> Option<(Map<String, Value>, State)> {
     };
     let (cats, animation, updates) = (section("cats"), section("animation"), section("updates"));
     let (phones, cleanup, agents) = (section("phones"), section("cleanup"), section("agents"));
+    let strip = section("strip");
     let (a, u, p) = (Animation::default(), Updates::default(), Phones::default());
     let c = Cleanup::default();
     let hours = |name: &str| {
@@ -408,6 +414,13 @@ fn parse(bytes: &[u8]) -> Option<(Map<String, Value>, State)> {
                     .collect()
             })
             .unwrap_or_default(),
+        },
+        strip: Strip {
+            mode: field(strip, "strip", "mode", |v| StripMode::parse(v.as_str()?))
+                .unwrap_or_default(),
+            pin: field(strip, "strip", "pin", |v| PinLayer::parse(v.as_str()?)).unwrap_or_default(),
+            hud_expanded: field(strip, "strip", "hud_expanded", Value::as_bool)
+                .unwrap_or(Strip::default().hud_expanded),
         },
     };
     Some((map, state))
@@ -508,6 +521,10 @@ fn sections(state: &State) -> Map<String, Value> {
             "agents".into(),
             serde_json::to_value(&state.agents).expect("plain values"),
         ),
+        (
+            "strip".into(),
+            serde_json::to_value(state.strip).expect("plain values"),
+        ),
     ])
 }
 
@@ -560,6 +577,14 @@ impl Settings {
 
     pub fn agents(&self) -> Agents {
         self.read().agents.clone()
+    }
+
+    pub fn strip(&self) -> Strip {
+        self.read().strip
+    }
+
+    pub fn update_strip(&self, update: impl FnOnce(&mut Strip)) {
+        self.change(Part::Strip, |s| update(&mut s.strip));
     }
 
     pub fn set(&self, p: Provider, look: Look) {
@@ -664,12 +689,18 @@ impl Settings {
                 cats.insert(p.as_str().into(), Choice::of(state.looks.get(p)));
                 file.insert("cats".into(), Value::Object(cats));
             }
-            Part::Animation | Part::Updates | Part::Phones | Part::Cleanup | Part::Agents => {
+            Part::Animation
+            | Part::Updates
+            | Part::Phones
+            | Part::Cleanup
+            | Part::Agents
+            | Part::Strip => {
                 let name = match part {
                     Part::Animation => "animation",
                     Part::Updates => "updates",
                     Part::Phones => "phones",
                     Part::Cleanup => "cleanup",
+                    Part::Strip => "strip",
                     _ => "agents",
                 };
                 file.insert(name.into(), sections(state)[name].clone());
@@ -990,6 +1021,18 @@ mod tests {
         assert_eq!(again.updates(), updates);
         assert_eq!(again.phones(), phones);
         assert_eq!(again.looks(), Looks::default());
+        assert_eq!(again.strip(), Strip::default());
+        let strip = Strip {
+            mode: StripMode::Full,
+            pin: PinLayer::BehindWindows,
+            hud_expanded: false,
+        };
+        s.update_strip(|x| *x = strip);
+        assert_eq!(Settings::load(&dir).strip(), strip);
+        assert_eq!(
+            state(r#"{"strip": {"mode": "huge", "pin": 3}}"#).strip,
+            Strip::default()
+        );
         // A blank relay is stored as null.
         s.set_phones(Phones {
             relay: Some("  ".into()),
