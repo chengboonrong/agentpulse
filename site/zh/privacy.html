@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentPulse 隐私政策</title>
+<meta name="description" content="了解 Mac、iPhone、iPad、Apple Watch 和 Android 版 AgentPulse 会读取哪些数据，以及如何存储和传输这些数据。">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://agentpulse.snitco.com/zh/privacy.html">
+<link rel="alternate" hreflang="en" href="https://agentpulse.snitco.com/privacy.html">
+<link rel="alternate" hreflang="zh-Hans" href="https://agentpulse.snitco.com/zh/privacy.html">
+<link rel="alternate" hreflang="x-default" href="https://agentpulse.snitco.com/privacy.html">
+<link rel="icon" href="../img/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<main>
+<section class="policy-intro" aria-labelledby="privacy-h">
+  <a class="language" href="../privacy.html" hreflang="en" lang="en">English</a>
+  <h1 id="privacy-h">隐私政策</h1>
+  <p>最后更新于 2026 年 12 月 1 日。本政策适用于 Mac、iPhone、iPad、Apple Watch 以及 Android 手机和平板电脑上的 AgentPulse。</p>
+  <p>AgentPulse 不收集个人数据。应用无需账号，不分析使用行为，不展示广告，不跟踪用户，也不上报崩溃信息。开发者不会收到来自你设备的任何数据。</p>
+</section>
+
+<section aria-labelledby="mac-h">
+  <h2 id="mac-h">在 Mac 上</h2>
+  <p>Mac 版 AgentPulse 读取本机上 AI 编程助手的会话文件和系统进程表，用于显示会话状态、Token 用量、预估费用以及 CPU 和内存占用。应用只读取元数据，不读取提示词、代码或回复。读取的数据保留在你的 Mac 上。</p>
+  <p>应用自动发起的网络请求仅用于检查更新，即向 GitHub 查询 AgentPulse 的公开版本列表。你可以在设置中关闭自动检查。此请求适用 GitHub 的<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">隐私声明</a>。</p>
+</section>
+
+<section aria-labelledby="phone-h">
+  <h2 id="phone-h">手机、平板电脑与中继服务</h2>
+  <p>在你用手机扫描 Mac 版应用显示的二维码完成配对之前，Mac 不会向手机发送任何数据。配对后，Mac 会向手机发送一份摘要，列出当前会话（最多 5 个，每个项目只包含文件夹名，不含路径）、当天的 Token 用量和预估费用，以及哪些助手正在等待你回应。</p>
+  <p>两台设备在同一局域网时，摘要会通过局域网直接传输。其他情况下，摘要通过 AgentPulse 中继服务（relay.snitco.com，运行在 Cloudflare Workers 上）转发。所有传输内容都经过端到端加密，中继无法读取。加密密钥在你的设备上生成并保存在设备上。Apple 设备将密钥保存在钥匙串中。Android 设备先用 Android Keystore 中的密钥对配对密钥进行加密，再将其保存在设备上。</p>
+  <p>对于每组配对，中继仅保存以下信息。</p>
+  <ul>
+    <li>随机生成的配对 ID，以及两台设备各自中继令牌的哈希值。</li>
+    <li>Mac 发来的最新一条加密消息，以及手机发来的少量加密消息。</li>
+    <li>配对的创建时间和上次使用时间。</li>
+  </ul>
+  <p>在任一设备上解除配对后，中继会立即删除这组配对。连续 30 天未使用的配对会自动删除。Cloudflare 可能会保留包含 IP 地址等信息的常规请求日志，详见其<a href="https://www.cloudflare.com/privacypolicy/">隐私政策</a>。</p>
+  <p>iPhone、iPad 和 Android 版应用只在扫描配对二维码时使用摄像头，不会保存或发送摄像头拍摄的内容。</p>
+  <p>中继服务的源码已公开。你也可以自行部署中继，并在设置中更改中继地址。</p>
+  <p>如果你在 Apple Watch 上使用 AgentPulse，iPhone 会通过 Apple 的 Watch Connectivity 将第一台与其配对的 Mac 的名称和最新状态摘要发送到手表。手表会保存最新摘要，供应用和小组件使用。iPhone 负责处理中继请求并保管配对密钥。</p>
+</section>
+
+<section aria-labelledby="contact-h">
+  <h2 id="contact-h">政策变更与联系方式</h2>
+  <p>本政策如有变更，我们会在此页面发布更新并注明新日期。AgentPulse 是开源软件，你可以查阅<a href="https://github.com/chengboonrong/agentpulse">源代码</a>了解应用的具体行为。如有疑问，请<a href="https://github.com/chengboonrong/agentpulse/issues">在 GitHub 上提交问题</a>。</p>
+</section>
+</main>
+
+<footer>
+  <nav aria-label="项目链接">
+    <a href="./">AgentPulse</a>
+    <a href="https://github.com/chengboonrong/agentpulse">源码</a>
+    <a href="https://github.com/chengboonrong/agentpulse/issues">反馈问题</a>
+  </nav>
+</footer>
+</body>
+</html>
