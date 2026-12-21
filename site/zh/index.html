@@ -32,7 +32,7 @@
     <source media="(prefers-color-scheme: dark)" srcset="../img/icon-dark.png">
     <img class="icon" src="../img/icon-light.png" width="96" height="96" alt="AgentPulse 图标，一只从下方探出头的像素猫">
   </picture>
-  <h1>在 Mac 上实时查看 <span>AI 编程助手的状态</span></h1>
+  <h1><span>在 Mac 上实时查看</span> <span>AI 编程助手的状态</span></h1>
   <p class="lede">AgentPulse 为每个会话配了一只像素猫。谁在忙，谁在等你，一眼就能看出来。还能查看 Token 用量、预估费用，以及能采集到的 CPU 和内存占用。支持 <strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>OpenCode</strong>、<strong>Grok CLI</strong>、<strong>Qwen Code</strong> 和 <strong>Gemini CLI</strong>。</p>
   <div class="install-command" role="group" aria-label="在终端中安装">
     <pre><code id="install-command">curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &amp;&amp;
@@ -249,7 +249,7 @@
       <tr><th scope="row">Token 用量、模型、开始和最后活动时间</th><td><span class="tag measured">实测</span></td><td>助手自身的用量记录。</td></tr>
       <tr><th scope="row">工作中、等待回应、空闲</th><td><span class="tag measured">实测</span></td><td>来自助手自身的会话状态。Codex CLI、OpenCode、Qwen Code 和 Gemini CLI 不记录等待用户回应的状态，因此不会显示为等待中。</td></tr>
       <tr><th scope="row">每个会话的 CPU 和内存占用</th><td><span class="tag measured">实测</span></td><td>macOS 进程表。</td></tr>
-      <tr><th scope="row">Claude Code 和 Codex CLI 的费用</th><td><span class="tag estimated">估算</span></td><td>Token 用量乘以 API 标价。可自行编辑价格表，估算结果不计入订阅方案。</td></tr>
+      <tr><th scope="row">Claude Code 和 Codex CLI 的费用</th><td><span class="tag estimated">估算</span></td><td>Token 用量乘以 API 标价。可自行编辑价格表。估算时不考虑订阅套餐。</td></tr>
       <tr><th scope="row">OpenCode 和 Grok CLI 的费用</th><td><span class="tag measured">助手记录</span></td><td>优先使用助手记录的每次回复费用。缺少记录时按 API 标价估算。</td></tr>
       <tr><th scope="row">套餐额度</th><td><span class="tag measured">Codex 和 Claude Code</span></td><td>Codex 使用自身记录。Claude Code 需要你按 README 的说明添加状态栏命令，才能提供额度信息。</td></tr>
       <tr><th scope="row">活跃时长</th><td><span class="tag estimated">估算</span></td><td>只计入相邻记录之间不超过 60 秒的时间间隔。</td></tr>
