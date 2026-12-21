@@ -13,6 +13,13 @@ Watch your agents work. A native macOS app that shows what the AI coding agents 
 Mac are doing right now: tokens, estimated cost, runtime, CPU and memory, with a pixel cat
 per agent whose behaviour follows the agent's real activity.
 
+<p align="center">
+  <a href="https://agentpulse.snitco.com/video/agentpulse-en.mp4">
+    <img src="site/video/agentpulse-en.png" width="640" alt="Three pixel cats show which sessions are working, waiting for you or idle"><br>
+    <strong>▶ Watch the 24-second AgentPulse demo</strong>
+  </a>
+</p>
+
 This is an early build: **Claude Code**, **Codex CLI**, **OpenCode**, **Grok CLI**,
 **Qwen Code** and **Gemini CLI** sessions, five screens (Overview,
 Sessions with a per-session detail, Usage, Clean-up and Cats), a menu-bar cat, an 8-bit desktop
