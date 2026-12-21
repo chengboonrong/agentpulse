@@ -49,7 +49,10 @@ img { max-width: 100%; height: auto; }
 .hero, main, footer { width: min(968px, 100% - 32px); margin: 0 auto; }
 
 /* Hero: centred like a Mac app page, then the window with a cat running along its top. */
-.hero { text-align: center; padding-top: 56px; padding-bottom: 48px; }
+.hero { position: relative; text-align: center; padding-top: 56px; padding-bottom: 48px; }
+.language { position: absolute; top: 12px; right: 0; padding: 10px 4px; font-size: 15px; }
+:lang(zh-Hans):is(h1, h2, h3) { line-height: 1.35; text-wrap: balance; }
+h1 span, .lede strong { white-space: nowrap; }
 .icon { display: block; margin: 0 auto 16px; border-radius: 22px; }
 h1 { font-size: clamp(32px, 6vw, 48px); font-weight: 800; line-height: 1.1; margin: 0 0 16px; letter-spacing: -0.01em; }
 .lede { max-width: 640px; margin: 0 auto 24px; font-size: 19px; }
@@ -97,6 +100,33 @@ h1 { font-size: clamp(32px, 6vw, 48px); font-weight: 800; line-height: 1.1; marg
   font-size: 15px;
 }
 .install-options .download { padding: 8px 16px; font-size: inherit; }
+.watch { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; }
+.watch::before {
+  content: "";
+  border: 6px solid transparent;
+  border-left: 10px solid currentColor;
+  border-right: 0;
+}
+#demo {
+  width: min(1080px, 96vw, (94dvh - 56px) * 16 / 9);
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
+}
+#demo::backdrop { background: rgb(0 0 0 / 70%); }
+#demo form { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 18px; }
+#demo button {
+  padding: 0 12px;
+  min-height: 44px;
+  font: inherit;
+  color: var(--link);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+#demo video { display: block; width: 100%; height: auto; background: black; }
 .download {
   display: inline-block;
   padding: 14px 28px;

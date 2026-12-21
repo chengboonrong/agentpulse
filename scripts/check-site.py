@@ -22,6 +22,7 @@ class Page(HTMLParser):
         self.refs = []        # (tag, url) of resources the page loads or links to locally
         self.loads = []       # urls the browser fetches on page load
         self.anchors = []     # (href, classes)
+        self.videos = []
         self.section_ids = []
         self.sprites = []     # (img src, [reduced-motion source srcsets] of its picture)
         self.text = []
@@ -37,6 +38,10 @@ class Page(HTMLParser):
             self.refs.append(a["src"])
         if tag == "picture":
             self._picture = []
+        if tag == "video":
+            self.videos.append(a)
+            self.refs.extend([a["src"], a["poster"]])
+            self.loads.extend([a["src"], a["poster"]])
         if tag == "img" and a.get("src"):
             self.refs.append(a["src"])
             self.loads.append(a["src"])
@@ -110,9 +115,11 @@ def token_blocks(css):
 
 
 class SiteRules(unittest.TestCase):
+    directory = SITE
+
     @classmethod
     def setUpClass(cls):
-        cls.html = (SITE / "index.html").read_text()
+        cls.html = (cls.directory / "index.html").read_text()
         cls.page = Page()
         cls.page.feed(cls.html)
         cls.visible_text = re.sub(r"\s+", " ", " ".join(cls.page.text))
@@ -120,12 +127,22 @@ class SiteRules(unittest.TestCase):
 
     def test_local_references_exist(self):
         missing = sorted({u for u in self.page.refs if is_local(u)
-                          and not (SITE / u.split("#")[0].split("?")[0]).exists()})
+                          and not (self.directory / u.split("#")[0].split("?")[0]).exists()})
         self.assertEqual(missing, [])
 
     def test_no_third_party_requests(self):
         external = [u for u in self.page.loads if not is_local(u)]
         self.assertEqual(external, [])
+
+    def test_demo_matches_language_and_loads_on_demand(self):
+        lang = "en" if self.directory == SITE else "zh"
+        video, = self.page.videos
+        for key, extension in (("src", "mp4"), ("poster", "png")):
+            self.assertEqual(Path(video[key]).name, f"agentpulse-{lang}.{extension}")
+        self.assertIn((video["src"], ["watch"]), self.page.anchors)
+        self.assertEqual(video["preload"], "none")
+        self.assertNotIn("autoplay", video)
+        self.assertIn("controls", video)
 
     def test_hero_install_command_matches_readme(self):
         readme = (SITE.parent / "README.md").read_text()
@@ -151,9 +168,9 @@ class SiteRules(unittest.TestCase):
     def test_every_animated_sprite_has_a_still(self):
         unguarded = []
         for src, stills in self.page.sprites:
-            path = SITE / src
+            path = self.directory / src
             if path.exists() and is_apng(path):
-                if not any((SITE / s).exists() and not is_apng(SITE / s) for s in stills):
+                if not any((self.directory / s).exists() and not is_apng(self.directory / s) for s in stills):
                     unguarded.append(src)
         self.assertEqual(unguarded, [])
 
@@ -184,6 +201,10 @@ class SiteRules(unittest.TestCase):
                 if ratio < 4.5:
                     failures.append(f"{name}: --{fg} on --{bg} is {ratio:.2f}:1")
         self.assertEqual(failures, [])
+
+
+class ChineseSiteRules(SiteRules):
+    directory = SITE / "zh"
 
 
 if __name__ == "__main__":
