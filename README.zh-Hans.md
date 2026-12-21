@@ -12,6 +12,13 @@
 AgentPulse 是一款原生 macOS 应用，让你一眼看出 Mac 上的 AI 编程助手正在做什么。
 每个会话都有一只像素猫，动作随助手的工作状态变化。你还可以查看 Token 用量、预估费用、运行时长以及 CPU 和内存占用。
 
+<p align="center">
+  <a href="https://agentpulse.snitco.com/video/agentpulse-zh.mp4">
+    <img src="site/video/agentpulse-zh.png" width="640" alt="三只像素猫分别表示会话正在工作、等你回应或处于空闲状态"><br>
+    <strong>▶ 观看 AgentPulse 中文演示（24 秒）</strong>
+  </a>
+</p>
+
 当前的早期版本支持 **Claude Code**、**Codex CLI**、**OpenCode**、**Grok CLI**、
 **Qwen Code** 和 **Gemini CLI**。应用有五个主要页面，分别是概览、会话（可查看单个会话的详情）、用量、清理和外观。
 你也可以通过菜单栏里的猫咪、程序坞上方的 8 位像素风桌面条和桌面小组件查看动态。
