@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentPulse | Mac 上的 AI 编程助手监控工具</title>
+<meta name="description" content="用 AgentPulse 在 Mac 上实时查看 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的会话状态、Token 用量和预估费用。免费开源，在本机运行。">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://agentpulse.snitco.com/zh/">
+<link rel="alternate" hreflang="en" href="https://agentpulse.snitco.com/">
+<link rel="alternate" hreflang="zh-Hans" href="https://agentpulse.snitco.com/zh/">
+<link rel="alternate" hreflang="x-default" href="https://agentpulse.snitco.com/">
+<link rel="icon" href="../img/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
+<link rel="stylesheet" href="../style.css">
+<script defer src="../install.js"></script>
+<meta property="og:type" content="website">
+<meta property="og:title" content="AgentPulse | Mac 上的 AI 编程助手监控工具">
+<meta property="og:description" content="用 AgentPulse 在 Mac 上实时查看 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的会话状态、Token 用量和预估费用。免费开源，在本机运行。">
+<meta property="og:url" content="https://agentpulse.snitco.com/zh/">
+<meta property="og:image" content="https://agentpulse.snitco.com/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="AgentPulse 图标和一只奔跑的像素猫">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<header class="hero">
+  <a class="language" href="../" hreflang="en" lang="en">English</a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../img/icon-dark.png">
+    <img class="icon" src="../img/icon-light.png" width="96" height="96" alt="AgentPulse 图标，一只从下方探出头的像素猫">
+  </picture>
+  <h1>在 Mac 上查看 AI 编程助手的实时状态</h1>
+  <p class="lede">AgentPulse 为每个会话配了一只像素猫。谁在忙，谁在等你，一眼就能看出来。还能查看 Token 用量、预估费用和可用的资源指标。支持 <strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>OpenCode</strong>、<strong>Grok CLI</strong>、<strong>Qwen Code</strong> 和 <strong>Gemini CLI</strong>。</p>
+  <div class="install-command" role="group" aria-label="在终端中安装">
+    <pre><code id="install-command">curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &amp;&amp;
+  sh install-agentpulse.sh</code></pre>
+    <button id="copy-install" type="button" hidden>复制</button>
+  </div>
+  <p id="install-copy-status" class="visually-hidden" role="status"></p>
+  <div class="install-options">
+    <a class="download" href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">下载 Mac 版</a>
+    <a href="https://github.com/chengboonrong/agentpulse#homebrew">Homebrew</a>
+    <a href="https://github.com/chengboonrong/agentpulse#build-from-source">从源码构建</a>
+  </div>
+  <p class="fine">免费开源 · 适用于搭载 Apple 芯片的 Mac · macOS 14 及以上版本 · 已签名并通过 Apple 公证</p>
+  <p class="honest">无需账号或 API 密钥。只读取元数据，不读取提示词、代码或回复。</p>
+
+  <div class="window">
+    <div class="track">
+      <picture class="runner">
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-still.png">
+        <img class="sprite" src="../img/cat-running.png" width="256" height="128" alt="一只橘色像素猫沿着窗口顶部奔跑">
+      </picture>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/dark-overview.webp 1x, ../img/dark-overview@2x.webp 2x">
+      <img class="shot" src="../img/light-overview.webp" srcset="../img/light-overview.webp 1x, ../img/light-overview@2x.webp 2x" width="1120" height="720" alt="总览中，agentpulse 项目正在等你，另有两个助手在工作，一个空闲。下方显示今日用量和会话卡片。">
+    </picture>
+  </div>
+</header>
+
+<main>
+<section id="cats" aria-labelledby="cats-h">
+  <h2 id="cats-h">一个会话，一只猫</h2>
+  <p class="intro">猫咪的动作跟着助手的工作状态变化。看一眼，就知道它在做什么。</p>
+  <ul class="tiles">
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-windup-still.png">
+        <img class="sprite" src="../img/cat-windup.png" width="256" height="128" loading="lazy" alt="一只橘色像素猫在蹲下准备起跑">
+      </picture>
+      <strong>蓄力</strong> 即将加速
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-still.png">
+        <img class="sprite" src="../img/cat-running.png" width="256" height="128" loading="lazy" alt="一只橘色像素猫在奔跑">
+      </picture>
+      <strong>跑步</strong> 正在工作
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-sprinting-still.png">
+        <img class="sprite" src="../img/cat-sprinting.png" width="256" height="128" loading="lazy" alt="一只橘色像素猫在全速冲刺">
+      </picture>
+      <strong>冲刺</strong> 正在大量输出
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-skid-still.png">
+        <img class="sprite" src="../img/cat-skid.png" width="256" height="128" loading="lazy" alt="一只橘色像素猫在滑步停下">
+      </picture>
+      <strong>急停</strong> 刚刚停下
+    </li>
+  </ul>
+  <h3>冲刺时还可以换个造型</h3>
+  <ul class="tiles">
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/dog-sprinting-still.png">
+        <img class="sprite" src="../img/dog-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>小狗</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/rabbit-sprinting-still.png">
+        <img class="sprite" src="../img/rabbit-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>兔子</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/bicycle-sprinting-still.png">
+        <img class="sprite" src="../img/bicycle-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>自行车</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/motorbike-sprinting-still.png">
+        <img class="sprite" src="../img/motorbike-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>摩托车</strong>
+    </li>
+  </ul>
+  <figure>
+    <img class="shot" src="../img/dark-cats.webp" srcset="../img/dark-cats.webp 1x, ../img/dark-cats@2x.webp 2x" width="1120" height="720" loading="lazy" alt="深色模式下的外观设置，展示冲刺造型和夜空下坐着、奔跑的橘猫。">
+    <figcaption><strong>自定义外观。</strong>从 47 种毛色和 7 种眼睛颜色中挑选搭配，让每个助手都有自己的模样。猫咪空闲时坐着，等你时四处张望，工作时跑步，大量输出时冲刺。</figcaption>
+  </figure>
+</section>
+
+<section id="answers" aria-labelledby="answers-h">
+  <h2 id="answers-h" class="visually-hidden">三个常见问题</h2>
+  <div class="row">
+    <div>
+      <h3>哪个项目在等我？</h3>
+      <p><strong>总览。</strong>对话气泡会显示等待你回应的项目名，对应的会话卡片会移到最前面，边框变成金色。每张卡片都列出状态、Token 用量和费用。≈ 表示估算值。</p>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/dark-overview.webp 1x, ../img/dark-overview@2x.webp 2x">
+      <img class="shot" src="../img/light-overview.webp" srcset="../img/light-overview.webp 1x, ../img/light-overview@2x.webp 2x" width="1120" height="720" loading="lazy" alt="第一张会话卡片用金色标出“需要你回应”，下一张用绿点标出“工作中”。">
+    </picture>
+  </div>
+  <div class="row">
+    <div>
+      <h3>费用都花在哪儿了？</h3>
+      <p><strong>用量。</strong>按助手查看近 30 天每天的预估费用、缓存节省的金额，以及今天的会话时间线。没有记录的日期会留空，不会显示为零。</p>
+    </div>
+    <img class="shot" src="../img/light-usage.webp" srcset="../img/light-usage.webp 1x, ../img/light-usage@2x.webp 2x" width="1120" height="720" loading="lazy" alt="近 30 天的每日预估费用按 Claude Code 和 Codex 分色显示，缺少记录的日期以虚线留空。下方是缓存效率。">
+  </div>
+  <div class="row">
+    <div>
+      <h3>这个会话占用了多少资源？</h3>
+      <p><strong>会话详情。</strong>打开任意会话，查看每次请求的上下文大小、累计预估费用，以及 CPU 和内存占用。</p>
+    </div>
+    <img class="shot" src="../img/light-detail.webp" srcset="../img/light-detail.webp 1x, ../img/light-detail@2x.webp 2x" width="1120" height="720" loading="lazy" alt="agentpulse 会话的 40 次请求及各自的上下文大小，累计预估费用为 4.10 美元。">
+  </div>
+  <p class="note">以上窗口由 Mac 版的截图模式生成，使用 Claude Code 和 Codex 的示例会话。</p>
+</section>
+
+<section id="menubar" aria-labelledby="menubar-h">
+  <h2 id="menubar-h">关掉窗口，猫咪还在菜单栏</h2>
+  <ul class="menubar">
+    <li><img src="../img/menubar-sleeping.png" width="72" height="80" loading="lazy" alt="浅色和深色菜单栏里熟睡的猫咪"></li>
+    <li><img src="../img/menubar-lookingaround.png" width="72" height="80" loading="lazy" alt="菜单栏里的猫咪在四处张望"></li>
+    <li><img src="../img/menubar-running.png" width="72" height="80" loading="lazy" alt="菜单栏里的猫咪在奔跑"></li>
+  </ul>
+  <p class="intro">菜单栏会显示活跃助手的数量，旁边的猫咪反映整体工作状态。桌面小组件还能显示今天的用量。</p>
+  <div class="widgets">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/widget-small-dark.webp">
+      <img src="../img/widget-small-light.webp" width="170" height="170" loading="lazy" alt="显示今日用量的小号桌面小组件">
+    </picture>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/widget-medium-dark.webp">
+      <img src="../img/widget-medium-light.webp" width="364" height="170" loading="lazy" alt="显示今日用量的中号桌面小组件">
+    </picture>
+  </div>
+</section>
+
+<section id="strip" aria-labelledby="strip-h">
+  <h2 id="strip-h">在桌面上看猫咪工作</h2>
+  <p class="intro">开启 8 位像素风桌面栏，每个在线助手都会在程序坞上方分到一张书桌。猫咪会打字、冲刺、等你回应或睡觉。把指针移到猫咪上，就能查看项目、模型、Token 用量和费用。点击空白的天空区域，仍能操作下方的窗口。</p>
+  <img class="strip-shot" src="../img/strip-full.webp" srcset="../img/strip-full.webp 1x, ../img/strip-full@2x.webp 2x" width="640" height="176" loading="lazy" alt="完整版桌面栏里，四只猫分别在打字、冲刺、等待和睡觉。第一只猫上方显示项目、模型、41.2 万 Token 和 1.84 美元的预估费用。">
+</section>
+
+<section id="iphone" aria-labelledby="iphone-h">
+  <h2 id="iphone-h">离开电脑，也能用手机查看进度</h2>
+  <p class="intro">用 iPhone 或 iPad 扫描 Mac 版显示的二维码即可配对。随时查看哪些助手在等你、哪些还在工作，以及今天的预估费用。</p>
+  <ul class="facts">
+    <li><strong>优先显示需要回应的会话</strong> 等待你答复的会话会置顶并标记。</li>
+    <li><strong>连接多台 Mac</strong> 配对数量不限，随时切换。主屏幕小组件也会显示最新状态。</li>
+    <li><strong>端到端加密</strong> 在同一网络下，手机直接连接 Mac。外出时通过中继转发，中继只能看到密文。</li>
+  </ul>
+  <div class="devices">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/iphone-mac-dark.webp">
+      <img class="device" src="../img/iphone-mac-light.webp" width="220" height="478" loading="lazy" alt="iPhone 上显示名为 Studio 的 Mac、猫咪、各状态的助手数量，以及每个会话的 Token 用量和预估费用。">
+    </picture>
+    <img class="device" src="../img/iphone-macs.webp" width="220" height="478" loading="lazy" alt="iPhone 上列出已配对的 Mac、各自的助手数量和上次更新时间。">
+    <picture class="ipad">
+      <source media="(prefers-color-scheme: dark)" srcset="../img/ipad-session-dark.webp">
+      <img class="device" src="../img/ipad-session-light.webp" width="360" height="480" loading="lazy" alt="iPad 上并排显示会话列表和详情，包括状态、模型、运行时间、Token 用量和预估费用。">
+    </picture>
+  </div>
+  <p class="store">
+    <a class="appstore" href="https://apps.apple.com/app/agentpulse/id6835137307">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="../img/app-store-badge-white.svg">
+        <img src="../img/app-store-badge-black.svg" width="144" height="48" alt="在 App Store 下载">
+      </picture>
+    </a>
+    <span>需配合 Mac 版 AgentPulse 使用。无需账号，也不用登录。</span>
+  </p>
+</section>
+
+<section id="private" aria-labelledby="private-h">
+  <h2 id="private-h">AgentPulse 不读取提示词，也不会把它们传出 Mac</h2>
+  <ul class="facts">
+    <li><strong>无需账号或 API 密钥</strong> 安装后打开就能用，无需登录。</li>
+    <li><strong>只读取元数据</strong> 不读取、保存或展示提示词、代码和回复。</li>
+    <li><strong>仅自动联网检查更新</strong> 向 GitHub 查询公开的版本列表，可在设置中关闭。</li>
+    <li><strong>采集器占用不到一个 CPU 核心的 2%</strong> 实测同时运行三个助手时，采集器占用单核 CPU 的 1.05% 和 13 MB 内存。启用 Codex 适配器时，CPU 占用为 1.56%。</li>
+    <li><strong>用量经过核对</strong> 在所有抽查的会话中，Token 总数都与独立统计结果完全一致。</li>
+    <li><strong>开放源码</strong> 采用 MIT 或 Apache 2.0 许可证。<a href="https://github.com/chengboonrong/agentpulse">在 GitHub 查看源码</a>。</li>
+  </ul>
+
+  <h3 id="reads">数据从哪里来，哪些是估算值？</h3>
+  <p>AgentPulse 在 Mac 上读取助手自身的记录文件和系统进程表。每项数据都会标明是实测还是估算。无法获取的指标显示为不可用，不会记成零。</p>
+  <div class="table">
+  <table>
+    <thead><tr><th scope="col">指标</th><th scope="col">数据类型</th><th scope="col">来源</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Token 用量、模型、开始和最后活动时间</th><td><span class="tag measured">实测</span></td><td>助手自身的用量记录。</td></tr>
+      <tr><th scope="row">工作中、等待回应、空闲</th><td><span class="tag measured">实测</span></td><td>来自助手自身的会话状态。Codex CLI、OpenCode、Qwen Code 和 Gemini CLI 不记录等待用户回应的状态，因此不会显示为等待中。</td></tr>
+      <tr><th scope="row">每个会话的 CPU 和内存占用</th><td><span class="tag measured">实测</span></td><td>macOS 进程表。</td></tr>
+      <tr><th scope="row">Claude Code 和 Codex CLI 的费用</th><td><span class="tag estimated">估算</span></td><td>Token 用量乘以 API 标价。可自行编辑价格表，估算结果不计入订阅方案。</td></tr>
+      <tr><th scope="row">OpenCode 和 Grok CLI 的费用</th><td><span class="tag measured">助手记录</span></td><td>优先使用助手记录的每次回复费用。缺少记录时按 API 标价估算。</td></tr>
+      <tr><th scope="row">套餐额度</th><td><span class="tag measured">Codex 和 Claude Code</span></td><td>Codex 使用自身记录。Claude Code 需要你按 README 的说明添加状态栏命令，才能提供额度信息。</td></tr>
+      <tr><th scope="row">活跃时长</th><td><span class="tag estimated">估算</span></td><td>只计入相邻记录之间不超过 60 秒的时间间隔。</td></tr>
+      <tr><th scope="row">单个助手的 GPU 占用</th><td><span class="tag unavailable">不可用</span></td><td>macOS 没有提供公开的测量方法，因此显示整台 Mac 的 GPU 使用率。</td></tr>
+      <tr><th scope="row">提示词、代码和回复</th><td><span class="tag unavailable">从不读取</span></td><td>仅保留上表中的元数据，不保存或展示内容。</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="more">各助手的具体统计方法见<a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/telemetry-spec.md">数据采集规范（英文）</a>。</p>
+
+  <h3 id="privacy">隐私</h3>
+  <p>默认情况下，AgentPulse 读取的数据只保留在 Mac 上。它不读取或保存提示词、回复或文件正文。</p>
+  <p>应用自动发起的网络请求仅用于检查更新，每两小时向 GitHub 查询一次 AgentPulse 的公开版本列表。请求不包含 Cookie、标识符或你和助手的相关信息。和其他网络连接一样，GitHub 可以看到你的 IP 地址。你可以在设置中关闭自动检查。</p>
+  <p>是否配对 iPhone 或 iPad 由你决定。配对前，Mac 不会向移动设备发送任何会话数据。</p>
+  <p>本页不设置 Cookie，也不加载第三方资源。</p>
+</section>
+
+<section id="agents" aria-labelledby="agents-h">
+  <h2 id="agents-h">支持你正在用的编程助手</h2>
+  <ul class="pills">
+    <li>Claude Code</li>
+    <li>Codex CLI</li>
+    <li>OpenCode</li>
+    <li>Grok CLI</li>
+    <li>Qwen Code</li>
+    <li>Gemini CLI</li>
+  </ul>
+  <p class="intro">也支持子助手。无需为助手额外安装或配置任何东西。</p>
+</section>
+
+<section id="download" aria-labelledby="download-h">
+  <div class="cta">
+    <h2 id="download-h">一分钟上手 AgentPulse</h2>
+    <a class="download" href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">下载 AgentPulse</a>
+    <p class="fine">已签名并通过 Apple 公证 · 搭载 Apple 芯片的 Mac · macOS 14 及以上版本 · <a href="https://github.com/chengboonrong/agentpulse/releases/latest">更新说明</a> · <a href="https://github.com/chengboonrong/agentpulse/releases">所有版本</a></p>
+  </div>
+  <div class="cols">
+    <div>
+      <h3 id="install">安装方法</h3>
+      <ol>
+        <li><a href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">下载 DMG 文件</a>，打开后将 AgentPulse 拖到“应用程序”文件夹。</li>
+        <li>打开 AgentPulse，菜单栏中会出现一只猫。关闭窗口后，应用会继续在菜单栏运行。</li>
+        <li>发现 GitHub 上有新版本时，应用会提示你。只有在你点击“Install Update”（安装更新）且签名验证通过后，才会安装更新。</li>
+      </ol>
+      <p><a href="https://github.com/chengboonrong/agentpulse#install">使用终端或 Homebrew 安装</a>，也可以<a href="https://github.com/chengboonrong/agentpulse#build-from-source">从源码构建</a>。</p>
+      <p>Mac 版没有上架 App Store，因为沙盒限制会阻止它读取其他应用的会话文件和系统进程表。</p>
+      <h3 id="requirements">系统要求</h3>
+      <ul>
+        <li>搭载 Apple 芯片的 Mac，运行 macOS 14 或更高版本。</li>
+        <li>同一台 Mac 上至少安装了 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 或 Gemini CLI 中的一款。</li>
+      </ul>
+    </div>
+    <div class="faq">
+      <h3 id="faq">常见问题</h3>
+      <details>
+        <summary>支持搭载 Intel 处理器的 Mac 吗？</summary>
+        <p>暂不支持。目前需要搭载 Apple 芯片的 Mac。</p>
+      </details>
+      <details>
+        <summary>显示的费用和实际账单一样吗？</summary>
+        <p>不一定。Claude Code 和 Codex CLI 的费用按 API 标价估算，应用会注明。OpenCode 和 Grok CLI 优先使用助手自己记录的费用。</p>
+      </details>
+      <details>
+        <summary>如何更新？</summary>
+        <p>发现 GitHub 上有新版本时，应用会提示你。只有在你点击“Install Update”（安装更新）且签名验证通过后，才会安装更新。</p>
+      </details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <nav aria-label="项目链接">
+    <a href="https://github.com/chengboonrong/agentpulse">源码</a>
+    <a href="https://github.com/chengboonrong/agentpulse/releases">版本发布</a>
+    <a href="https://github.com/chengboonrong/agentpulse/issues">反馈问题</a>
+    <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/roadmap.md">开发计划</a>
+    <a href="../privacy.html">隐私政策（英文）</a>
+  </nav>
+  <p>采用 <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> 或 <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a> 许可证。AgentPulse 与 Anthropic、OpenAI、OpenCode、xAI 或 Google 无隶属关系。</p>
+</footer>
+</body>
+</html>

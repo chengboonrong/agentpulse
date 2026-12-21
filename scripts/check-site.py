@@ -110,9 +110,11 @@ def token_blocks(css):
 
 
 class SiteRules(unittest.TestCase):
+    directory = SITE
+
     @classmethod
     def setUpClass(cls):
-        cls.html = (SITE / "index.html").read_text()
+        cls.html = (cls.directory / "index.html").read_text()
         cls.page = Page()
         cls.page.feed(cls.html)
         cls.visible_text = re.sub(r"\s+", " ", " ".join(cls.page.text))
@@ -120,7 +122,7 @@ class SiteRules(unittest.TestCase):
 
     def test_local_references_exist(self):
         missing = sorted({u for u in self.page.refs if is_local(u)
-                          and not (SITE / u.split("#")[0].split("?")[0]).exists()})
+                          and not (self.directory / u.split("#")[0].split("?")[0]).exists()})
         self.assertEqual(missing, [])
 
     def test_no_third_party_requests(self):
@@ -151,9 +153,9 @@ class SiteRules(unittest.TestCase):
     def test_every_animated_sprite_has_a_still(self):
         unguarded = []
         for src, stills in self.page.sprites:
-            path = SITE / src
+            path = self.directory / src
             if path.exists() and is_apng(path):
-                if not any((SITE / s).exists() and not is_apng(SITE / s) for s in stills):
+                if not any((self.directory / s).exists() and not is_apng(self.directory / s) for s in stills):
                     unguarded.append(src)
         self.assertEqual(unguarded, [])
 
@@ -184,6 +186,10 @@ class SiteRules(unittest.TestCase):
                 if ratio < 4.5:
                     failures.append(f"{name}: --{fg} on --{bg} is {ratio:.2f}:1")
         self.assertEqual(failures, [])
+
+
+class ChineseSiteRules(SiteRules):
+    directory = SITE / "zh"
 
 
 if __name__ == "__main__":
