@@ -7,7 +7,7 @@
 
 # AgentPulse
 
-[AgentPulse website](https://agentpulse.snitco.com/)
+English · [简体中文](README.zh-Hans.md) · [AgentPulse website](https://agentpulse.snitco.com/)
 
 Watch your agents work. A native macOS app that shows what the AI coding agents on this
 Mac are doing right now: tokens, estimated cost, runtime, CPU and memory, with a pixel cat
