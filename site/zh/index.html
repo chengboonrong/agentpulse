@@ -18,11 +18,12 @@
 <meta property="og:title" content="AgentPulse | Mac 上的 AI 编程助手监控工具">
 <meta property="og:description" content="用 AgentPulse 在 Mac 上实时查看 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的会话状态、Token 用量和预估费用。免费开源，在本机运行。">
 <meta property="og:url" content="https://agentpulse.snitco.com/zh/">
-<meta property="og:image" content="https://agentpulse.snitco.com/img/og.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="AgentPulse 图标和一只奔跑的像素猫">
+<meta property="og:image" content="https://agentpulse.snitco.com/video/agentpulse-zh.png">
+<meta property="og:image:width" content="1920">
+<meta property="og:image:height" content="1080">
+<meta property="og:image:alt" content="三只像素猫分别代表工作中、等你回应和空闲中的会话">
 <meta name="twitter:card" content="summary_large_image">
+<script defer src="../demo.js"></script>
 </head>
 <body>
 <header class="hero">
@@ -31,8 +32,8 @@
     <source media="(prefers-color-scheme: dark)" srcset="../img/icon-dark.png">
     <img class="icon" src="../img/icon-light.png" width="96" height="96" alt="AgentPulse 图标，一只从下方探出头的像素猫">
   </picture>
-  <h1>在 Mac 上查看 AI 编程助手的实时状态</h1>
-  <p class="lede">AgentPulse 为每个会话配了一只像素猫。谁在忙，谁在等你，一眼就能看出来。还能查看 Token 用量、预估费用和可用的资源指标。支持 <strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>OpenCode</strong>、<strong>Grok CLI</strong>、<strong>Qwen Code</strong> 和 <strong>Gemini CLI</strong>。</p>
+  <h1>在 Mac 上实时查看 <span>AI 编程助手的状态</span></h1>
+  <p class="lede">AgentPulse 为每个会话配了一只像素猫。谁在忙，谁在等你，一眼就能看出来。还能查看 Token 用量、预估费用，以及能采集到的 CPU 和内存占用。支持 <strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>OpenCode</strong>、<strong>Grok CLI</strong>、<strong>Qwen Code</strong> 和 <strong>Gemini CLI</strong>。</p>
   <div class="install-command" role="group" aria-label="在终端中安装">
     <pre><code id="install-command">curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &amp;&amp;
   sh install-agentpulse.sh</code></pre>
@@ -41,6 +42,7 @@
   <p id="install-copy-status" class="visually-hidden" role="status"></p>
   <div class="install-options">
     <a class="download" href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">下载 Mac 版</a>
+    <a class="watch" href="../video/agentpulse-zh.mp4" aria-haspopup="dialog">观看演示（24 秒）</a>
     <a href="https://github.com/chengboonrong/agentpulse#homebrew">Homebrew</a>
     <a href="https://github.com/chengboonrong/agentpulse#build-from-source">从源码构建</a>
   </div>
@@ -60,6 +62,16 @@
     </picture>
   </div>
 </header>
+
+<dialog id="demo" aria-labelledby="demo-title" aria-describedby="demo-summary">
+  <form method="dialog">
+    <strong id="demo-title">Mac 版 AgentPulse</strong>
+    <button type="submit" autofocus>关闭</button>
+  </form>
+  <video controls playsinline preload="none" width="1920" height="1080"
+         src="../video/agentpulse-zh.mp4" poster="../video/agentpulse-zh.png" aria-labelledby="demo-title"></video>
+  <p class="visually-hidden" id="demo-summary">Claude Code 等待回应时，像素猫停了下来。视频用示例数据展示会话的 Token 用量、预估费用和近 30 天的费用汇总。仅有配乐和音效，无旁白。</p>
+</dialog>
 
 <main>
 <section id="cats" aria-labelledby="cats-h">

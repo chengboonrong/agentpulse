@@ -23,6 +23,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="AgentPulse: the app icon, a running pixel cat and the line Watch your agents work">
 <meta name="twitter:card" content="summary_large_image">
+<script defer src="demo.js"></script>
 </head>
 <body>
 <header class="hero">
@@ -41,6 +42,7 @@
   <p id="install-copy-status" class="visually-hidden" role="status"></p>
   <div class="install-options">
     <a class="download" href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">Download for Mac</a>
+    <a class="watch" href="video/agentpulse-en.mp4" aria-haspopup="dialog">Watch demo (24s)</a>
     <a href="https://github.com/chengboonrong/agentpulse#homebrew">Homebrew</a>
     <a href="https://github.com/chengboonrong/agentpulse#build-from-source">Build from source</a>
   </div>
@@ -60,6 +62,16 @@
     </picture>
   </div>
 </header>
+
+<dialog id="demo" aria-labelledby="demo-title" aria-describedby="demo-summary">
+  <form method="dialog">
+    <strong id="demo-title">AgentPulse for Mac</strong>
+    <button type="submit" autofocus>Close</button>
+  </form>
+  <video controls playsinline preload="none" width="1920" height="1080"
+         src="video/agentpulse-en.mp4" poster="video/agentpulse-en.png" aria-labelledby="demo-title"></video>
+  <p class="visually-hidden" id="demo-summary">A pixel cat stops running when Claude Code needs a reply. AgentPulse shows the session’s tokens, estimated cost and 30-day totals using sample data. Music and sound effects only.</p>
+</dialog>
 
 <main>
 <section id="cats" aria-labelledby="cats-h">

@@ -22,6 +22,7 @@ class Page(HTMLParser):
         self.refs = []        # (tag, url) of resources the page loads or links to locally
         self.loads = []       # urls the browser fetches on page load
         self.anchors = []     # (href, classes)
+        self.videos = []
         self.section_ids = []
         self.sprites = []     # (img src, [reduced-motion source srcsets] of its picture)
         self.text = []
@@ -37,6 +38,10 @@ class Page(HTMLParser):
             self.refs.append(a["src"])
         if tag == "picture":
             self._picture = []
+        if tag == "video":
+            self.videos.append(a)
+            self.refs.extend([a["src"], a["poster"]])
+            self.loads.extend([a["src"], a["poster"]])
         if tag == "img" and a.get("src"):
             self.refs.append(a["src"])
             self.loads.append(a["src"])
@@ -128,6 +133,16 @@ class SiteRules(unittest.TestCase):
     def test_no_third_party_requests(self):
         external = [u for u in self.page.loads if not is_local(u)]
         self.assertEqual(external, [])
+
+    def test_demo_matches_language_and_loads_on_demand(self):
+        lang = "en" if self.directory == SITE else "zh"
+        video, = self.page.videos
+        for key, extension in (("src", "mp4"), ("poster", "png")):
+            self.assertEqual(Path(video[key]).name, f"agentpulse-{lang}.{extension}")
+        self.assertIn((video["src"], ["watch"]), self.page.anchors)
+        self.assertEqual(video["preload"], "none")
+        self.assertNotIn("autoplay", video)
+        self.assertIn("controls", video)
 
     def test_hero_install_command_matches_readme(self):
         readme = (SITE.parent / "README.md").read_text()
