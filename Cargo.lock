@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "agentpulse-animation"
-version = "0.0.17"
+version = "0.0.18"
 dependencies = [
  "agentpulse-core",
  "png 0.18.1",
@@ -87,7 +87,7 @@ dependencies = [
 
 [[package]]
 name = "agentpulse-app"
-version = "0.0.17"
+version = "0.0.18"
 dependencies = [
  "agentpulse-animation",
  "agentpulse-core",
@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "agentpulse-core"
-version = "0.0.17"
+version = "0.0.18"
 dependencies = [
  "anyhow",
  "serde",
@@ -121,7 +121,7 @@ dependencies = [
 
 [[package]]
 name = "agentpulse-cost"
-version = "0.0.17"
+version = "0.0.18"
 dependencies = [
  "agentpulse-core",
  "anyhow",
@@ -131,7 +131,7 @@ dependencies = [
 
 [[package]]
 name = "agentpulse-platform-macos"
-version = "0.0.17"
+version = "0.0.18"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
@@ -143,7 +143,7 @@ dependencies = [
 
 [[package]]
 name = "agentpulse-process"
-version = "0.0.17"
+version = "0.0.18"
 dependencies = [
  "agentpulse-core",
  "libc",
@@ -151,7 +151,7 @@ dependencies = [
 
 [[package]]
 name = "agentpulse-storage"
-version = "0.0.17"
+version = "0.0.18"
 dependencies = [
  "agentpulse-core",
  "anyhow",
@@ -163,7 +163,7 @@ dependencies = [
 
 [[package]]
 name = "agentpulse-telemetry"
-version = "0.0.17"
+version = "0.0.18"
 dependencies = [
  "agentpulse-core",
  "agentpulse-process",
