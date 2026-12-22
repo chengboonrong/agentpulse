@@ -270,6 +270,16 @@ same pill and badge, project metadata and charts. The Sessions table gives the
 cat and pill 152px. Long translations wrap below the cat. Numeric columns align
 right. Narrow windows drop Model, Started and Claude Code's recorded cost together.
 
+## Menu bar menu
+
+A native `NSMenu`, so clicks, arrow keys and dismissal are the system's. From the top:
+the counts and freshness, up to five sessions (those waiting for you first), then a
+panel each for cost, output, the agents' CPU and memory, and every agent's plan limits.
+A session is a native item with a 40 × 24 tile: its cat on sky while working, on amber
+when it needs you and on grey at rest. Panels are 360px wide or as wide as the menu,
+with a 20pt SF Symbol, a 13px semibold headline and 11px details. Figures align right.
+Plan bars use the colours below.
+
 ## Charts and controls
 
 Chart cards use 20px padding. Draw 1px gridlines and a muted baseline. Missing days

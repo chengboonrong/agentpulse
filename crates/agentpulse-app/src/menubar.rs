@@ -8,10 +8,14 @@ use agentpulse_animation::{
     windup_frames,
 };
 use agentpulse_core::{AgentSession, Provider, RateLimits, RateWindow, SessionStatus};
-use agentpulse_platform_macos::{MenuAction, MenuImage, MenuLine, WIDEST_TITLE};
+use agentpulse_platform_macos::{
+    MenuAction, MenuImage, MenuLine, MenuPanel, MenuRow, PanelChart, PanelRow, WIDEST_TITLE,
+};
 
 use crate::collector::Snapshot;
 use crate::format::{self, DASH};
+use crate::settings::Looks;
+use crate::ui::charts::menu_limit_color;
 use crate::ui::timeseries::columns;
 use crate::ui::{RATE_GAP_MS, RATE_SPAN_MS};
 
@@ -20,9 +24,9 @@ use crate::ui::{RATE_GAP_MS, RATE_SPAN_MS};
 pub const SCALE: usize = 2;
 pub const POINTS_HIGH: f64 = 16.0;
 const MAX_SESSION_ROWS: usize = 5;
-/// Longer project names are cut to this many characters, so the longest row
-/// ends before the duration column (measured in agentpulse-platform-macos's tests).
-const MAX_PROJECT_CHARS: usize = 16;
+/// Longer project names are cut to this many characters, so a session row is
+/// rarely wider than the panels.
+const MAX_PROJECT_CHARS: usize = 24;
 /// The icon fades once the latest snapshot is older than this.
 pub const STALE_AFTER_MS: i64 = 60_000;
 /// "Updated just now" below this age.
@@ -82,90 +86,198 @@ pub fn title(s: Option<&Snapshot>, stopped: bool) -> String {
     }
 }
 
-/// The menu's rows at wall-clock `now_ms`: freshness, counts, today's figures,
-/// the output rate with its sparkline, each agent's plan limits, then the live
-/// sessions, those waiting for you first, each opening its detail when clicked.
-pub fn lines(s: Option<&Snapshot>, stopped: bool, now_ms: i64) -> Vec<MenuLine> {
-    let line = |text: String| MenuLine {
-        text,
-        ..MenuLine::default()
+/// The menu at wall-clock `now_ms`: the counts and freshness, the live sessions
+/// (those waiting for you first, each opening its detail when clicked), today's
+/// figures, the output rate with its chart, the agents' CPU and memory, then
+/// each agent's plan limits. Sessions already in `open`, the rows of a menu now
+/// open, keep their places, so none moves away from the pointer.
+pub fn lines(
+    s: Option<&Snapshot>,
+    stopped: bool,
+    now_ms: i64,
+    looks: &Looks,
+    open: &[MenuRow],
+) -> Vec<MenuRow> {
+    let age = s.map(|s| updated(now_ms - s.taken_at_ms));
+    let status = |symbol, title: String| {
+        MenuRow::Panel(MenuPanel {
+            symbol,
+            title,
+            value: String::new(),
+            rows: age.iter().map(|a| row(a.clone(), String::new())).collect(),
+            chart: None,
+        })
     };
     let mut out = Vec::new();
     if stopped {
-        out.push(line(rust_i18n::t!("menubar.stopped").to_string()));
+        out.push(status(
+            "exclamationmark.triangle",
+            rust_i18n::t!("menubar.stopped").to_string(),
+        ));
     }
-    match s {
-        None if !stopped => out.push(line(rust_i18n::t!("menubar.reading").to_string())),
-        None => {}
-        Some(s) => {
-            out.push(line(updated(now_ms - s.taken_at_ms)));
-            let (active, waiting, idle) = (
-                count(s, SessionStatus::Active),
-                count(s, SessionStatus::Waiting),
-                count(s, SessionStatus::Idle),
-            );
-            out.push(line(if active + waiting + idle == 0 {
-                rust_i18n::t!("menubar.none").to_string()
-            } else {
-                rust_i18n::t!(
-                    "menubar.counts",
-                    active = active,
-                    waiting = waiting,
-                    idle = idle
-                )
-                .to_string()
-            }));
-            out.push(line(
-                rust_i18n::t!(
-                    "menubar.tokens",
-                    value = format::tokens(s.today_tokens.total())
-                )
-                .to_string(),
+    let Some(s) = s else {
+        if !stopped {
+            out.push(status(
+                "hourglass",
+                rust_i18n::t!("menubar.reading").to_string(),
             ));
-            out.push(line(
-                rust_i18n::t!(
-                    "menubar.cost",
-                    value = format::approx_cost(s.today_cost_usd).unwrap_or(DASH.into())
-                )
-                .to_string(),
-            ));
-            out.push(MenuLine {
-                image: Some(sparkline(&s.rate_history, s.taken_at_ms)),
-                ..line(
-                    rust_i18n::t!("menubar.output", value = format!("{:.1}", s.output_rate))
-                        .to_string(),
-                )
-            });
-            out.extend(
-                s.limits
-                    .iter()
-                    .flat_map(|(&p, l)| limit_lines(p, l, now_ms)),
-            );
-            let mut live: Vec<&AgentSession> =
-                s.sessions.iter().filter(|x| x.status.is_live()).collect();
-            // Stable: within each group the snapshot's order, newest activity first.
-            live.sort_by_key(|x| x.status != SessionStatus::Waiting);
-            out.extend(live.into_iter().take(MAX_SESSION_ROWS).map(|x| {
-                MenuLine {
-                    // The state word too, so the glyph is not the only cue.
-                    text: format!(
-                        "{}  {} · {} · {}",
-                        glyph(x.status),
-                        truncate(format::project_name(x.project_path.as_deref())),
-                        x.provider.label(),
-                        status_label(x.status)
-                    ),
-                    trailing: Some(
-                        x.wall_ms(s.taken_at_ms)
-                            .map_or(DASH.into(), format::duration),
-                    ),
-                    image: None,
-                    action: Some(MenuAction::OpenSession(session_id(x))),
-                }
-            }));
         }
+        return out;
+    };
+    if !stopped {
+        let (active, waiting, idle) = (
+            count(s, SessionStatus::Active),
+            count(s, SessionStatus::Waiting),
+            count(s, SessionStatus::Idle),
+        );
+        out.push(if active + waiting + idle == 0 {
+            status("moon.zzz", rust_i18n::t!("menubar.none").to_string())
+        } else {
+            let counts = rust_i18n::t!(
+                "menubar.counts",
+                active = active,
+                waiting = waiting,
+                idle = idle
+            );
+            status("pawprint", counts.to_string())
+        });
+    }
+    let mut live: Vec<&AgentSession> = s.sessions.iter().filter(|x| x.status.is_live()).collect();
+    // Stable: within each group the snapshot's order, newest activity first.
+    live.sort_by_key(|x| {
+        let action = Some(MenuAction::OpenSession(session_id(x)));
+        let place = open
+            .iter()
+            .position(|r| matches!(r, MenuRow::Line(l) if l.action == action));
+        (
+            place.unwrap_or(usize::MAX),
+            x.status != SessionStatus::Waiting,
+        )
+    });
+    out.extend(live.into_iter().take(MAX_SESSION_ROWS).map(|x| {
+        MenuRow::Line(MenuLine {
+            text: truncate(format::project_name(x.project_path.as_deref())),
+            // The state word too, so the picture is not the only cue.
+            subtitle: Some(format!(
+                "{} · {}",
+                x.provider.label(),
+                status_label(x.status)
+            )),
+            trailing: Some(
+                x.wall_ms(s.taken_at_ms)
+                    .map_or(DASH.into(), format::duration),
+            ),
+            image: Some(session_tile(x.status, looks.get(x.provider))),
+            action: Some(MenuAction::OpenSession(session_id(x))),
+        })
+    }));
+    let mut panels = vec![
+        MenuPanel {
+            symbol: "dollarsign.circle",
+            title: rust_i18n::t!("menubar.cost").to_string(),
+            value: format::approx_cost(s.today_cost_usd).unwrap_or(DASH.into()),
+            rows: vec![row(
+                rust_i18n::t!("menubar.tokens").to_string(),
+                format::tokens(s.today_tokens.total()),
+            )],
+            chart: None,
+        },
+        MenuPanel {
+            symbol: "waveform.path.ecg",
+            title: rust_i18n::t!("menubar.output").to_string(),
+            value: rust_i18n::t!(
+                "menubar.output_rate",
+                value = format!("{:.1}", s.output_rate)
+            )
+            .to_string(),
+            rows: vec![],
+            chart: Some(PanelChart {
+                points: rate_points(&s.rate_history, s.taken_at_ms),
+                color: crate::ui::MENU_WORK,
+            }),
+        },
+    ];
+    // No live process, nothing to show.
+    if s.agents_cpu_percent.is_some() || s.agents_rss_bytes.is_some() {
+        panels.push(MenuPanel {
+            symbol: "cpu",
+            title: rust_i18n::t!("overview.all_cpu").to_string(),
+            value: s
+                .agents_cpu_percent
+                .map_or(DASH.into(), |c| format!("{c:.0}%")),
+            rows: vec![row(
+                rust_i18n::t!("menubar.memory").to_string(),
+                s.agents_rss_bytes.map_or(DASH.into(), format::bytes),
+            )],
+            chart: None,
+        });
+    }
+    panels.extend(
+        s.limits
+            .iter()
+            .filter_map(|(&p, l)| limit_panel(p, l, now_ms)),
+    );
+    for panel in panels {
+        out.extend([MenuRow::Separator, MenuRow::Panel(panel)]);
     }
     out
+}
+
+fn row(label: String, value: String) -> PanelRow {
+    PanelRow {
+        label,
+        value,
+        meter: None,
+    }
+}
+
+/// A 40×24 pt tile: the agent's cat in the pose of its state, on sky while
+/// working, amber when it needs you and grey at rest.
+fn session_tile(status: SessionStatus, look: Look) -> MenuImage {
+    const W: usize = 80;
+    const H: usize = 48;
+    const RADIUS: f32 = 12.0;
+    let (state, top, bottom) = match status {
+        SessionStatus::Active => (CatState::Running, 0x75A9EF, 0xC7E0F3),
+        SessionStatus::Waiting => (CatState::LookingAround, 0xF0B429, 0xF6E5BD),
+        _ => (CatState::Sitting, 0xA6A5A8, 0xD7D5D8),
+    };
+    let sprite = &frames(state)[0];
+    let cat = look.paint(sprite);
+    let (w, h) = (sprite.width() * SCALE, sprite.height() * SCALE);
+    let (left, up) = ((W - w) / 2, H - h - 4);
+    let mut rgba = Vec::with_capacity(W * H * 4);
+    for y in 0..H {
+        let t = y as f32 / (H - 1) as f32;
+        let sky = [16, 8, 0].map(|shift: u32| {
+            let channel = |c: u32| ((c >> shift) & 0xFF) as f32;
+            channel(top) * (1.0 - t) + channel(bottom) * t
+        });
+        for x in 0..W {
+            // Distance outside the rounded corner, antialiased over one pixel.
+            let past = |v: usize, len: usize| {
+                let v = v as f32 + 0.5;
+                (RADIUS - v.min(len as f32 - v)).max(0.0)
+            };
+            let cover = (RADIUS + 0.5 - past(x, W).hypot(past(y, H))).clamp(0.0, 1.0);
+            let ink = x
+                .checked_sub(left)
+                .zip(y.checked_sub(up))
+                .filter(|&(x, y)| x < w && y < h)
+                .and_then(|(x, y)| cat[y / SCALE * sprite.width() + x / SCALE])
+                .unwrap_or([0; 4]);
+            let a = f32::from(ink[3]) / 255.0;
+            rgba.extend(
+                [0, 1, 2].map(|i| (sky[i] * (1.0 - a) + f32::from(ink[i]) * a).round() as u8),
+            );
+            rgba.push((cover * 255.0).round() as u8);
+        }
+    }
+    MenuImage {
+        rgba,
+        width: W,
+        height: H,
+    }
 }
 
 /// "Updated just now", "Updated 40 s ago", "Updated 3 min ago", "Updated 2 h ago".
@@ -176,15 +288,6 @@ fn updated(age_ms: i64) -> String {
         0..60 => rust_i18n::t!("menubar.updated_seconds", n = s).to_string(),
         60..3_600 => rust_i18n::t!("menubar.updated_minutes", n = s / 60).to_string(),
         _ => rust_i18n::t!("menubar.updated_hours", n = s / 3_600).to_string(),
-    }
-}
-
-/// Needs you, working, resting.
-fn glyph(status: SessionStatus) -> &'static str {
-    match status {
-        SessionStatus::Waiting => "◆",
-        SessionStatus::Active => "●",
-        _ => "○",
     }
 }
 
@@ -203,20 +306,27 @@ pub fn session_id(x: &AgentSession) -> String {
     format!("{}/{}", x.provider.as_str(), x.session_id)
 }
 
-/// One row per limit window of an agent, each with its bar.
-fn limit_lines(p: Provider, l: &RateLimits, now_ms: i64) -> Vec<MenuLine> {
-    l.primary
+/// An agent's plan limits: one metered row per window. None without a window.
+fn limit_panel(p: Provider, l: &RateLimits, now_ms: i64) -> Option<MenuPanel> {
+    let mut rows: Vec<PanelRow> = l
+        .primary
         .iter()
         .chain(&l.secondary)
-        .map(|w| {
-            let stale = out_of_date(w, now_ms);
-            MenuLine {
-                text: limit_text(p, w, now_ms) + &as_of(l.ts_ms, now_ms).unwrap_or_default(),
-                image: Some(limit_bar(w.used_percent, stale)),
-                ..MenuLine::default()
-            }
-        })
-        .collect()
+        .map(|w| limit_row(p, w, now_ms))
+        .collect();
+    if rows.is_empty() {
+        return None;
+    }
+    if let Some(at) = as_of(l.ts_ms, now_ms) {
+        rows.push(row(at.trim_start_matches(" · ").into(), String::new()));
+    }
+    Some(MenuPanel {
+        symbol: "gauge.with.dots.needle.50percent",
+        title: p.label().into(),
+        value: String::new(),
+        rows,
+        chart: None,
+    })
 }
 
 /// Past its reset time the reading no longer describes the window. The one
@@ -248,26 +358,26 @@ pub fn tightest_limit(
         })
 }
 
-/// "Codex 5h · 62% used · resets in 1h 12m", or "Codex 5h · Out of date".
-fn limit_text(p: Provider, w: &RateWindow, now_ms: i64) -> String {
-    let name = format!("{} {}", p.label(), localized_window(w.window_minutes));
-    match w.resets_at_s {
-        _ if out_of_date(w, now_ms) => {
-            rust_i18n::t!("menubar.out_of_date", name = name).to_string()
-        }
-        Some(r) => rust_i18n::t!(
-            "menubar.limit_reset",
-            name = name,
-            percent = format!("{:.0}", w.used_percent),
-            time = format::duration((r * 1000 - now_ms) as u64)
-        )
-        .to_string(),
-        None => rust_i18n::t!(
-            "menubar.limit",
-            name = name,
-            percent = format!("{:.0}", w.used_percent)
-        )
-        .to_string(),
+/// "5h · resets in 1h 12m" and "62% used", or "5h" and "Out of date".
+fn limit_row(p: Provider, w: &RateWindow, now_ms: i64) -> PanelRow {
+    let stale = out_of_date(w, now_ms);
+    let mut label = localized_window(w.window_minutes);
+    if let Some(r) = w.resets_at_s.filter(|_| !stale) {
+        let time = format::duration((r * 1000 - now_ms) as u64);
+        label += &format!(" · {}", rust_i18n::t!("menubar.limit_resets", time = time));
+    }
+    PanelRow {
+        label,
+        value: if stale {
+            rust_i18n::t!("menubar.out_of_date").to_string()
+        } else {
+            let percent = format!("{:.0}", w.used_percent);
+            rust_i18n::t!("menubar.limit_used", percent = percent).to_string()
+        },
+        meter: Some((
+            w.used_percent / 100.0,
+            menu_limit_color(p, w.used_percent, stale),
+        )),
     }
 }
 
@@ -297,86 +407,34 @@ pub fn short_window(minutes: Option<u64>) -> String {
     }
 }
 
-/// A 40×10 pt bar: a faint track, filled to `used_percent`, the fill faint
-/// too when the reading is out of date.
-pub fn limit_bar(used_percent: f64, stale: bool) -> MenuImage {
-    const W: usize = 80;
-    const H: usize = 20;
-    // 4 pt tall, centred.
-    const TOP: usize = 6;
-    const BAR: usize = 8;
-    let filled = ((used_percent.clamp(0.0, 100.0) / 100.0) * W as f64).round() as usize;
-    let mut rgba = vec![0u8; W * H * 4];
-    for y in TOP..TOP + BAR {
-        for x in 0..W {
-            // Round ends: cut the corners of a half-height radius.
-            let r = BAR / 2;
-            let dy = (2 * (y - TOP) + 1).abs_diff(BAR);
-            let edge = x.min(W - 1 - x);
-            if edge < r && (2 * (r - edge) - 1).pow(2) + dy.pow(2) > (2 * r).pow(2) {
-                continue;
-            }
-            rgba[(y * W + x) * 4 + 3] = match (x < filled, stale) {
-                (true, false) => 255,
-                (true, true) => 120,
-                (false, _) => 60,
-            };
-        }
-    }
-    MenuImage {
-        rgba,
-        width: W,
-        height: H,
-    }
-}
-
-/// A 34×12 pt sparkline of the output rate over the chart's span ending at
-/// `end_ms`: one bar per point, the column's peak, scaled to the span's peak.
-/// A measured zero is a 1 px baseline. A column with no sample stays blank
-/// where the samples around it are more than the chart's gap apart; between
-/// joined samples it takes the lower of the two, as the chart's line passes there.
-pub fn sparkline(history: &[(i64, f32)], end_ms: i64) -> MenuImage {
-    const COLS: usize = 34;
-    const H: usize = 24;
-    let w = COLS * 2;
+/// The output rate over the chart's span ending at `end_ms`: one point per bar,
+/// the column's peak, as a share of the span's peak. A column with no sample
+/// stays blank where the samples around it are more than the chart's gap apart;
+/// between joined samples it takes the lower of the two, as the chart's line
+/// passes there.
+fn rate_points(history: &[(i64, f32)], end_ms: i64) -> Vec<Option<f32>> {
+    const COLS: usize = 60;
     let samples: Vec<(i64, f32)> = history
         .iter()
         .copied()
         .filter(|(_, v)| v.is_finite())
         .collect();
     let cols = columns(&samples, end_ms - RATE_SPAN_MS, end_ms, COLS, RATE_GAP_MS);
-    let mut peaks: [Option<f32>; COLS] = [None; COLS];
+    let mut peaks = vec![None; COLS];
     let mut prev: Option<(usize, f32)> = None;
     for &(c, a, b, breaks) in &cols {
         let v = a.max(b).max(0.0);
         if let Some((pc, pv)) = prev.filter(|&(pc, _)| !breaks && c > pc + 1) {
-            for p in &mut peaks[pc + 1..c] {
-                *p = Some(pv.min(v));
-            }
+            peaks[pc + 1..c].fill(Some(pv.min(v)));
         }
         peaks[c] = Some(v);
         prev = Some((c, v));
     }
     let top = peaks.iter().flatten().fold(0f32, |m, &v| m.max(v));
-    let mut rgba = vec![0u8; w * H * 4];
-    for (c, v) in peaks.iter().enumerate() {
-        let Some(v) = v else { continue };
-        let h = if top > 0.0 {
-            ((v / top) * H as f32).round().max(1.0) as usize
-        } else {
-            1
-        };
-        for y in H - h..H {
-            for x in 2 * c..2 * c + 2 {
-                rgba[(y * w + x) * 4 + 3] = 255;
-            }
-        }
+    if top > 0.0 {
+        peaks.iter_mut().flatten().for_each(|v| *v /= top);
     }
-    MenuImage {
-        rgba,
-        width: w,
-        height: H,
-    }
+    peaks
 }
 
 /// The latest snapshot is too old to trust, or collection stopped.
@@ -532,7 +590,7 @@ pub fn touch_bar_icon(sprite: &Sprite, stale: bool, dot: bool, palette: Option<P
 
 /// Writes the exact bitmaps handed to the status item, tinted the way macOS
 /// tints a template image: black on a light menu bar, white on a dark one.
-/// Also the faded and waiting-dot icons and samples of the menu's images.
+/// Also the faded and waiting-dot icons.
 #[cfg(feature = "screenshot")]
 pub fn preview(dir: &std::path::Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(dir)?;
@@ -576,28 +634,6 @@ pub fn preview(dir: &std::path::Path) -> anyhow::Result<()> {
         "Sprinting-dot".into(),
         icon(&frames(CatState::Sprinting)[0], false, true, None),
     ));
-    let menu = |m: MenuImage| Icon {
-        rgba: m.rgba,
-        width: m.width,
-        height: m.height,
-    };
-    images.push(("limit-62".into(), menu(limit_bar(62.0, false))));
-    images.push(("limit-out-of-date".into(), menu(limit_bar(62.0, true))));
-    // Two minutes at one sample a second with a 40 s gap (the Mac slept) and a measured zero stretch.
-    let history: Vec<(i64, f32)> = (0..120)
-        .filter(|i| !(50..90).contains(i))
-        .map(|i| {
-            (
-                i * 1000,
-                if i < 20 {
-                    0.0
-                } else {
-                    20.0 + (i % 17) as f32 * 3.0
-                },
-            )
-        })
-        .collect();
-    images.push(("sparkline".into(), menu(sparkline(&history, 119_000))));
     const PAD: usize = 4;
     for (name, icon) in images {
         let (w, h) = (icon.width + 2 * PAD, 2 * (icon.height + 2 * PAD));
@@ -778,74 +814,117 @@ mod tests {
         assert_eq!(title(Some(&snapshot(&[Active, Active])), true), "");
     }
 
-    /// Each row as the menu shows it: text, trailing column, image size in
-    /// points, and whether it is clickable.
-    fn dump(rows: &[MenuLine]) -> Vec<String> {
+    /// Each row as the menu shows it, a panel on one line.
+    fn dump(rows: &[MenuRow]) -> Vec<String> {
         rows.iter()
-            .map(|l| {
-                let mut d = l.text.clone();
-                if let Some(t) = &l.trailing {
-                    d += &format!(" [{t}]");
+            .map(|row| match row {
+                MenuRow::Separator => "---".into(),
+                MenuRow::Panel(p) => {
+                    let chart = p.chart.as_ref().map_or("", |_| " <chart>");
+                    format!("[{}] {}{chart}", p.symbol, p.spoken())
                 }
-                if let Some(m) = &l.image {
-                    d += &format!(" <image {}x{} pt>", m.width / 2, m.height / 2);
-                }
-                if let Some(a) = &l.action {
-                    d += &format!(" -> {a:?}");
-                }
-                d
+                MenuRow::Line(l) => format!(
+                    "{} | {} | {} -> {:?}",
+                    l.text,
+                    l.subtitle.as_deref().unwrap_or_default(),
+                    l.trailing.as_deref().unwrap_or_default(),
+                    l.action.as_ref().unwrap()
+                ),
             })
             .collect()
+    }
+
+    fn rows(s: Option<&Snapshot>, stopped: bool, now_ms: i64) -> Vec<String> {
+        dump(&lines(s, stopped, now_ms, &Looks::default(), &[]))
     }
 
     #[test]
     fn menu_rows() {
         use SessionStatus::*;
-        let s = snapshot(&[Active, Idle, Waiting, Idle, Idle, Idle, Completed]);
+        let mut s = snapshot(&[Active, Idle, Waiting, Idle, Idle, Idle, Completed]);
+        s.agents_cpu_percent = Some(43.4);
         let now = s.taken_at_ms + 3_000;
-        let rows = dump(&lines(Some(&s), false, now));
-        println!("{}", rows.join("\n"));
         assert_eq!(
-            rows,
+            rows(Some(&s), false, now),
             [
-                "Updated just now",
-                "1 active · 1 waiting · 4 idle",
-                "Tokens today  104M",
-                "Est. cost today  ≈ $55.55",
-                "Output  28.8 tok/s <image 34x12 pt>",
+                "[pawprint] 1 active · 1 waiting · 4 idle, Updated just now",
                 // Waiting first, then the snapshot's order; capped at five.
-                "◆  p2 · Claude Code · Waiting [46m 00s] -> OpenSession(\"claude-code//work/p2\")",
-                "●  p0 · Claude Code · Active [46m 00s] -> OpenSession(\"claude-code//work/p0\")",
-                "○  p1 · Claude Code · Idle [46m 00s] -> OpenSession(\"claude-code//work/p1\")",
-                "○  p3 · Claude Code · Idle [46m 00s] -> OpenSession(\"claude-code//work/p3\")",
-                "○  p4 · Claude Code · Idle [46m 00s] -> OpenSession(\"claude-code//work/p4\")",
+                "p2 | Claude Code · Waiting | 46m 00s -> OpenSession(\"claude-code//work/p2\")",
+                "p0 | Claude Code · Active | 46m 00s -> OpenSession(\"claude-code//work/p0\")",
+                "p1 | Claude Code · Idle | 46m 00s -> OpenSession(\"claude-code//work/p1\")",
+                "p3 | Claude Code · Idle | 46m 00s -> OpenSession(\"claude-code//work/p3\")",
+                "p4 | Claude Code · Idle | 46m 00s -> OpenSession(\"claude-code//work/p4\")",
+                "---",
+                "[dollarsign.circle] Est. cost today ≈ $55.55, Tokens today 104M",
+                "---",
+                "[waveform.path.ecg] Output 28.8 tok/s <chart>",
+                "---",
+                "[cpu] All agents: CPU 43%, Memory —",
             ]
         );
         let mut s = snapshot(&[Completed]);
         s.today_cost_usd = Reading::Unavailable;
-        let rows = dump(&lines(Some(&s), true, s.taken_at_ms + 125_000));
+        let now = s.taken_at_ms + 125_000;
+        let none = rows(Some(&s), false, now);
+        assert_eq!(none[0], "[moon.zzz] No agents running, Updated 2 min ago");
         assert_eq!(
-            rows[..3],
-            [
-                "Data collection stopped",
-                "Updated 2 min ago",
-                "No agents running"
-            ]
+            none[2],
+            "[dollarsign.circle] Est. cost today —, Tokens today 104M"
         );
-        assert_eq!(rows[4], "Est. cost today  —");
-        assert_eq!(dump(&lines(None, false, 0)), ["Reading agent data…"]);
-        assert_eq!(dump(&lines(None, true, 0)), ["Data collection stopped"]);
+        assert_eq!(none.len(), 5, "no CPU panel without a live process");
+        let stopped = "[exclamationmark.triangle] Data collection stopped";
+        assert_eq!(
+            rows(Some(&s), true, now)[0],
+            format!("{stopped}, Updated 2 min ago")
+        );
+        assert_eq!(rows(None, false, 0), ["[hourglass] Reading agent data…"]);
+        assert_eq!(rows(None, true, 0), [stopped]);
+    }
+
+    #[test]
+    fn sessions_keep_their_places_while_the_menu_is_open() {
+        use SessionStatus::*;
+        let mut s = snapshot(&[Active, Active, Idle]);
+        let looks = Looks::default();
+        let show = |s: &Snapshot, open: &[MenuRow]| lines(Some(s), false, 0, &looks, open);
+        let names = |rows: &[MenuRow]| -> Vec<String> {
+            let name = |r: &MenuRow| match r {
+                MenuRow::Line(l) => Some(l.text.clone()),
+                _ => None,
+            };
+            rows.iter().filter_map(name).collect()
+        };
+        let open = show(&s, &[]);
+        assert_eq!(names(&open), ["p0", "p1", "p2"]);
+        // p1 writes, p2 starts waiting, and a new session comes first.
+        s.sessions.swap(0, 1);
+        s.sessions[2].status = Waiting;
+        s.sessions.insert(0, session(Active, "/work/new"));
+        assert_eq!(names(&show(&s, &open)), ["p0", "p1", "p2", "new"]);
+        assert_eq!(names(&show(&s, &[])), ["p2", "new", "p1", "p0"]);
     }
 
     #[test]
     fn long_project_names_are_cut() {
-        let mut s = snapshot(&[SessionStatus::Active]);
-        s.sessions[0].project_path = Some("/work/a-very-long-project-name-indeed".into());
-        let rows = lines(Some(&s), false, s.taken_at_ms);
+        assert_eq!(truncate("agentpulse"), "agentpulse");
         assert_eq!(
-            rows.last().unwrap().text,
-            "●  a-very-long-pro… · Claude Code · Active"
+            truncate("a-very-long-project-name-indeed"),
+            "a-very-long-project-nam…"
         );
+    }
+
+    #[test]
+    fn session_tiles_differ_by_state_and_have_round_corners() {
+        use SessionStatus::*;
+        let look = Look::default_for(Provider::ClaudeCode);
+        let [active, waiting, idle] = [Active, Waiting, Idle].map(|s| session_tile(s, look));
+        assert_eq!((active.width, active.height), (80, 48));
+        assert_eq!(active.rgba.len(), 80 * 48 * 4);
+        assert!(active != waiting && waiting != idle && active != idle);
+        assert_eq!(active.rgba[3], 0, "clear corner");
+        assert_eq!(active.rgba[40 * 4 + 3], 255, "opaque top edge");
+        let body = look.palette().body;
+        assert!(idle.rgba.as_chunks::<4>().0.contains(&body), "the cat");
     }
 
     #[test]
@@ -903,19 +982,26 @@ mod tests {
                 secondary: Some(window(10_080, 15.0, Some(-1))),
             },
         );
-        let rows = dump(&lines(Some(&s), false, now));
         assert_eq!(
-            rows[5..],
+            rows(Some(&s), false, now)[5..],
             [
-                "Codex 5h · 62% used · resets in 1h 12m <image 40x10 pt>",
-                "Codex weekly · Out of date <image 40x10 pt>",
+                "---",
+                "[gauge.with.dots.needle.50percent] Codex, \
+                 5h · resets in 1h 12m 62% used, weekly Out of date",
             ]
         );
-        assert_eq!(
-            limit_text(Provider::Codex, &window(90, 3.0, None), now),
-            "Codex 90m · 3% used"
-        );
-        // Claude Code's rows come first, in the same form.
+        let shown = |w: &RateWindow| {
+            let r = limit_row(Provider::Codex, w, now);
+            (r.label, r.value, r.meter.unwrap())
+        };
+        let (label, value, (share, normal)) = shown(&window(90, 3.0, None));
+        assert_eq!((&*label, &*value, share), ("90m", "3% used", 0.03));
+        // The colour warns as the Usage screen's bar does; out of date is muted.
+        let near = shown(&window(300, 80.0, Some(60))).2.1;
+        let full = shown(&window(300, 95.0, Some(60))).2.1;
+        let stale = shown(&window(300, 95.0, Some(-1))).2.1;
+        assert!(normal != near && near != full && full != stale && stale != normal);
+        // Claude Code's panel comes first, in the same form.
         let claude = RateLimits {
             ts_ms: now,
             plan_type: None,
@@ -924,13 +1010,10 @@ mod tests {
         };
         let mut both = s.clone();
         both.limits.insert(Provider::ClaudeCode, claude);
-        let rows = dump(&lines(Some(&both), false, now));
         assert_eq!(
-            rows[5..7],
-            [
-                "Claude Code 5h · 10% used · resets in 10m 00s <image 40x10 pt>",
-                "Claude Code weekly · 80% used · resets in 1d 00h <image 40x10 pt>",
-            ]
+            rows(Some(&both), false, now)[6],
+            "[gauge.with.dots.needle.50percent] Claude Code, \
+             5h · resets in 10m 00s 10% used, weekly · resets in 1d 00h 80% used"
         );
         // The header shows the fullest current window, never an out-of-date one.
         let (p, _, w) = tightest_limit(&both.limits, now).unwrap();
@@ -939,77 +1022,41 @@ mod tests {
         assert_eq!((p, w.used_percent), (Provider::Codex, 62.4));
         // A reading over an hour old says when it was taken.
         s.limits.get_mut(&Provider::Codex).unwrap().ts_ms = now - 3_600_001;
-        let rows = dump(&lines(Some(&s), false, now));
         let at = format::start_time(now - 3_600_001, now);
-        assert_eq!(
-            rows[5],
-            format!("Codex 5h · 62% used · resets in 1h 12m · as of {at} <image 40x10 pt>")
-        );
+        assert!(rows(Some(&s), false, now)[6].ends_with(&format!(", as of {at}")));
         assert_eq!(
             as_of(now - 3_600_000, now),
             None,
             "an hour exactly is recent"
         );
-        // No reading: no rows.
-        let rows = dump(&lines(Some(&snapshot(&[])), false, now));
-        assert!(
-            rows.iter()
-                .all(|r| !r.contains("Codex") && !r.contains("Claude"))
-        );
+        // No reading: no panel.
+        assert_eq!(rows(Some(&snapshot(&[])), false, now).len(), 5);
     }
 
     #[test]
-    fn limit_bar_fills_to_the_share_used() {
-        let alpha = |m: &MenuImage, x: usize| m.rgba[(10 * m.width + x) * 4 + 3];
-        let bar = limit_bar(50.0, false);
-        assert_eq!((bar.width, bar.height), (80, 20));
-        assert_eq!((alpha(&bar, 20), alpha(&bar, 39)), (255, 255));
-        assert_eq!((alpha(&bar, 40), alpha(&bar, 60)), (60, 60), "track");
-        assert_eq!(bar.rgba[3], 0, "clear above the bar");
-        let stale = limit_bar(50.0, true);
-        assert_eq!(alpha(&stale, 20), 120, "faint once out of date");
-        assert!(
-            limit_bar(150.0, false).rgba.chunks(4).all(|p| p[3] != 60),
-            "clamped"
-        );
-    }
-
-    #[test]
-    fn sparkline_leaves_gaps_blank_and_draws_zero_as_a_baseline() {
+    fn rate_points_leave_gaps_blank_and_keep_zero() {
         // One sample a second; nothing from 40 s to 80 s (the Mac slept); zero for the first 10 s.
         let history: Vec<(i64, f32)> = (0..120)
             .filter(|i| !(40..80).contains(i))
             .map(|i| (i * 1000, if i < 10 { 0.0 } else { 10.0 }))
             .chain([(5_500, f32::NAN)])
             .collect();
-        let img = sparkline(&history, 119_000);
-        assert_eq!((img.width, img.height), (68, 24));
-        // Ink per point column, bottom row up.
-        let height = |c: usize| {
-            (0..img.height)
-                .filter(|&y| img.rgba[(y * img.width + 2 * c) * 4 + 3] == 255)
-                .count()
-        };
-        let cols: Vec<usize> = (0..34).map(height).collect();
-        assert_eq!(cols[0], 1, "measured zero: a baseline");
-        assert_eq!(cols[33], 24, "the peak fills the height");
-        let gap: Vec<usize> = (12..22).map(|c| cols[c]).collect();
+        let points = rate_points(&history, 119_000);
+        assert_eq!(points.len(), 60);
+        assert_eq!(points[1], Some(0.0), "measured zero");
+        assert_eq!(points[59], Some(1.0), "the peak fills the height");
+        assert!(points[22..38].iter().all(|p| p.is_none()), "{points:?}");
         assert!(
-            gap.iter().all(|&h| h == 0),
-            "the gap is blank, not zero: {cols:?}"
-        );
-        // 1 s samples fill every column outside the gap.
-        assert!(
-            (0..34)
-                .filter(|c| !(12..22).contains(c))
-                .all(|c| cols[c] > 0)
+            points[..19]
+                .iter()
+                .chain(&points[42..])
+                .all(|p| p.is_some())
         );
         // 5 s samples (no live agent) leave no holes: joined samples carry across.
         let sparse: Vec<(i64, f32)> = (-1..24).map(|i| (i * 5_000, 4.0)).collect();
-        let img = sparkline(&sparse, 115_000);
-        assert!((0..34).all(|c| img.rgba[(23 * img.width + 2 * c) * 4 + 3] == 255));
+        assert!(rate_points(&sparse, 115_000).iter().all(|p| p.is_some()));
         // No history: nothing drawn.
-        assert!(sparkline(&[], 0).rgba.iter().all(|&b| b == 0));
+        assert!(rate_points(&[], 0).iter().all(|p| p.is_none()));
     }
 
     #[test]

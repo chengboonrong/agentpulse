@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use agentpulse_animation::{CatAnimator, CatState, Motion, SprintRunner};
-use agentpulse_platform_macos::{MenuLine, StatusItem, TouchBarItem, reduce_motion};
+use agentpulse_platform_macos::{MenuRow, StatusItem, TouchBarItem, reduce_motion};
 use gpui::{Context, Task, prelude::*};
 
 use crate::collector::Snapshot;
@@ -57,7 +57,7 @@ pub struct Hub {
     title: String,
     /// What VoiceOver says for the item.
     label: String,
-    lines: Vec<MenuLine>,
+    lines: Vec<MenuRow>,
     timer: Option<Task<()>>,
     /// Fades the icon once the latest snapshot gets too old, if no newer one
     /// comes: at most one wakeup a minute.
@@ -524,11 +524,15 @@ impl Hub {
             }
             self.label = label;
         }
-        let mut lines = menubar::lines(self.snapshot.as_ref(), self.stopped, now);
-        lines.extend(desktop_strip::menu_lines(self.settings.strip()));
+        let looks = self.settings.looks();
+        let open: &[MenuRow] = match self.menu_timer {
+            Some(_) => &self.lines,
+            None => &[],
+        };
+        let mut lines = menubar::lines(self.snapshot.as_ref(), self.stopped, now, &looks, open);
+        lines.push(MenuRow::Separator);
+        lines.extend(desktop_strip::menu_lines(self.settings.strip()).map(MenuRow::Line));
         if lines != self.lines {
-            let rows: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
-            tracing::debug!(?rows, "menu bar rows");
             self.item.set_lines(&lines);
             self.lines = lines;
         }

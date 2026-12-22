@@ -2,6 +2,7 @@
 
 mod fetch;
 mod gpu;
+mod menu_panel;
 mod notify;
 mod status_item;
 pub mod strip_window;
@@ -9,9 +10,10 @@ mod touch_bar;
 
 pub use fetch::{Response, fetch, request};
 pub use gpu::gpu_utilization;
+pub use menu_panel::{MenuColor, MenuPanel, PanelChart, PanelRow};
 pub use notify::notify;
 pub use objc2::MainThreadMarker;
-pub use status_item::{MenuAction, MenuImage, MenuLine, StatusItem, WIDEST_TITLE};
+pub use status_item::{MenuAction, MenuImage, MenuLine, MenuRow, StatusItem, WIDEST_TITLE};
 pub use touch_bar::TouchBarItem;
 
 #[link(name = "Carbon", kind = "framework")]
