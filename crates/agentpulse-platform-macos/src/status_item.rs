@@ -1,6 +1,6 @@
 //! A menu bar status item: an animated icon, an optional short title, and a
-//! menu of rows (informational, or clickable when they carry an action) above
-//! an optional update item, "Open AgentPulse" and "Quit AgentPulse".
+//! menu of panels and rows (clickable when they carry an action) above an
+//! optional update item, "Open AgentPulse" and "Quit AgentPulse".
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -12,15 +12,13 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAccessibility, NSAutoresizingMaskOptions, NSBitmapFormat, NSBitmapImageRep,
-    NSCellImagePosition, NSControl, NSDeviceRGBColorSpace, NSFont, NSFontAttributeName,
-    NSFontWeightRegular, NSImage, NSImageScaling, NSImageView, NSMenu, NSMenuDelegate, NSMenuItem,
-    NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSResponder, NSStatusBar, NSStatusItem,
-    NSTextAlignment, NSTextTab, NSVariableStatusItemLength, NSView,
+    NSCellImagePosition, NSControl, NSDeviceRGBColorSpace, NSFont, NSFontWeightRegular, NSImage,
+    NSImageScaling, NSImageView, NSMenu, NSMenuDelegate, NSMenuItem, NSMenuItemBadge, NSResponder,
+    NSStatusBar, NSStatusItem, NSVariableStatusItemLength, NSView,
 };
-use objc2_foundation::{
-    NSArray, NSAttributedString, NSDictionary, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
-    NSString, ns_string,
-};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, ns_string};
+
+use crate::menu_panel::{self, MenuPanel, PanelView};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuAction {
@@ -38,27 +36,34 @@ pub enum MenuAction {
     MenuClosed,
 }
 
-/// A menu row: disabled and informational, or clickable when it has an action.
+/// One entry of the menu.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MenuRow {
+    Line(MenuLine),
+    Panel(MenuPanel),
+    Separator,
+}
+
+/// A native menu item: disabled, or clickable when it has an action.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MenuLine {
     pub text: String,
-    /// Right-aligned at [`TRAILING_AT`], in monospaced digits: a duration.
+    /// A second, smaller line.
+    pub subtitle: Option<String>,
+    /// The badge at the right edge: a duration.
     pub trailing: Option<String>,
-    /// Template image left of the text.
+    /// Image left of the text, in its own colours.
     pub image: Option<MenuImage>,
     pub action: Option<MenuAction>,
 }
 
-/// Tightly packed RGBA at two pixels per point; macOS uses only the alpha.
+/// Tightly packed RGBA at two pixels per point.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuImage {
     pub rgba: Vec<u8>,
     pub width: usize,
     pub height: usize,
 }
-
-/// Where a row's trailing column ends, in points from the text's start.
-const TRAILING_AT: f64 = 360.0;
 
 /// The title always takes this many digit widths, so the item never changes width.
 /// The widest title callers pass: counts cap at "99+". The item's fixed
@@ -73,10 +78,10 @@ struct TargetIvars {
     mtm: MainThreadMarker,
     on_action: Box<dyn Fn(MenuAction)>,
     /// Latest rows; written into the menu only while it is open.
-    lines: RefCell<Vec<MenuLine>>,
+    lines: RefCell<Vec<MenuRow>>,
     /// The rows currently at the top of the menu, as written by `apply_lines`.
     /// A click reads its action here, by the item's tag.
-    shown: RefCell<Vec<MenuLine>>,
+    shown: RefCell<Vec<MenuRow>>,
     open: Cell<bool>,
 }
 
@@ -93,6 +98,10 @@ define_class!(
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, menu: &NSMenu) {
             self.ivars().open.set(true);
+            // The last menu stretched the panels to its width; start narrow again.
+            for panel in menu.itemArray().iter().filter_map(|i| i.view()) {
+                panel.setFrameSize(NSSize::new(menu_panel::WIDTH, panel.frame().size.height));
+            }
             self.apply_lines(menu);
             (self.ivars().on_action)(MenuAction::MenuOpened);
         }
@@ -113,7 +122,10 @@ define_class!(
             };
             let action = usize::try_from(item.tag())
                 .ok()
-                .and_then(|i| self.ivars().shown.borrow().get(i)?.action.clone());
+                .and_then(|i| match self.ivars().shown.borrow().get(i)? {
+                    MenuRow::Line(line) => line.action.clone(),
+                    _ => None,
+                });
             if let Some(action) = action {
                 (self.ivars().on_action)(action);
             }
@@ -172,56 +184,98 @@ impl Target {
     }
 
     /// Brings the rows above the separator up to date with the latest ones.
-    /// Existing items are updated in place, and only where their row changed,
-    /// so the row under the pointer stays highlighted and unchanged images are
-    /// not rebuilt each second while the menu is open.
+    /// A row about the same thing keeps its item, also when rows above it come
+    /// or go, and is written only where it changed: the row under the pointer
+    /// stays highlighted and unchanged images are not rebuilt each second while
+    /// the menu is open.
     fn apply_lines(&self, menu: &NSMenu) {
         let ivars = self.ivars();
         let lines = ivars.lines.borrow();
         let mut shown = ivars.shown.borrow_mut();
+        for (i, row) in lines.iter().enumerate() {
+            let at = i as isize;
+            let kept = shown[i..].iter().position(|old| same_subject(old, row));
+            for _ in 0..kept.unwrap_or(0) {
+                menu.removeItemAtIndex(at);
+                shown.remove(i);
+            }
+            if let Some(item) = kept.and_then(|_| menu.itemAtIndex(at)) {
+                // It may have moved, and a click finds its row by the tag.
+                item.setTag(at);
+                if shown[i] != *row {
+                    self.write(&item, row, Some(&shown[i]));
+                    shown[i] = row.clone();
+                }
+                continue;
+            }
+            // Complete before it goes in: an open menu drops the subtitle and
+            // badge of an item that gets them later.
+            let item = match row {
+                MenuRow::Separator => NSMenuItem::separatorItem(ivars.mtm),
+                _ => menu_item(ivars.mtm, "", None, ""),
+            };
+            item.setTag(at);
+            self.write(&item, row, None);
+            menu.insertItem_atIndex(&item, at);
+            shown.insert(i, row.clone());
+        }
         for _ in lines.len()..shown.len() {
             menu.removeItemAtIndex(lines.len() as isize);
         }
         shown.truncate(lines.len());
-        for (i, line) in lines.iter().enumerate() {
-            if shown.get(i) == Some(line) {
-                continue;
+    }
+
+    /// Writes the row into its item, which shows `old`.
+    fn write(&self, item: &NSMenuItem, row: &MenuRow, old: Option<&MenuRow>) {
+        match row {
+            MenuRow::Line(line) => {
+                let old = match old {
+                    Some(MenuRow::Line(old)) => Some(old),
+                    _ => None,
+                };
+                self.fill(item, line, old);
             }
-            let row = match menu.itemAtIndex(i as isize).filter(|_| i < shown.len()) {
-                Some(row) => row,
-                None => {
-                    let row = menu_item(ivars.mtm, "", None, "");
-                    menu.insertItem_atIndex(&row, i as isize);
-                    row
-                }
-            };
-            self.fill(&row, i, line);
-            match shown.get_mut(i) {
-                Some(s) => *s = line.clone(),
-                None => shown.push(line.clone()),
-            }
+            MenuRow::Panel(panel) => fill_panel(self.ivars().mtm, item, panel),
+            MenuRow::Separator => {}
         }
     }
 
-    fn fill(&self, row: &NSMenuItem, i: usize, line: &MenuLine) {
-        let title = match &line.trailing {
-            Some(t) => format!("{}\t{t}", line.text),
+    fn fill(&self, row: &NSMenuItem, line: &MenuLine, old: Option<&MenuLine>) {
+        let subtitle = line.subtitle.as_deref();
+        // Subtitles came with macOS 14.4; before it the title says it all.
+        let native = row.respondsToSelector(sel!(setSubtitle:));
+        let title = match subtitle.filter(|_| !native) {
+            Some(s) => format!("{} · {s}", line.text),
             None => line.text.clone(),
         };
         // Never left empty: macOS 26 and later paint an empty item's fallback
         // title "NSMenuItem" (noted by CodexBar, MIT).
         row.setTitle(&NSString::from_str(&title));
-        row.setAttributedTitle(line.trailing.is_some().then(|| columns(&title)).as_deref());
-        row.setImage(
-            line.image
-                .as_ref()
-                .and_then(|m| {
-                    let size = NSSize::new(m.width as f64 / 2.0, m.height as f64 / 2.0);
-                    template_image(&m.rgba, m.width, m.height, size)
-                })
-                .as_deref(),
-        );
-        row.setTag(i as isize);
+        if native {
+            row.setSubtitle(subtitle.map(NSString::from_str).as_deref());
+        }
+        let badge = line.trailing.as_deref().map(|t| {
+            NSMenuItemBadge::initWithString(NSMenuItemBadge::alloc(), &NSString::from_str(t))
+        });
+        row.setBadge(badge.as_deref());
+        // Rebuilt only when it changes, not with every tick of the duration.
+        if old.and_then(|o| o.image.as_ref()) != line.image.as_ref() {
+            let image = line.image.as_ref().and_then(|m| {
+                let size = NSSize::new(m.width as f64 / 2.0, m.height as f64 / 2.0);
+                template_image(&m.rgba, m.width, m.height, size)
+            });
+            if let Some(image) = &image {
+                image.setTemplate(false);
+                // macOS 27 hides menu images unless told otherwise.
+                // ponytail: raw selector, use the binding once objc2-app-kit has it.
+                if row.respondsToSelector(sel!(setPreferredImageVisibility:)) {
+                    const VISIBLE: isize = 1;
+                    // SAFETY: the property is an NSInteger enum, and it exists here.
+                    let () = unsafe { msg_send![row, setPreferredImageVisibility: VISIBLE] };
+                }
+            }
+            row.setImage(image.as_deref());
+        }
         let clickable = line.action.is_some();
         // SAFETY: Target implements menuRow:, and the menu holds its target weakly
         // while StatusItem keeps it alive.
@@ -233,37 +287,23 @@ impl Target {
     }
 }
 
-/// The menu font with monospaced digits and a right tab stop at [`TRAILING_AT`].
-fn columns(title: &str) -> Retained<NSAttributedString> {
-    let size = NSFont::menuFontOfSize(0.0).pointSize();
-    // SAFETY: an immutable AppKit constant.
-    let weight = unsafe { NSFontWeightRegular };
-    let font = NSFont::monospacedDigitSystemFontOfSize_weight(size, weight);
-    let style = NSMutableParagraphStyle::new();
-    // SAFETY: an empty options dictionary is valid.
-    let tab = unsafe {
-        NSTextTab::initWithTextAlignment_location_options(
-            NSTextTab::alloc(),
-            NSTextAlignment::Right,
-            TRAILING_AT,
-            &NSDictionary::new(),
-        )
-    };
-    style.setTabStops(Some(&NSArray::from_retained_slice(&[tab])));
-    // SAFETY: immutable AppKit constants, each with a value of the type it names.
-    let attrs = unsafe {
-        NSDictionary::<NSString, AnyObject>::from_slices(
-            &[NSFontAttributeName, NSParagraphStyleAttributeName],
-            &[&*font as &AnyObject, &*style as &AnyObject],
-        )
-    };
-    // SAFETY: the attributes are of the types their keys require.
-    unsafe {
-        NSAttributedString::initWithString_attributes(
-            NSAttributedString::alloc(),
-            &NSString::from_str(title),
-            Some(&attrs),
-        )
+/// Lines with the same action, panels with the same symbol, or separators.
+fn same_subject(a: &MenuRow, b: &MenuRow) -> bool {
+    match (a, b) {
+        (MenuRow::Line(a), MenuRow::Line(b)) => a.action == b.action,
+        (MenuRow::Panel(a), MenuRow::Panel(b)) => a.symbol == b.symbol,
+        _ => std::mem::discriminant(a) == std::mem::discriminant(b),
+    }
+}
+
+/// Puts the panel in the item, in its existing view when it has one.
+fn fill_panel(mtm: MainThreadMarker, item: &NSMenuItem, panel: &MenuPanel) {
+    // Not shown, but the menu is made wide enough for it: keep it short.
+    item.setTitle(&NSString::from_str(&panel.title));
+    item.setEnabled(false);
+    match item.view().and_then(|v| v.downcast::<PanelView>().ok()) {
+        Some(view) => view.set(panel),
+        None => item.setView(Some(&PanelView::new(mtm, panel))),
     }
 }
 
@@ -419,7 +459,7 @@ impl StatusItem {
 
     /// Replaces the rows above the separator. They are written into the menu
     /// when it opens, and live while it stays open.
-    pub fn set_lines(&self, lines: &[MenuLine]) {
+    pub fn set_lines(&self, lines: &[MenuRow]) {
         let target = &self.target;
         if *target.ivars().lines.borrow() == lines {
             return;
@@ -534,28 +574,40 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::menu_panel::PanelRow;
 
-    /// Title, displayed title, enabled, clickable, image size in points, tag.
-    fn dump(menu: &NSMenu, rows: usize) -> Vec<String> {
-        (0..rows as isize)
-            .map(|i| {
-                let item = menu.itemAtIndex(i).unwrap();
-                let shown = item.attributedTitle().map_or("plain".into(), |a| {
-                    format!("attributed {:?}", a.string().to_string())
-                });
-                let image = item
-                    .image()
-                    .map(|m| format!("{}x{} pt", m.size().width, m.size().height));
-                format!(
-                    "{:?} | {shown} | enabled {} | action {} | image {} | tag {}",
-                    item.title().to_string(),
-                    item.isEnabled(),
-                    item.action().is_some(),
-                    image.as_deref().unwrap_or("none"),
-                    item.tag()
-                )
-            })
-            .collect()
+    /// Title, subtitle, badge, enabled, clickable, image size in points, tag.
+    fn dump(item: &NSMenuItem) -> String {
+        let image = item
+            .image()
+            .map(|m| format!("{}x{} pt", m.size().width, m.size().height));
+        format!(
+            "{} | {:?} | {:?} | enabled {} | action {} | image {} | tag {}",
+            item.title(),
+            item.subtitle().map(|s| s.to_string()),
+            item.badge()
+                .and_then(|b| b.stringValue())
+                .map(|s| s.to_string()),
+            item.isEnabled(),
+            item.action().is_some(),
+            image.as_deref().unwrap_or("none"),
+            item.tag()
+        )
+    }
+
+    fn panel(value: &str, rows: usize) -> MenuPanel {
+        let row = PanelRow {
+            label: "5h".into(),
+            value: "62%".into(),
+            meter: None,
+        };
+        MenuPanel {
+            symbol: "cpu",
+            title: "Output".into(),
+            value: value.into(),
+            rows: vec![row; rows],
+            chart: None,
+        }
     }
 
     #[test]
@@ -570,98 +622,92 @@ mod tests {
         let target = Target::new(mtm, Box::new(move |a| sink.borrow_mut().push(a)));
         let menu = NSMenu::new(mtm);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let image = MenuImage {
-            rgba: vec![0; 80 * 20 * 4],
-            width: 80,
-            height: 20,
+        let session = |id: &str, trailing: &str| {
+            MenuRow::Line(MenuLine {
+                text: "api".into(),
+                subtitle: Some("Codex · Waiting".into()),
+                trailing: Some(trailing.into()),
+                image: Some(MenuImage {
+                    rgba: vec![0; 80 * 48 * 4],
+                    width: 80,
+                    height: 48,
+                }),
+                action: Some(MenuAction::OpenSession(id.into())),
+            })
         };
-        let rows = vec![
-            MenuLine {
-                text: "Updated just now".into(),
-                ..MenuLine::default()
-            },
-            MenuLine {
-                text: "Codex 5h · 62% used".into(),
-                image: Some(image),
-                ..MenuLine::default()
-            },
-            MenuLine {
-                text: "◆  api · Codex · Waiting".into(),
-                trailing: Some("46m 00s".into()),
-                action: Some(MenuAction::OpenSession("codex/s1".into())),
-                ..MenuLine::default()
-            },
-        ];
-        *target.ivars().lines.borrow_mut() = rows;
-        target.apply_lines(&menu);
-        let first = dump(&menu, 3);
-        println!("{}", first.join("\n"));
-        assert_eq!(
-            first,
-            [
-                r#""Updated just now" | plain | enabled false | action false | image none | tag 0"#,
-                r#""Codex 5h · 62% used" | plain | enabled false | action false | image 40x10 pt | tag 1"#,
-                r#""◆  api · Codex · Waiting\t46m 00s" | attributed "◆  api · Codex · Waiting\t46m 00s" | enabled true | action true | image none | tag 2"#,
-            ]
-        );
+        let show = |rows: Vec<MenuRow>| {
+            *target.ivars().lines.borrow_mut() = rows;
+            target.apply_lines(&menu);
+        };
+        let at = |i| menu.itemAtIndex(i).unwrap();
+        show(vec![
+            MenuRow::Panel(panel("1", 1)),
+            MenuRow::Separator,
+            session("codex/s1", "46m 00s"),
+        ]);
         assert_eq!(menu.numberOfItems(), 4, "three rows above the separator");
-        let session = menu.itemAtIndex(2).unwrap();
+        assert_eq!(at(0).title().to_string(), "Output");
+        assert!(!at(0).isEnabled());
+        assert!(at(1).isSeparatorItem());
+        assert_eq!(
+            dump(&at(2)),
+            r#"api | Some("Codex · Waiting") | Some("46m 00s") | enabled true | action true | image 40x24 pt | tag 2"#
+        );
+        let item = at(2);
         // SAFETY: Target implements menuRow:, which takes the clicked item.
-        let () = unsafe { msg_send![&*target, menuRow: &*session] };
-        assert_eq!(
-            *clicked.borrow(),
-            [MenuAction::OpenSession("codex/s1".into())]
-        );
+        let () = unsafe { msg_send![&*target, menuRow: &*item] };
+        let opened = |id: &str| MenuAction::OpenSession(id.into());
+        assert_eq!(*clicked.borrow(), [opened("codex/s1")]);
         // New rows not yet written: a click still opens what the item shows.
-        target.ivars().lines.borrow_mut()[2].action = Some(MenuAction::OpenDashboard);
-        let () = unsafe { msg_send![&*target, menuRow: &*session] };
-        assert_eq!(
-            clicked.borrow()[1],
-            MenuAction::OpenSession("codex/s1".into())
-        );
-        target.ivars().lines.borrow_mut()[2].action =
-            Some(MenuAction::OpenSession("codex/s1".into()));
-        // Unchanged rows are left alone: the bar keeps its image object.
-        let bar = menu.itemAtIndex(1).unwrap().image().unwrap();
-        target.apply_lines(&menu);
-        let again = menu.itemAtIndex(1).unwrap().image().unwrap();
-        assert!(std::ptr::eq(&*bar, &*again), "not rebuilt");
+        target.ivars().lines.borrow_mut()[2] = session("codex/s2", "46m 00s");
+        let () = unsafe { msg_send![&*target, menuRow: &*item] };
+        assert_eq!(clicked.borrow()[1], opened("codex/s1"));
 
-        // Fewer rows: the same items are reused, the extra one removed.
-        *target.ivars().lines.borrow_mut() = vec![MenuLine {
-            text: "Data collection stopped".into(),
-            ..MenuLine::default()
-        }];
-        target.apply_lines(&menu);
-        let kept = menu.itemAtIndex(0).unwrap();
+        // A tick: same items, same view (grown by a row) and same image object.
+        let (view, image) = (at(0).view().unwrap(), at(2).image().unwrap());
+        let height = view.frame().size.height;
+        show(vec![
+            MenuRow::Panel(panel("2", 2)),
+            MenuRow::Separator,
+            session("codex/s1", "46m 01s"),
+        ]);
+        assert!(std::ptr::eq(&*view, &*at(0).view().unwrap()));
+        assert!(view.frame().size.height > height);
+        assert!(std::ptr::eq(&*image, &*at(2).image().unwrap()));
+        assert_eq!(
+            at(2).badge().unwrap().stringValue().unwrap().to_string(),
+            "46m 01s"
+        );
+
+        // Another session gets a new item rather than the old one's.
+        let item = at(2);
+        show(vec![
+            MenuRow::Panel(panel("2", 2)),
+            MenuRow::Separator,
+            session("codex/s2", "1m 00s"),
+        ]);
+        assert_eq!(menu.numberOfItems(), 4);
+        assert!(!std::ptr::eq(&*item, &*at(2)));
+
+        // A session above it comes and goes: its item stays, and clicks still find it.
+        let item = at(2);
+        let one = |id| vec![MenuRow::Separator, session(id, "1m 00s")];
+        let two = [session("codex/new", "1s"), session("codex/s2", "1m 00s")];
+        show([vec![MenuRow::Separator], two.to_vec()].concat());
+        assert_eq!(menu.numberOfItems(), 4);
+        assert!(std::ptr::eq(&*item, &*at(2)));
+        show(one("codex/s2"));
+        assert_eq!(menu.numberOfItems(), 3);
+        assert!(std::ptr::eq(&*item, &*at(1)));
+        let () = unsafe { msg_send![&*target, menuRow: &*item] };
+        assert_eq!(clicked.borrow()[2], opened("codex/s2"));
+
+        // A row of another kind replaces the item; extra ones are removed.
+        show(vec![session("codex/s1", "1h 00m")]);
         assert_eq!(menu.numberOfItems(), 2);
-        assert_eq!(
-            dump(&menu, 1),
-            [
-                r#""Data collection stopped" | plain | enabled false | action false | image none | tag 0"#
-            ]
-        );
-        target.apply_lines(&menu);
-        assert!(
-            std::ptr::eq(&*kept, &*menu.itemAtIndex(0).unwrap()),
-            "updated in place"
-        );
-    }
-
-    #[test]
-    fn the_longest_session_row_ends_before_the_duration_column() {
-        use objc2_app_kit::NSAttributedStringNSStringDrawing;
-        // The app's longest row: a name cut to 16 characters (the app's cap),
-        // the longest agent and state names, and wide letters.
-        let text = "◆  WWagentpulse-g… · Claude Code · Waiting";
-        let width = columns(text).size().width;
-        // Room for a gap and a right-aligned "23h 59m" before the tab stop.
-        let duration = columns("23h 59m").size().width;
-        println!("longest row: {width:.1} pt + {duration:.1} pt duration, tab at {TRAILING_AT} pt");
-        assert!(
-            width + 12.0 + duration <= TRAILING_AT,
-            "{width} + {duration} overflows {TRAILING_AT}"
-        );
+        assert!(at(0).view().is_none());
+        assert!(at(0).isEnabled());
+        assert!(at(1).isSeparatorItem(), "the menu's own separator stays");
     }
 
     #[test]

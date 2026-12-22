@@ -6,6 +6,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use agentpulse_core::{Provider, RateLimits, RateWindow};
+use agentpulse_platform_macos::MenuColor;
 use agentpulse_storage::UsageGroup;
 use chrono::{DateTime, Local, Offset, TimeZone};
 use gpui::{
@@ -848,6 +849,14 @@ pub(super) fn limit_color(p: Provider, pct: f64, stale: bool, t: Theme) -> u32 {
         t.waiting
     } else {
         agent_color(p, t)
+    }
+}
+
+/// The same colours for the menu bar's menu.
+pub(crate) fn menu_limit_color(p: Provider, pct: f64, stale: bool) -> MenuColor {
+    MenuColor {
+        light: limit_color(p, pct, stale, super::LIGHT),
+        dark: limit_color(p, pct, stale, super::DARK),
     }
 }
 

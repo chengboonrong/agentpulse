@@ -129,7 +129,7 @@ paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple
   Dock when it moves or hides, and lets clicks on its empty sky through to the windows
   underneath.
 - Lives in the menu bar: a cat that follows overall activity, the number of active agents,
-  and a menu with today's figures. Close the window (⌘W) to keep collecting and syncing
+  and a menu with your sessions, today's figures and plan limits. Close the window (⌘W) to keep collecting and syncing
   with paired phones in the background. Reopen it from the menu bar or Dock. Quit (⌘Q)
   stops collection and sync.
 - Small and medium desktop widgets (see [macos/README.md](macos/README.md)). The widget's cat

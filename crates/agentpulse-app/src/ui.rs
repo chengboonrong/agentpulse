@@ -2,7 +2,7 @@
 //! over the hub's latest snapshot, and the Appearance and Settings screens. Closing
 //! it does not quit; the menu bar item and the Dock icon reopen it.
 
-mod charts;
+pub(crate) mod charts;
 pub(crate) mod timeseries;
 
 use std::collections::HashMap;
@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 
 use agentpulse_animation::{CatAnimator, CatState, Ink, Look, Motion, SPRINT_ON, Sprite, frames};
 use agentpulse_core::{AgentSession, ProcessIdentity, Provider, SessionStatus};
-use agentpulse_platform_macos::{MainThreadMarker, MenuAction, StatusItem, TouchBarItem};
+use agentpulse_platform_macos::{
+    MainThreadMarker, MenuAction, MenuColor, StatusItem, TouchBarItem,
+};
 #[cfg(feature = "screenshot")]
 use anyhow::Context as _;
 use gpui::{
@@ -420,6 +422,12 @@ const DARK: Theme = Theme {
     dot_ended: 0x524F59,
     series_claude: 0xF0A070,
     series_codex: 0x95A4F0,
+};
+
+/// Working, for the menu bar's menu.
+pub(crate) const MENU_WORK: MenuColor = MenuColor {
+    light: LIGHT.dot_work,
+    dark: DARK.dot_work,
 };
 
 impl Theme {
