@@ -12,7 +12,10 @@ from __future__ import annotations
 import json
 import plistlib
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REQUIRED_LANGUAGES = ("en", "zh-Hans", "zh-Hant", "ja", "ms")
@@ -28,8 +31,12 @@ FORMAT_SPEC_RE = re.compile(
 UNTRANSLATED_LITERALS = {
     "AgentPulse",
     "—",
-    "%lld%%",
 }
+
+# Wire fields from widget_export.rs that must pass through LocaleFormat before display.
+RAW_WIRE_INTERP_RE = re.compile(
+    r"\\\((?![^)]*\bLocaleFormat\.)[^)]*(?:\.today\.(?:cost|tokens)|\.outputRate|\b(?:session|s)\.(?:cost|tokens))\b[^)]*\)"
+)
 
 
 def extract_placeholders(text: str) -> tuple[dict[int, str], list[str]]:
@@ -329,25 +336,27 @@ def extract_ios_swift_keys(ios_dir: Path) -> list[tuple[Path, int, str, str]]:
     return found
 
 
-def check_metadata(ios_dir: Path) -> list[str]:
+def check_metadata(ios_dir: Path, repo_root: Path) -> list[str]:
     errors: list[str] = []
-    project_yml = (ios_dir / "project.yml").read_text(encoding="utf-8")
-    m = re.search(r"knownRegions:\s*\[([^\]]+)\]", project_yml)
-    if not m:
-        errors.append("ios/project.yml: missing knownRegions")
-    else:
-        regions = {r.strip() for r in m.group(1).split(",")}
-        for lang in REQUIRED_LANGUAGES:
-            if lang not in regions:
-                errors.append(f"ios/project.yml: knownRegions missing {lang!r}")
+    for yml_rel in ("ios/project.yml", "macos/project.yml"):
+        project_yml = (repo_root / yml_rel).read_text(encoding="utf-8")
+        m = re.search(r"knownRegions:\s*\[([^\]]+)\]", project_yml)
+        if not m:
+            errors.append(f"{yml_rel}: missing knownRegions")
+        else:
+            regions = {r.strip() for r in m.group(1).split(",")}
+            for lang in REQUIRED_LANGUAGES:
+                if lang not in regions:
+                    errors.append(f"{yml_rel}: knownRegions missing {lang!r}")
 
     for plist_rel in (
-        "App/Info.plist",
-        "Widget/Info.plist",
-        "Notifications/Info.plist",
-        "WatchWidget/Info.plist",
+        "ios/App/Info.plist",
+        "ios/Widget/Info.plist",
+        "ios/Notifications/Info.plist",
+        "ios/WatchWidget/Info.plist",
+        "macos/Widgets/Info.plist",
     ):
-        plist_path = ios_dir / plist_rel
+        plist_path = repo_root / plist_rel
         with plist_path.open("rb") as f:
             plist = plistlib.load(f)
         locs = set(plist.get("CFBundleLocalizations", []))
@@ -357,16 +366,130 @@ def check_metadata(ios_dir: Path) -> list[str]:
                     f"{plist_path}: CFBundleLocalizations missing {lang!r}"
                 )
 
+    ios_project_yml = (ios_dir / "project.yml").read_text(encoding="utf-8")
     info_catalog = json.loads(
         (ios_dir / "App/InfoPlist.xcstrings").read_text(encoding="utf-8")
     )
     info_strings = info_catalog.get("strings", {})
-    for usage_key in re.findall(r"INFOPLIST_KEY_(NS\w+UsageDescription):", project_yml):
+    for usage_key in re.findall(r"INFOPLIST_KEY_(NS\w+UsageDescription):", ios_project_yml):
         if usage_key not in info_strings:
             errors.append(
                 f"ios/App/InfoPlist.xcstrings: missing permission prompt {usage_key!r}"
             )
     return errors
+
+
+def check_locale_formatting_usage(repo_root: Path) -> list[str]:
+    """Ensure shared LocaleFormat is single-sourced and wire strings are not rendered raw."""
+    errors: list[str] = []
+    shared_formatter = repo_root / "macos/Shared/LocaleFormat.swift"
+    duplicate_formatter = repo_root / "ios/App/LocaleFormat.swift"
+    if not shared_formatter.is_file():
+        errors.append("missing shared formatter: macos/Shared/LocaleFormat.swift")
+    if duplicate_formatter.exists():
+        errors.append("duplicate formatter found: ios/App/LocaleFormat.swift (use macos/Shared/LocaleFormat.swift)")
+
+    for root in (repo_root / "ios", repo_root / "macos/Shared"):
+        for swift_file in sorted(root.rglob("*.swift")):
+            if swift_file.name in {"Fixtures.swift", "LocaleFormat.swift", "Payload.swift"}:
+                continue
+            lines = swift_file.read_text(encoding="utf-8").splitlines()
+            cleaned = "\n".join(
+                "" if line.lstrip().startswith("//") else line for line in lines
+            )
+            for m in LOCALIZED_CALL_RE.finditer(cleaned):
+                quote_idx = m.end() - 1
+                raw, _ = scan_swift_string_literal(cleaned, quote_idx)
+                if RAW_WIRE_INTERP_RE.search(raw):
+                    line_no = cleaned.count("\n", 0, m.start()) + 1
+                    errors.append(
+                        f"{swift_file}:{line_no}: raw wire value interpolated in UI string "
+                        f"without LocaleFormat: {raw!r}"
+                    )
+    return errors
+
+
+LOCALE_FORMAT_HARNESS = r"""
+import Foundation
+
+func check(_ cond: Bool, _ msg: String) {
+    if !cond {
+        FileHandle.standardError.write(Data("FAIL: \(msg)\n".utf8))
+        exit(1)
+    }
+}
+
+let locales = ["en_US", "zh_Hans_CN", "zh_Hans_MY", "zh_Hant_TW", "ja_JP", "ms_MY", "de_DE", "tr_TR"]
+
+for id in locales {
+    let loc = Locale(identifier: id)
+
+    // Passthrough for unavailable and unknown values.
+    check(LocaleFormat.cost("—", locale: loc) == "—", "\(id) cost dash")
+    check(LocaleFormat.cost("free", locale: loc) == "free", "\(id) cost unknown")
+    check(LocaleFormat.tokens("—", locale: loc) == "—", "\(id) tokens dash")
+    check(LocaleFormat.tokens("n/a", locale: loc) == "n/a", "\(id) tokens unknown")
+    check(LocaleFormat.outputRate("—", locale: loc) == "—", "\(id) rate dash")
+
+    // Costs always format in USD with locale conventions, preserving prefixes/suffixes.
+    let expected640 = Decimal(string: "6.40")!.formatted(.currency(code: "USD").locale(loc))
+    let expected001 = Decimal(string: "0.01")!.formatted(.currency(code: "USD").locale(loc))
+    let expected124 = Decimal(string: "1.24")!.formatted(.currency(code: "USD").locale(loc))
+    let expected1234 = Decimal(string: "1234.50")!.formatted(.currency(code: "USD").locale(loc))
+    check(LocaleFormat.cost("$6.40", locale: loc) == expected640, "\(id) $6.40")
+    check(LocaleFormat.cost("≈ $6.40", locale: loc) == "≈ \(expected640)", "\(id) approx $6.40")
+    check(LocaleFormat.cost("≈ <$0.01", locale: loc) == "≈ <\(expected001)", "\(id) approx <$0.01")
+    check(LocaleFormat.cost("$1.24 +?", locale: loc) == "\(expected124) +?", "\(id) $1.24 +?")
+    check(LocaleFormat.cost("$1234.50", locale: loc) == expected1234, "\(id) $1234.50")
+
+    // Tokens format with locale compact notation and up to 3 significant digits.
+    for (raw, val) in [("0", 0.0), ("950", 950.0), ("1.2K", 1200.0), ("380k", 380_000.0), ("2.1M", 2_100_000.0), ("104M", 104_000_000.0), ("1.5B", 1_500_000_000.0), ("1.0T", 1_000_000_000_000.0)] {
+        let expected = val.formatted(.number.notation(.compactName).precision(.significantDigits(1...3)).locale(loc))
+        check(LocaleFormat.tokens(raw, locale: loc) == expected, "\(id) tokens \(raw)")
+    }
+}
+
+// Spot-check concrete locale expectations across shipped and non-US locales.
+check(LocaleFormat.cost("≈ $6.40", locale: Locale(identifier: "en_US")) == "≈ $6.40", "en_US cost")
+check(LocaleFormat.cost("≈ $6.40", locale: Locale(identifier: "zh_Hans_MY")) == "≈ US$6.40", "zh_Hans_MY cost")
+check(LocaleFormat.cost("≈ $6.40", locale: Locale(identifier: "ms_MY")) == "≈ USD6.40", "ms_MY cost")
+check(LocaleFormat.cost("≈ $6.40", locale: Locale(identifier: "de_DE")).contains("6,40"), "de_DE decimal comma")
+check(LocaleFormat.tokens("2.1M", locale: Locale(identifier: "en_US")) == "2.1M", "en_US tokens")
+check(LocaleFormat.tokens("2.1M", locale: Locale(identifier: "zh_Hans_MY")) == "210万", "zh_Hans_MY tokens 2.1M")
+check(LocaleFormat.tokens("104M", locale: Locale(identifier: "zh_Hans_MY")) == "1.04亿", "zh_Hans_MY tokens 104M")
+check(LocaleFormat.tokens("2.1M", locale: Locale(identifier: "ms_MY")) == "2.1J", "ms_MY tokens 2.1M")
+check(LocaleFormat.tokens("2.1M", locale: Locale(identifier: "de_DE")).contains("2,1"), "de_DE tokens decimal comma")
+check(LocaleFormat.outputRate("38.0 tok/s", locale: Locale(identifier: "de_DE")).contains("38,0"), "de_DE outputRate decimal comma")
+check(LocaleFormat.outputRate("38 tok/s", locale: Locale(identifier: "en_US")).contains("38"), "en_US outputRate")
+"""
+
+
+def check_locale_format_behavior(repo_root: Path) -> list[str]:
+    """Compile and run LocaleFormat checks against macos/Shared/LocaleFormat.swift."""
+    formatter = repo_root / "macos/Shared/LocaleFormat.swift"
+    if not formatter.is_file():
+        return []
+    swiftc = shutil.which("swiftc")
+    if not swiftc:
+        if sys.platform == "darwin":
+            return ["swiftc not found; cannot verify LocaleFormat behavior"]
+        return []
+    with tempfile.TemporaryDirectory(prefix="agentpulse-locale-check-") as tmp:
+        tmp_path = Path(tmp)
+        main_swift = tmp_path / "main.swift"
+        binary = tmp_path / "locale-check"
+        main_swift.write_text(LOCALE_FORMAT_HARNESS, encoding="utf-8")
+        comp = subprocess.run(
+            [swiftc, str(formatter), str(main_swift), "-o", str(binary)],
+            capture_output=True,
+            text=True,
+        )
+        if comp.returncode != 0:
+            return [f"failed to compile LocaleFormat check: {comp.stderr.strip()}"]
+        run = subprocess.run([str(binary)], capture_output=True, text=True)
+        if run.returncode != 0:
+            return [f"LocaleFormat check failed: {run.stderr.strip()}"]
+    return []
 
 
 def main() -> int:
@@ -406,7 +529,11 @@ def main() -> int:
             )
 
     # 3. Verify XcodeGen regions, Info.plist localizations, and permission prompts.
-    errors.extend(check_metadata(ios_dir))
+    errors.extend(check_metadata(ios_dir, repo_root))
+
+    # 4. Verify shared LocaleFormat usage and locale formatting behavior.
+    errors.extend(check_locale_formatting_usage(repo_root))
+    errors.extend(check_locale_format_behavior(repo_root))
 
     if errors:
         print("iOS localization check FAILED:", file=sys.stderr)

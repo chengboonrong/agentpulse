@@ -172,9 +172,7 @@ extension WidgetPayload.Today {
 
 extension WidgetPayload {
     var localizedOutputRate: String {
-        guard outputRate.hasSuffix(" tok/s") else { return outputRate }
-        let rate = String(outputRate.dropLast(6))
-        return String(localized: "\(rate) tok/s")
+        LocaleFormat.outputRate(outputRate)
     }
 }
 

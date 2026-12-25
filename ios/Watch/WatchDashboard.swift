@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WatchDashboard: View {
     let snapshot: WatchSnapshot
+    @Environment(\.locale) private var locale
 
     var body: some View {
         NavigationStack {
@@ -49,7 +50,7 @@ struct WatchDashboard: View {
             }
             Text("\(payload.agents.active) working")
             Text("\(payload.agents.idle) idle")
-            Text("\(payload.today.cost) today").font(.caption).foregroundStyle(.secondary)
+            Text("\(LocaleFormat.cost(payload.today.cost, locale: locale)) today").font(.caption).foregroundStyle(.secondary)
             Text("Updated \(Text(payload.generatedAt, style: .relative)) ago")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
