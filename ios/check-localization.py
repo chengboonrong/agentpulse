@@ -28,6 +28,7 @@ FORMAT_SPEC_RE = re.compile(
 UNTRANSLATED_LITERALS = {
     "AgentPulse",
     "—",
+    "%lld%%",
 }
 
 
@@ -386,12 +387,15 @@ def main() -> int:
     )
     errors.extend(e)
 
-    # 2. Verify every localized string literal in ios/ Swift code exists in its table.
+    # 2. Verify every localized string literal in ios/ and shared macos/Shared/ Swift code
+    #    compiled by iOS targets exists in its table.
     catalogs = {
         "Localizable": shared_strings,
         "Phone": phone_strings,
     }
-    swift_keys = extract_ios_swift_keys(ios_dir)
+    swift_keys = extract_ios_swift_keys(ios_dir) + extract_ios_swift_keys(
+        repo_root / "macos/Shared"
+    )
     for swift_file, line_no, table, key in swift_keys:
         if table not in catalogs:
             errors.append(f"{swift_file}:{line_no}: unknown string table {table!r} for {key!r}")

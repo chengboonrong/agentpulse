@@ -47,7 +47,7 @@ enum LocaleFormat {
             value = n
         }
         guard value.isFinite, value >= 0 else { return raw }
-        return value.formatted(.number.notation(.compactName).locale(locale))
+        return value.formatted(.number.notation(.compactName).precision(.significantDigits(1...3)).locale(locale))
     }
 
     /// `"38 tok/s"`, `"38.0 tok/s"` → locale number with localized unit.
