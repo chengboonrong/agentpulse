@@ -886,7 +886,7 @@ impl Pattern {
             Pattern::Point(p) => bsw.then(|| point(p)),
             Pattern::Birman(_) if bs && r.paw(fy) => Some(WHITE),
             Pattern::Birman(p) => bsw.then(|| point(p)),
-            Pattern::Spots(spot) => bs.then(|| {
+            Pattern::Spots(spot) => bs.then_some({
                 if (x * 3 + y * 5) % 7 == 0 || ((x + 2) * 5 + y * 3) % 11 == 0 {
                     spot
                 } else {
@@ -898,7 +898,7 @@ impl Pattern {
                 v if v > 0.62 => rim,
                 _ => body,
             }),
-            Pattern::Ticked(tick) => bs.then(|| if (x + y) % 2 == 0 { tick } else { body }),
+            Pattern::Ticked(tick) => bs.then_some(if (x + y) % 2 == 0 { tick } else { body }),
             Pattern::Stars { star, nebula } => bs.then(|| {
                 if hash(x, y, 11) > 0.9 {
                     star

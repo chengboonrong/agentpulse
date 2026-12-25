@@ -573,7 +573,11 @@ fn cache_share(d: &Day) -> Option<f64> {
         .fold((0u64, 0u64), |(r, a), u| {
             (r + u.cache_read, a + u.input + u.cache_write + u.cache_read)
         });
-    (all > 0).then(|| read as f64 / all as f64)
+    if all == 0 {
+        None
+    } else {
+        Some(read as f64 / all as f64)
+    }
 }
 
 fn cache(u: &UsageCharts, t: Theme) -> Div {
