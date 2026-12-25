@@ -103,14 +103,14 @@ struct PressStyle: ButtonStyle {
 /// A 46pt round header button: card fill, 1px border, muted icon. It grows with Dynamic
 /// Type up to xxxLarge, as system bar buttons do; beyond that the Large Content Viewer.
 struct RoundButton: View {
-    let title: LocalizedStringKey
+    let title: LocalizedStringResource
     let systemImage: String
     let action: () -> Void
     @ScaledMetric(relativeTo: .body) private var side = 46.0
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
+            Label { Text(title) } icon: { Image(systemName: systemImage) }
                 .labelStyle(.iconOnly)
                 .scaledFont(16, .semibold)
                 .foregroundStyle(Theme.muted)
@@ -128,7 +128,7 @@ struct RoundButton: View {
 /// buttons at the right.
 struct ScreenHeader<Subtitle: View, Trailing: View>: View {
     let title: String
-    var back: (title: LocalizedStringKey, action: () -> Void)? = nil
+    var back: (title: LocalizedStringResource, action: () -> Void)? = nil
     @ViewBuilder var subtitle: Subtitle
     @ViewBuilder var trailing: Trailing
 
@@ -160,13 +160,13 @@ struct ScreenHeader<Subtitle: View, Trailing: View>: View {
 }
 
 extension ScreenHeader where Trailing == EmptyView {
-    init(title: String, back: (title: LocalizedStringKey, action: () -> Void)? = nil, @ViewBuilder subtitle: () -> Subtitle) {
+    init(title: String, back: (title: LocalizedStringResource, action: () -> Void)? = nil, @ViewBuilder subtitle: () -> Subtitle) {
         self.init(title: title, back: back, subtitle: subtitle, trailing: { EmptyView() })
     }
 }
 
 extension ScreenHeader where Subtitle == EmptyView, Trailing == EmptyView {
-    init(title: String, back: (title: LocalizedStringKey, action: () -> Void)? = nil) {
+    init(title: String, back: (title: LocalizedStringResource, action: () -> Void)? = nil) {
         self.init(title: title, back: back, subtitle: { EmptyView() }, trailing: { EmptyView() })
     }
 }
@@ -363,10 +363,24 @@ struct ChevronLabel: View {
     var value: String? = nil
 
     var body: some View {
-        HStack {
-            title.foregroundStyle(Theme.ink)
-            Spacer()
-            if let value { Text(value).foregroundStyle(Theme.muted).lineLimit(1) }
+        HStack(spacing: 8) {
+            if let value {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        title.foregroundStyle(Theme.ink).fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 12)
+                        Text(value).foregroundStyle(Theme.muted).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        title.foregroundStyle(Theme.ink)
+                        Text(value).foregroundStyle(Theme.muted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                title.foregroundStyle(Theme.ink)
+                Spacer()
+            }
             Image(systemName: "chevron.right")
                 .scaledFont(13, .semibold)
                 .foregroundStyle(Theme.muted)

@@ -10,7 +10,7 @@ struct NotificationsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                ScreenHeader(title: String(localized: "Notifications"), back: ("Settings", { dismiss() }))
+                ScreenHeader(title: String(localized: "Notifications"), back: (LocalizedStringResource("Settings", table: "Phone"), { dismiss() }))
                     .padding(.horizontal, -20)
                 if model.notificationStatus == .notDetermined {
                     CardSection {

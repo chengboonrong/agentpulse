@@ -252,11 +252,12 @@ struct MacView: View {
 
     @ViewBuilder
     private func metrics(_ p: WidgetPayload) -> some View {
-        metric("Tokens", p.today.tokens)
-        metric(LocalizedStringKey("Est. cost"), p.today.cost, table: "Phone")
+        let formattedCost = LocaleFormat.cost(p.today.cost)
+        metric("Tokens", LocaleFormat.tokens(p.today.tokens))
+        metric(LocalizedStringKey("Est. cost"), formattedCost, table: "Phone")
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(p.today.cost == "—" ? String(localized: "Cost unavailable") : String(localized: "Cost \(p.today.cost), estimate"))
-        metric(LocalizedStringKey("Output"), p.localizedOutputRate, table: "Phone")
+            .accessibilityLabel(p.today.cost == "—" ? String(localized: "Cost unavailable") : String(localized: "Cost \(formattedCost), estimate"))
+        metric(LocalizedStringKey("Output"), LocaleFormat.outputRate(p.outputRate), table: "Phone")
     }
 
     private func metric(_ label: LocalizedStringKey, _ value: String, table: String? = nil) -> some View {
@@ -337,11 +338,11 @@ private struct SessionRow: View {
     }
 
     @ViewBuilder private var meta: some View {
-        Text("\(session.tokens) tokens", tableName: "Phone")
+        Text("\(LocaleFormat.tokens(session.tokens)) tokens", tableName: "Phone")
         if session.cost == "—" {
             Text(session.cost)
         } else {
-            Text("\(session.cost) est.", tableName: "Phone")
+            Text("\(LocaleFormat.cost(session.cost)) est.", tableName: "Phone")
         }
         if let ms = session.startedAtMs {
             Text(Date(timeIntervalSince1970: Double(ms) / 1000), style: .timer)
@@ -356,13 +357,16 @@ extension WidgetPayload.Session {
     /// A session card for VoiceOver after its project name: status, model, tokens, cost
     /// and how long it has run.
     var accessibilitySummary: String {
+        let formattedTokens = LocaleFormat.tokens(tokens)
+        let formattedCost = LocaleFormat.cost(cost)
         var parts = [
-            Palette(.light).ribbon(status).1, model, String(localized: "\(tokens) tokens", table: "Phone"),
-            cost == "—" ? String(localized: "Cost unavailable") : String(localized: "Cost \(cost), estimate"),
+            Palette(.light).ribbon(status).1, model, String(localized: "\(formattedTokens) tokens", table: "Phone"),
+            cost == "—" ? String(localized: "Cost unavailable") : String(localized: "Cost \(formattedCost), estimate"),
         ]
         if let ms = startedAtMs {
             let running = Duration.seconds(max(0, Date.now.timeIntervalSince1970 - Double(ms) / 1000))
-            parts.append("\(String(localized: "Running for")) \(running.formatted(.units(allowed: [.hours, .minutes], width: .wide)))")
+            let formattedDuration = running.formatted(.units(allowed: [.hours, .minutes], width: .wide))
+            parts.append(String(localized: "Running for \(formattedDuration)", table: "Phone"))
         }
         return parts.joined(separator: ", ")
     }
@@ -388,9 +392,10 @@ struct SessionView: View {
                                 Text(Date(timeIntervalSince1970: Double(ms) / 1000), style: .timer)
                             }
                         }
-                        row("Tokens") { Text(s.tokens) }
-                        row("Cost") { s.cost == "—" ? Text(s.cost) : Text("\(s.cost) est.", tableName: "Phone") }
-                            .accessibilityLabel(s.cost == "—" ? String(localized: "Cost unavailable") : String(localized: "Cost \(s.cost), estimate"))
+                        let formattedCost = LocaleFormat.cost(s.cost)
+                        row("Tokens") { Text(LocaleFormat.tokens(s.tokens)) }
+                        row("Cost") { s.cost == "—" ? Text(s.cost) : Text("\(formattedCost) est.", tableName: "Phone") }
+                            .accessibilityLabel(s.cost == "—" ? String(localized: "Cost unavailable") : String(localized: "Cost \(formattedCost), estimate"))
                     }
                     .card()
                     .rise()

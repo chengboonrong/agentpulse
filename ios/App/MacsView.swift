@@ -50,7 +50,7 @@ struct MacsView: View {
                 ScreenHeader(title: String(localized: "Macs")) {
                     EmptyView()
                 } trailing: {
-                    RoundButton(title: "Settings", systemImage: "gearshape") { model.settingsShown = true }
+                    RoundButton(title: LocalizedStringResource("Settings", table: "Phone"), systemImage: "gearshape") { model.settingsShown = true }
                     if !model.pairings.isEmpty {
                         RoundButton(title: "Pair a Mac", systemImage: "plus") { model.pairRequest = PairRequest() }
                     }

@@ -41,7 +41,10 @@ struct WatchDashboard: View {
                 .frame(maxWidth: .infinity)
             if !fresh { Text("Last known").font(.caption).foregroundStyle(.secondary) }
             if payload.agents.waiting > 0 {
-                Label("\(payload.agents.waiting) need you", systemImage: "exclamationmark.circle")
+                let waitingText = payload.agents.waiting == 1
+                    ? String(localized: "\(payload.agents.waiting) needs you")
+                    : String(localized: "\(payload.agents.waiting) need you")
+                Label(waitingText, systemImage: "exclamationmark.circle")
                     .foregroundStyle(fresh ? Color.orange : Color.secondary)
             }
             Text("\(payload.agents.active) working")
