@@ -9,7 +9,7 @@ use agentpulse_process::Pressure;
 use super::cleanup::{CONFIRM, danger, line_row};
 use super::settings::{button, card_title};
 use super::*;
-use crate::tidy::{self, Action, Cache, CacheRow, Mac, Repo};
+use crate::tidy::{self, Action, Cache, CacheRow, Mac, WorktreeScan};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Card {
@@ -45,7 +45,7 @@ fn cards() -> [(Card, &'static str, &'static str, &'static str); 3] {
 #[derive(Default)]
 pub(super) struct Manual {
     caches: Option<Vec<CacheRow>>,
-    worktrees: Option<Vec<Repo>>,
+    worktrees: Option<WorktreeScan>,
     mac: Option<Mac>,
     /// Per card, in [`Card`] order.
     checking: [bool; 3],
@@ -60,7 +60,7 @@ pub(super) struct Manual {
 
 enum Checked {
     Caches(Vec<CacheRow>),
-    Worktrees(Vec<Repo>),
+    Worktrees(WorktreeScan),
     Mac(Mac),
 }
 
@@ -192,7 +192,7 @@ impl AppView {
             .child(check)
     }
 
-    /// A row with an action button, or with `note` (why there is none) when `action` is None.
+    /// A row with an optional action button.
     #[allow(clippy::too_many_arguments)]
     fn row(
         &self,
@@ -201,7 +201,6 @@ impl AppView {
         line: String,
         bytes: u64,
         action: Option<Action>,
-        note: Option<&str>,
         t: Theme,
         view: &WeakEntity<Self>,
     ) -> Div {
@@ -214,8 +213,12 @@ impl AppView {
         };
         let row = line_row(name, &line, bytes, t);
         let Some(a) = action else {
-            return row.when_some(note, |d, note| d.child(secondary(note, t).flex_none()));
+            return row;
         };
+        // A failed worktree action requires a new Check before another confirmation.
+        if matches!(done, Some(Err(_))) && card_of(&a) == Card::Worktrees {
+            return row;
+        }
         let end: gpui::AnyElement = match done {
             _ if m.running.contains(&a) => secondary(rust_i18n::t!("cleanup.cleaning").as_ref(), t)
                 .flex_none()
@@ -268,38 +271,59 @@ impl AppView {
                 };
                 // A failed Check offers nothing to clean.
                 let action = r.error.is_none().then_some(a);
-                self.row(k, &r.cache.name(), line, bytes, action, None, t, view)
+                self.row(k, &r.cache.name(), line, bytes, action, t, view)
             })
             .collect()
     }
 
-    fn worktree_rows(&self, repos: &[Repo], t: Theme, view: &WeakEntity<Self>) -> Vec<Div> {
+    fn worktree_rows(&self, scan: &WorktreeScan, t: Theme, view: &WeakEntity<Self>) -> Vec<Div> {
         let mut rows = Vec::new();
-        for repo in repos {
-            let name = format::project_name(repo.main.to_str());
-            if repo.prunable > 0 {
+        if !scan.errors.is_empty() {
+            rows.push(secondary(
+                rust_i18n::t!("cleanup.scan_incomplete").as_ref(),
+                t,
+            ));
+            rows.extend(scan.errors.iter().map(|e| secondary(e, t)));
+        }
+        for repo in &scan.repos {
+            if let Some(preview) = &repo.prune {
+                let n = preview.registrations.len();
                 let line = rust_i18n::t!(
-                    if repo.prunable == 1 {
-                        "cleanup.worktree_deleted_one"
+                    if n == 1 {
+                        "cleanup.registration_one"
                     } else {
-                        "cleanup.worktree_deleted_other"
+                        "cleanup.registration_other"
                     },
-                    n = repo.prunable
+                    n = n,
+                    names = preview.registrations.join(", ")
                 )
                 .to_string();
-                let a = Action::Prune(repo.main.clone());
-                rows.push(self.row(1000 + rows.len(), name, line, 0, Some(a), None, t, view));
+                let a = Action::Prune(preview.clone());
+                rows.push(self.row(
+                    1000 + rows.len(),
+                    &path(&preview.main),
+                    line,
+                    0,
+                    Some(a),
+                    t,
+                    view,
+                ));
             }
             for s in &repo.stale {
-                let line = format!("{} · {}", s.why, path(&s.path));
-                let n = 1000 + rows.len();
+                let mut line = format!("{} · {}", s.why, path(&s.path));
+                if let Some(reason) = &s.blocker {
+                    line.push_str(&format!(" · {reason}"));
+                }
+                line.push_str(&format!(
+                    " · {}",
+                    rust_i18n::t!("cleanup.estimated_tree_size")
+                ));
                 rows.push(self.row(
-                    n,
+                    1000 + rows.len(),
                     &s.name,
                     line,
                     s.bytes,
                     s.remove.clone(),
-                    s.blocker.as_deref(),
                     t,
                     view,
                 ));
@@ -322,7 +346,6 @@ impl AppView {
             swap,
             mac.swap_used.unwrap_or(0),
             None,
-            None,
             t,
             view,
         )];
@@ -343,7 +366,6 @@ impl AppView {
                 line,
                 0,
                 shut,
-                None,
                 t,
                 view,
             ));
@@ -363,7 +385,6 @@ impl AppView {
                 line,
                 s.unavailable_bytes,
                 delete,
-                None,
                 t,
                 view,
             ));
@@ -371,7 +392,7 @@ impl AppView {
         // Report only: stopping a VM or an emulator can corrupt its disk.
         for (k, (product, rss)) in mac.vms.iter().enumerate() {
             let line = rust_i18n::t!("cleanup.quit_app").to_string();
-            rows.push(self.row(2100 + k, product, line, *rss, None, None, t, view));
+            rows.push(self.row(2100 + k, product, line, *rss, None, t, view));
         }
         rows
     }
@@ -401,6 +422,10 @@ impl AppView {
             return;
         }
         self.manual.checking[i] = true;
+        if card == Card::Worktrees {
+            self.manual.worktrees = None;
+            self.manual.armed.take_if(|(a, _)| card_of(a) == card);
+        }
         self.manual.done.retain(|a, _| card_of(a) != card);
         let (projects, live) = self.projects(cx);
         let job = cx.background_spawn(async move {
