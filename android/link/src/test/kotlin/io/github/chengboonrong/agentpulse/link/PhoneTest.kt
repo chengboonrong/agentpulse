@@ -83,18 +83,67 @@ class PhoneTest {
 
 class PhoneHttpTest {
     @Test
-    fun retriesA429AndDeletesWhenTheUnpairFails() {
+    fun lifecycleRemovalDoesNotDependOnReadingUp() {
+        val requests = mutableListOf<String>()
+        val server = HttpServer.create(InetSocketAddress("localhost", 0), 0)
+        server.createContext("/") { x ->
+            synchronized(requests) { requests += x.requestMethod }
+            x.sendResponseHeaders(204, -1)
+            x.close()
+        }
+        server.start()
+        val dir = Files.createTempDirectory("phone-delete-test").toFile()
+        try {
+            val phone = PhoneClient(PhoneStore(dir, MemorySecrets()))
+            val pairing = Pairing(
+                Base64Url.encode(ByteArray(16)), "http://localhost:${server.address.port}", "Mac",
+                Base64Url.encode(KeyPair.generate().publicKey),
+            )
+            phone.store.add(pairing, KeyPair.generate(), ByteArray(32))
+            phone.remove(pairing)
+            assertEquals(listOf("DELETE"), requests)
+        } finally {
+            server.stop(0)
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun lifecycleDeletionSurvivesKeystoreFailure() {
+        val dir = Files.createTempDirectory("phone-delete-test").toFile()
+        try {
+            val secrets = MemorySecrets()
+            val failing = object : SecretStore by secrets {
+                override fun delete(account: String) = error("unavailable")
+            }
+            val store = PhoneStore(dir, failing)
+            val p = Pairing("test", "https://relay.example", "Mac", Base64Url.encode(KeyPair.generate().publicKey))
+            store.add(p, KeyPair.generate(), ByteArray(32))
+            assertFailsWith<IllegalStateException> { store.delete(p.id) }
+            assertNull(store.pairing(p.id))
+            assertFailsWith<PhoneException> { store.keys(p.id) }
+            assertNull(store.update(p.id) { it.copy(lastState = "{}") })
+            assertFailsWith<IllegalStateException> { store.retryDeletions() }
+            val restarted = PhoneStore(dir, secrets)
+            restarted.retryDeletions()
+            assertEquals(emptyList(), restarted.pairings())
+            assertNull(secrets.read(p.id))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun retriesA429OnRemoval() {
         val requests = mutableListOf<String>()
         val server = HttpServer.create(InetSocketAddress("localhost", 0), 0)
         server.createContext("/") { x ->
             val route = "${x.requestMethod} ${x.requestURI.path.substringAfter("/v1/pairings/").substringAfter("/", "")}"
             synchronized(requests) { requests += route }
             val status = when {
-                // The first `up` is rate limited, the second refused, so `remove` falls back to DELETE.
-                route == "POST up" && requests.count { it == route } == 1 -> 429.also {
+                route == "DELETE " && requests.count { it == route } == 1 -> 429.also {
                     x.responseHeaders.add("Retry-After", "1")
                 }
-                route == "POST up" -> 500
                 else -> 204
             }
             x.sendResponseHeaders(status, -1)
@@ -110,7 +159,7 @@ class PhoneHttpTest {
                 "&k=${Base64Url.encode(mac.publicKey)}&s=${Base64Url.encode(ByteArray(32))}&n=Mac"
             val (_, pairing) = phone.pair(link, "Phone")
             phone.remove(pairing)
-            assertEquals(listOf("POST hello", "POST up", "POST up", "DELETE "), requests)
+            assertEquals(listOf("POST hello", "DELETE ", "DELETE "), requests)
             assertEquals(emptyList(), phone.store.pairings())
         } finally {
             server.stop(0)

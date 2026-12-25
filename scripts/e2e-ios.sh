@@ -9,7 +9,7 @@
 # publishes, and says SEEN once the app has sent `seen` and is connected directly; it keeps
 # publishing (a second state 10 s after the first) while the app's Mac view is
 # screenshotted. Then the app is relaunched with the DEBUG-only `-AgentPulseE2ERemove YES`,
-# which removes the Mac: the app posts `unpair`, the Mac deletes the pairing at the relay
+# which removes the Mac. The app deletes the pairing at the relay
 # and the driver ends OK.
 #
 #   scripts/e2e-ios.sh                              the relay on port 8787
@@ -86,19 +86,18 @@ xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -AgentPulseE2ER
 mac=0
 wait "$MAC" || mac=$?
 MAC=""
-[[ "$mac" == 0 && "$(tail -n1 "$out/mac.out")" == OK ]] || failed "the Mac did not see the app's unpair (exit $mac)"
+[[ "$mac" == 0 && "$(tail -n1 "$out/mac.out")" == OK ]] || failed "the Mac did not see the removal (exit $mac)"
 echo "--- Mac (agentpulse --phone-e2e), exit $mac"
 sed 's/^LINK .*/LINK <the pairing link, one-time secret elided>/' "$out/mac.out"
 stop_relay
-echo "    relay requests (the phone: hello, GET down, POST up, DELETE only if its unpair failed;"
-echo "    the Mac: PUT down, GET up, DELETE on the unpair):"
+echo "    relay requests:"
 grep -oE '(POST|GET|PUT|DELETE) /v1/pairings/[^/ ]+(/(hello|down|up))? [0-9]+' "$out/wrangler.log" |
     sed -E 's|/v1/pairings/[^/ ]+|/v1/pairings/<id>|' | sort | uniq -c ||
     die "no relay requests in the log"
 grep -qE 'DELETE /v1/pairings/[^/ ]+ 204' "$out/wrangler.log" || die "the pairing was not deleted at the relay"
-[[ "$(grep -cE 'POST /v1/pairings/[^/ ]+/up 204' "$out/wrangler.log")" -ge 2 ]] ||
-    die "the app's unpair did not reach the relay"
-echo "    the app's unpair went through and the relay pairing was deleted"
+[[ "$(grep -cE 'POST /v1/pairings/[^/ ]+/up 204' "$out/wrangler.log")" -ge 1 ]] ||
+    die "the app did not send seen to the relay"
+echo "    the relay pairing was deleted"
 
 step "Checking the keychains"
 check_keychains

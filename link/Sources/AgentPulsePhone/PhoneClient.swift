@@ -134,8 +134,9 @@ public struct PhoneClient: Sendable {
 
     // This PUT replaces all tokens; the Live Activity must send activity and start here too.
     public func putPushToken(_ token: Data, environment: PushEnvironment, _ pairing: Pairing) async throws {
+        guard let current = try store.pairing(pairing.id), current.canRegisterPush else { return }
         let (status, _) = try await request(
-            "PUT", pairing, "push-tokens", token: store.keys(pairing.id).token,
+            "PUT", current, "push-tokens", token: store.keys(pairing.id).token,
             body: ["alert": token.map { String(format: "%02x", $0) }.joined(), "environment": environment.rawValue])
         switch status {
         case 204: return
@@ -216,17 +217,12 @@ public struct PhoneClient: Sendable {
         return AlertContent(title: title, subtitle: pairingCount > 1 ? macName : "", body: body, thread: thread)
     }
 
-    /// Tells the Mac (`unpair`; the Mac then deletes the pairing at the relay) and deletes the
-    /// pairing and its secrets here, always. If the `unpair` can't be posted, deletes the
-    /// pairing at the relay itself as a best effort, so the Mac sees it gone.
-    public func remove(_ pairing: Pairing) async {
-        defer { try? store.delete(pairing.id) }
-        do {
-            try await post(.unpair, pairing)
-        } catch {
-            guard let token = try? store.keys(pairing.id).token else { return }
-            _ = try? await request("DELETE", pairing, nil, token: token)
-        }
+    /// Delete the mailbox itself so a lost GET up response cannot lose the removal.
+    public func remove(_ pairing: Pairing) async throws {
+        let token = try? store.keys(pairing.id).token
+        let cleanup = Result { try store.delete(pairing.id) }
+        if let token { _ = try? await request("DELETE", pairing, nil, token: token) }
+        try cleanup.get()
     }
 
     /// Connects directly to a Mac found over Bonjour, `seen` as the first frame. Throws when
@@ -321,9 +317,15 @@ public struct PhoneClient: Sendable {
             r.httpBody = try JSONSerialization.data(withJSONObject: body)
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        for _ in 0..<5 {
+        for attempt in 0..<5 {
+            // Removal may have finished while a rate-limited PUT was sleeping.
+            if attempt > 0, route == "push-tokens",
+                try store.pairing(pairing.id)?.canRegisterPush != true { throw PhoneError.removed }
             let (data, response) = try await session.data(for: r)
             guard let http = response as? HTTPURLResponse else { throw PhoneError.badResponse(0) }
+            if route != nil, route != "hello", [401, 404].contains(http.statusCode) {
+                _ = try store.update(pairing.id) { $0.removed = true }
+            }
             guard http.statusCode == 429 else { return (http.statusCode, data) }
             let wait = Double(http.value(forHTTPHeaderField: "Retry-After") ?? "1") ?? 1
             try await Task.sleep(for: .seconds(min(max(wait, 1), 10)))

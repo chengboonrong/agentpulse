@@ -39,7 +39,7 @@ class KeystoreSecrets(context: Context) : SecretStore {
     }
 
     override fun delete(account: String) {
-        prefs.edit().remove(account).commit()
+        check(prefs.edit().remove(account).commit()) { "couldn't delete the pairing's keys" }
     }
 
     private companion object {

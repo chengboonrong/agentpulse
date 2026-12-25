@@ -70,6 +70,7 @@ final class AppModel {
     var removedPairings: Set<String> = []
     /// The stored pairings couldn't be read.
     var loadError: String?
+    var removalFailed = false
 
     @ObservationIgnored private var endpoints: [NWEndpoint] = []
     @ObservationIgnored private var connections: [String: DirectConnection] = [:]
@@ -131,6 +132,10 @@ final class AppModel {
     /// The app came to the foreground: `seen` to every Mac, then direct or polling.
     func start() {
         guard !offline, refresh == nil else { return }
+        do {
+            try client.store.retryDeletions()
+            removalFailed = false
+        } catch { removalFailed = true }
         reload()
         Task {
             notificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
@@ -186,7 +191,8 @@ final class AppModel {
         problems[p.id] = nil
         stateTransportFailed.remove(p.id)
         removedPairings.remove(p.id)
-        await client.remove(p)
+        do { try await client.remove(p) }
+        catch { removalFailed = true }
         reload()
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -251,7 +257,7 @@ final class AppModel {
         let sync = Task {
             for p in pairings where pairingID == nil || p.id == pairingID {
                 guard !Task.isCancelled else { return }
-                guard pairing(p.id) != nil else { continue }
+                guard pairing(p.id)?.canRegisterPush == true, !removedPairings.contains(p.id) else { continue }
                 await report(p.id) {
                     if effective.any, let token {
                         #if DEBUG
@@ -262,7 +268,7 @@ final class AppModel {
                         try await self.client.putPushToken(token, environment: environment, p)
                     }
                     try Task.checkCancellation()
-                    guard self.pairing(p.id) != nil else { return }
+                    guard self.pairing(p.id)?.canRegisterPush == true, !self.removedPairings.contains(p.id) else { return }
                     try await self.client.notify(effective, p)
                 }
             }

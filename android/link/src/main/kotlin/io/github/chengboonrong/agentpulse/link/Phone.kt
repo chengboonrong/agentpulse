@@ -62,6 +62,8 @@ data class Pairing(
     val downSeq: Long? = null,
     /** The last `up` seq sent; the hello is 0. */
     val upSeq: Long = 0,
+    /** A disabled record retained only until its secrets have been erased. */
+    internal val deleting: Boolean = false,
 )
 
 /** Where the phone's secrets live: under an Android Keystore key in the app, memory in tests. */
@@ -79,25 +81,30 @@ class PhoneStore(private val dir: File, private val secrets: SecretStore) {
     private val file = File(dir, "pairings.json")
 
     /** Throws when the file can't be read or decoded, so that shows instead of no Macs. */
-    fun pairings(): List<Pairing> = locked { load() }
+    fun pairings(): List<Pairing> = locked { load().filterNot { it.deleting } }
 
     fun pairing(id: String): Pairing? = pairings().firstOrNull { it.id == id }
 
     /** The phone's key pair and relay token for a pairing. */
     internal fun keys(id: String): Pair<KeyPair, ByteArray> {
+        if (pairing(id) == null) throw PhoneException(PhoneException.Reason.REMOVED)
         val d = secrets.read(id)?.takeIf { it.size == 64 } ?: throw PhoneException(PhoneException.Reason.REMOVED)
         return KeyPair(d.copyOfRange(0, 32)) to d.copyOfRange(32, 64)
     }
 
     internal fun add(pairing: Pairing, key: KeyPair, token: ByteArray) {
-        secrets.write(pairing.id, key.privateKey + token)
-        locked { save(load().filter { it.id != pairing.id } + pairing) }
+        locked {
+            val all = load()
+            if (all.any { it.id == pairing.id }) throw PhoneException(PhoneException.Reason.TAKEN)
+            secrets.write(pairing.id, key.privateKey + token)
+            save(all + pairing)
+        }
     }
 
     /** Changes one pairing under the lock, writing only if it changed; null if it is gone. */
     internal fun update(id: String, change: (Pairing) -> Pairing): Pairing? = locked {
         val all = load()
-        val i = all.indexOfFirst { it.id == id }
+        val i = all.indexOfFirst { it.id == id && !it.deleting }
         if (i < 0) return@locked null
         val changed = change(all[i])
         if (changed != all[i]) save(all.toMutableList().also { it[i] = changed })
@@ -105,13 +112,35 @@ class PhoneStore(private val dir: File, private val secrets: SecretStore) {
     }
 
     /** Deletes a pairing and its secrets. */
-    fun delete(id: String) {
-        locked { save(load().filter { it.id != id }) }
+    fun delete(id: String) = locked {
+        val all = load()
+        if (all.none { it.id == id }) return@locked
+        save(all.map { if (it.id == id) it.copy(deleting = true, lastState = null) else it })
         secrets.delete(id)
+        save(all.filterNot { it.id == id })
+    }
+
+    /** Retry incomplete removals on the next foreground. */
+    fun retryDeletions() = locked {
+        val all = load()
+        val pending = all.filter { it.deleting }
+        if (pending.isEmpty()) return@locked
+        var failure: Exception? = null
+        val remaining = all.toMutableList()
+        for (p in pending) {
+            try {
+                secrets.delete(p.id)
+                remaining.remove(p)
+            } catch (e: Exception) {
+                failure = e
+            }
+        }
+        save(remaining)
+        if (failure != null) throw failure
     }
 
     private fun load(): List<Pairing> =
-        if (file.exists()) json.decodeFromString(list, file.readText()) else emptyList()
+        if (Files.notExists(file.toPath())) emptyList() else json.decodeFromString(list, file.readText())
 
     private fun save(pairings: List<Pairing>) {
         val tmp = File(dir, "pairings.json.tmp")
@@ -194,19 +223,12 @@ class PhoneClient(val store: PhoneStore) {
         }
     }
 
-    /**
-     * Tells the Mac (`unpair`; the Mac then deletes the pairing at the relay) and deletes the
-     * pairing and its secrets here, always. If the `unpair` can't be posted, deletes the
-     * pairing at the relay itself as a best effort, so the Mac sees it gone.
-     */
+    /** A lost GET up response cannot undo a DELETE of the mailbox itself. */
     fun remove(pairing: Pairing) {
-        try {
-            post(Up.UNPAIR, pairing)
-        } catch (_: Exception) {
-            runCatching { request("DELETE", pairing, null, store.keys(pairing.id).second) }
-        } finally {
-            runCatching { store.delete(pairing.id) }
-        }
+        val token = runCatching { store.keys(pairing.id).second }.getOrNull()
+        val cleanup = runCatching { store.delete(pairing.id) }
+        if (token != null) runCatching { request("DELETE", pairing, null, token) }
+        cleanup.getOrThrow()
     }
 
     /**

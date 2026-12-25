@@ -20,6 +20,11 @@ public struct Pairing: Codable, Hashable, Identifiable, Sendable {
     public internal(set) var alertSeq: UInt64?
     /// The last `up` seq sent; the hello is 0.
     public internal(set) var upSeq: UInt64 = 0
+    // Optional for records written by older clients.
+    var deleting: Bool?
+    var removed: Bool?
+
+    public var canRegisterPush: Bool { lastState != nil && removed != true && deleting != true }
 
     public init(id: String, relay: URL, macName: String, macKey: Data) {
         self.id = id
@@ -39,6 +44,8 @@ public struct Pairing: Codable, Hashable, Identifiable, Sendable {
         lastStateAt = try c.decodeIfPresent(Date.self, forKey: .lastStateAt)
         downSeq = try c.decodeIfPresent(UInt64.self, forKey: .downSeq)
         alertSeq = try c.decodeIfPresent(UInt64.self, forKey: .alertSeq)
+        deleting = try c.decodeIfPresent(Bool.self, forKey: .deleting)
+        removed = try c.decodeIfPresent(Bool.self, forKey: .removed)
         upSeq = try c.decodeIfPresent(UInt64.self, forKey: .upSeq) ?? 0
     }
 }
@@ -135,7 +142,7 @@ public struct PhoneStore: Sendable {
 
     /// Throws when the file can't be read or decoded, so that shows instead of no Macs.
     public func pairings() throws -> [Pairing] {
-        try locked { try load() }
+        try locked { try load().filter { $0.deleting != true } }
     }
 
     public func pairing(_ id: String) throws -> Pairing? {
@@ -144,15 +151,15 @@ public struct PhoneStore: Sendable {
 
     /// The phone's private key and relay token for a pairing.
     func keys(_ id: String) throws -> (key: Curve25519.KeyAgreement.PrivateKey, token: Data) {
-        guard let d = try secrets.read(id), d.count == 64 else { throw PhoneError.removed }
+        guard try pairing(id) != nil, let d = try secrets.read(id), d.count == 64 else { throw PhoneError.removed }
         return (try .init(rawRepresentation: d.prefix(32)), Data(d.suffix(32)))
     }
 
     func add(_ pairing: Pairing, key: Curve25519.KeyAgreement.PrivateKey, token: Data) throws {
-        try secrets.write(key.rawRepresentation + token, pairing.id)
         try locked {
             var all = try load()
-            all.removeAll { $0.id == pairing.id }
+            guard !all.contains(where: { $0.id == pairing.id }) else { throw PhoneError.taken }
+            try secrets.write(key.rawRepresentation + token, pairing.id)
             all.append(pairing)
             try save(all)
         }
@@ -162,7 +169,7 @@ public struct PhoneStore: Sendable {
     func update<T>(_ id: String, _ change: (inout Pairing) throws -> T) throws -> (Pairing, T)? {
         try locked {
             var all = try load()
-            guard let i = all.firstIndex(where: { $0.id == id }) else { return nil }
+            guard let i = all.firstIndex(where: { $0.id == id && $0.deleting != true }) else { return nil }
             let before = all[i]
             let result = try change(&all[i])
             if all[i] != before { try save(all) }
@@ -181,13 +188,43 @@ public struct PhoneStore: Sendable {
 
     /// Deletes a pairing and its secrets.
     public func delete(_ id: String) throws {
-        try locked { try save(load().filter { $0.id != id }) }
-        try secrets.delete(id)
+        try locked {
+            var all = try load()
+            guard let i = all.firstIndex(where: { $0.id == id }) else { return }
+            // Keep the ID for retry, but never let a stale app or widget request use it.
+            all[i].deleting = true
+            all[i].lastState = nil
+            try save(all)
+            try secrets.delete(id)
+            all.remove(at: i)
+            try save(all)
+        }
+    }
+
+    /// Called when the app returns to the foreground.
+    public func retryDeletions() throws {
+        try locked {
+            var all = try load()
+            let pending = all.filter { $0.deleting == true }
+            guard !pending.isEmpty else { return }
+            var failure: Error?
+            for p in pending {
+                do {
+                    try secrets.delete(p.id)
+                    all.removeAll { $0.id == p.id }
+                } catch { failure = error }
+            }
+            try save(all)
+            if let failure { throw failure }
+        }
     }
 
     private func load() throws -> [Pairing] {
-        guard let data = try? Data(contentsOf: file) else { return [] }
-        return try JSONDecoder().decode([Pairing].self, from: data)
+        do {
+            return try JSONDecoder().decode([Pairing].self, from: Data(contentsOf: file))
+        } catch CocoaError.fileReadNoSuchFile {
+            return []
+        }
     }
 
     private func save(_ pairings: [Pairing]) throws {

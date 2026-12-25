@@ -9,8 +9,8 @@
 //! `downSeq` is the next `down` seq to send, `upSeq` the last `up` seq accepted (the
 //! hello is 0). `alertSeq` is the next independent alert seq; `notify` holds the
 //! phone's latest choices and `alertsOff` disables sending until its next `notify`.
-//! Older files default to no choices and no alerts. A malformed file is moved to
-//! `phones.json.bad-<unix ms>` and no pairings are used.
+//! Older files default to no choices and no alerts. An unreadable or malformed file
+//! blocks pairing until it can be read.
 
 use std::fs;
 use std::io::Write;
@@ -29,7 +29,7 @@ pub enum State {
     /// The hello arrived; the user compares codes.
     Confirming,
     Paired,
-    /// The relay no longer knows the pairing; the user can remove it.
+    /// Disabled. Keep this record until Keychain cleanup succeeds.
     Gone,
 }
 
@@ -63,33 +63,12 @@ struct File {
     pairings: Vec<Pairing>,
 }
 
-/// The pairings in `dir`; none when there is no file, or it cannot be read or parsed.
-pub fn load(dir: &Path) -> Vec<Pairing> {
-    let path = dir.join(FILE_NAME);
-    let bytes = match fs::read(&path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(e) => {
-            tracing::warn!(error = %e, "cannot read {FILE_NAME}");
-            return Vec::new();
-        }
-    };
-    match serde_json::from_slice::<File>(&bytes) {
-        Ok(f) => f.pairings,
-        Err(e) => {
-            let ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis());
-            let bad = (ms..)
-                .map(|ms| path.with_extension(format!("json.bad-{ms}")))
-                .find(|p| !p.exists())
-                .expect("an unused name");
-            tracing::warn!(error = %e, kept = %bad.display(), "corrupt {FILE_NAME} moved aside");
-            if let Err(e) = fs::rename(&path, &bad) {
-                tracing::warn!(error = %e, "cannot move {FILE_NAME} aside");
-            }
-            Vec::new()
-        }
+/// Only a missing file means no saved pairings.
+pub fn load(dir: &Path) -> std::io::Result<Vec<Pairing>> {
+    match fs::read(dir.join(FILE_NAME)) {
+        Ok(bytes) => Ok(serde_json::from_slice::<File>(&bytes)?.pairings),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
     }
 }
 

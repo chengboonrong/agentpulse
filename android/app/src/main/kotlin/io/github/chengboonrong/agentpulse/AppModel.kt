@@ -53,6 +53,7 @@ class AppModel(val client: PhoneClient, val offline: Boolean = false, private va
     var removedPairings by mutableStateOf(emptySet<String>())
     /** The stored pairings couldn't be read. */
     var loadError by mutableStateOf<String?>(null)
+    var removalFailed by mutableStateOf(false)
     var pairRequest by mutableStateOf<PairRequest?>(null)
     /** The hello is on its way. */
     var sendingHello by mutableStateOf(false)
@@ -121,6 +122,7 @@ class AppModel(val client: PhoneClient, val offline: Boolean = false, private va
 
     fun start() {
         if (offline || refresh != null) return
+        removalFailed = runCatching { client.store.retryDeletions() }.isFailure
         reload()
         if (removeOnStart) {
             refresh = viewModelScope.launch { pairings.forEach { remove(it).join() } }
@@ -181,7 +183,13 @@ class AppModel(val client: PhoneClient, val offline: Boolean = false, private va
         direct = direct - p.id
         generation++
         return viewModelScope.launch {
-            io { client.remove(p) }
+            try {
+                io { client.remove(p) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                removalFailed = true
+            }
             reload()
         }
     }

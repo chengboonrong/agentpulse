@@ -8,8 +8,8 @@
 # see this Mac's `_agentpulse._tcp`, so once the driver listens, its port goes to the app
 # through `adb reverse` as the debug-only `e2eMac`, a Mac found on the network. The driver
 # says SEEN once the app has sent `seen` and is connected directly. Then the app is
-# relaunched with the debug-only `e2eRemove true`, which removes the Mac: the app posts
-# `unpair`, the Mac deletes the pairing at the relay and the driver ends OK.
+# relaunched with the debug-only `e2eRemove true`, which removes the Mac: the app deletes
+# the pairing at the relay and the driver ends OK.
 #
 #   scripts/e2e-android-app.sh                              the relay on port 8787
 #   AGENTPULSE_E2E_PORT=8797 scripts/e2e-android-app.sh     another port
@@ -92,7 +92,7 @@ step "Removing the Mac in the app"
 mac=0
 wait "$MAC" || mac=$?
 MAC=""
-[[ "$mac" == 0 && "$(tail -n1 "$out/mac.out")" == OK ]] || failed "the Mac did not see the app's unpair (exit $mac)"
+[[ "$mac" == 0 && "$(tail -n1 "$out/mac.out")" == OK ]] || failed "the Mac did not see the removal (exit $mac)"
 echo "--- Mac (agentpulse --phone-e2e), exit $mac"
 sed 's/^LINK .*/LINK <the pairing link, one-time secret elided>/' "$out/mac.out"
 stop_relay
@@ -101,9 +101,9 @@ grep -oE '(POST|GET|PUT|DELETE) /v1/pairings/[^/ ]+(/(hello|down|up))? [0-9]+' "
     sed -E 's|/v1/pairings/[^/ ]+|/v1/pairings/<id>|' | sort | uniq -c ||
     die "no relay requests in the log"
 grep -qE 'DELETE /v1/pairings/[^/ ]+ 204' "$out/wrangler.log" || die "the pairing was not deleted at the relay"
-[[ "$(grep -cE 'POST /v1/pairings/[^/ ]+/up 204' "$out/wrangler.log")" -ge 2 ]] ||
-    die "the app's unpair did not reach the relay"
-echo "    the app's unpair went through and the relay pairing was deleted"
+[[ "$(grep -cE 'POST /v1/pairings/[^/ ]+/up 204' "$out/wrangler.log")" -ge 1 ]] ||
+    die "the app did not send seen to the relay"
+echo "    the relay pairing was deleted"
 
 step "Checking the keychains"
 check_keychains

@@ -55,6 +55,10 @@ struct MacsView: View {
                         RoundButton(title: "Pair a Mac", systemImage: "plus") { model.pairRequest = PairRequest() }
                     }
                 }
+                if model.removalFailed {
+                    Label(String(localized: "Could not finish removing a pairing. Reopen the app to retry.", table: "Phone"),
+                          systemImage: "exclamationmark.triangle").card()
+                }
                 if let error = model.loadError {
                     ContentUnavailableView(
                         "Can't Read Your Macs", systemImage: "exclamationmark.triangle",

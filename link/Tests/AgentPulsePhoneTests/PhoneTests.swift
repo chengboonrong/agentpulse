@@ -263,18 +263,6 @@ struct PhoneTests {
         #expect(try take(3, "heartbeat") == .alive(type: "heartbeat", seq: 3))
     }
 
-    @Test func removeSendsUnpairAndDeletesSecrets() async throws {
-        let (pairing, phoneKey) = try await paired()
-        try await phone.post(.seen, pairing)
-        await phone.remove(pairing)
-        let up = try mac.up(phoneKey)
-        #expect(up.map { $0["type"] as? String } == ["seen", "unpair"])
-        #expect(up.map { $0["seq"] as? Int } == [1, 2])
-        #expect(!mac.state.lock.withLock { mac.state.requests.contains { $0.httpMethod == "DELETE" } })
-        #expect(try phone.store.pairings().isEmpty)
-        #expect(try secrets.read(pairing.id) == nil)
-    }
-
     @Test func macRemovedThePairing() async throws {
         let (pairing, _) = try await paired()
         mac.state.lock.withLock { mac.state.pairings = [:] }
@@ -282,14 +270,13 @@ struct PhoneTests {
         await #expect(throws: PhoneError.removed) { try await phone.post(.seen, pairing) }
         #expect(PhoneError.removed.localizedDescription == "This Mac removed the pairing.")
         // Removing still works and cleans up.
-        await phone.remove(pairing)
+        try await phone.remove(pairing)
         #expect(try phone.store.pairings().isEmpty && secrets.read(pairing.id) == nil)
     }
 
-    @Test func failedUnpairDeletesAtTheRelay() async throws {
+    @Test func removalDeletesAtTheRelay() async throws {
         let (pairing, _) = try await paired()
-        mac.state.lock.withLock { mac.state.pairings[mac.idText]!.failUp = true }
-        await phone.remove(pairing)
+        try await phone.remove(pairing)
         let deleted = mac.state.lock.withLock { mac.state.pairings[mac.idText] == nil }
         #expect(deleted)
         let last = try #require(mac.state.lock.withLock { mac.state.requests.last })
@@ -364,7 +351,7 @@ struct PhoneTests {
 }
 
 extension PhoneTests {
-    @Test func notificationRequests() async throws {
+    @Test(arguments: [401, 404]) func notificationRequests(removedStatus: Int) async throws {
         let (p, key) = try await paired()
         try await phone.notify(.defaults, p)
         let up = try #require(mac.up(key).last)
@@ -375,12 +362,14 @@ extension PhoneTests {
         #expect(up["failed"] as? Bool == true)
         #expect(up.count == 5)
         #expect(NotifyChoices.defaults.any && !NotifyChoices.off.any)
+        try mac.put(0, for: key)
+        _ = try await phone.fetchDown(p)
         for environment in [PhoneClient.PushEnvironment.development, .production] {
             try await phone.putPushToken(Data([0, 10, 171, 255]), environment: environment, p)
             #expect(mac.state.lock.withLock { mac.state.pairings[p.id]?.pushBody } ==
                 ["alert": "000aabff", "environment": environment.rawValue])
         }
-        for status in [401, 404, 500] {
+        for status in [500, removedStatus] {
             mac.state.lock.withLock { mac.state.pairings[p.id]!.pushStatus = status }
             await #expect(throws: status == 500 ? PhoneError.badResponse(500) : .removed) {
                 try await phone.putPushToken(Data([1]), environment: .development, p)
@@ -458,4 +447,57 @@ extension PhoneTests {
         #expect(PhoneClient.alertText(events: events + [.init(kind: "waiting", agent: "Codex", project: "x")],
             more: nil, macName: "Studio", pairingCount: 1, thread: "id")?.title == "3 agents need you")
     }
+}
+
+extension PhoneTests {
+    @Test func lifecycleRemovalDoesNotDependOnReadingUp() async throws {
+        let (p, _) = try await paired()
+        try await phone.remove(p)
+        // The Mac can lose the response from its next destructive GET up.
+        #expect(mac.state.lock.withLock { mac.state.pairings[p.id] == nil })
+    }
+
+    @Test func lifecyclePushRegistrationRequiresAnActiveMac() async throws {
+        let (p, key) = try await paired()
+        let token = Data([1])
+        try await phone.putPushToken(token, environment: .development, p)
+        #expect(mac.state.lock.withLock { mac.state.pairings[p.id]?.pushBody == nil })
+        try mac.put(0, for: key)
+        _ = try await phone.fetchDown(p)
+        try await phone.putPushToken(token, environment: .development, p)
+        #expect(mac.state.lock.withLock { mac.state.pairings[p.id]?.pushBody != nil })
+        mac.state.lock.withLock { mac.state.pairings = [:] }
+        await #expect(throws: PhoneError.removed) { try await phone.fetchDown(p) }
+        let before = mac.state.lock.withLock { mac.state.requests.count }
+        // The next registration callback may still hold the original pairing.
+        try await phone.putPushToken(token, environment: .development, p)
+        #expect(mac.state.lock.withLock { mac.state.requests.count == before })
+    }
+
+    @Test func lifecycleDeletionSurvivesKeychainFailure() throws {
+        let failing = UnavailableDelete(base: secrets)
+        let store = PhoneStore(container: dir, secrets: failing)
+        let p = Pairing(id: mac.idText, relay: mac.relay, macName: "Mac", macKey: mac.key.publicKey.rawRepresentation)
+        try store.add(p, key: PrivateKey(), token: Data(repeating: 0, count: 32))
+        #expect(throws: KeychainError.self) { try store.delete(p.id) }
+        #expect(try store.pairing(p.id) == nil)
+        #expect(throws: PhoneError.removed) { _ = try store.keys(p.id) }
+        #expect(try store.update(p.id) { $0.lastState = Data() } == nil)
+        #expect(throws: KeychainError.self) { try store.retryDeletions() }
+        try phone.store.retryDeletions()
+        #expect(try phone.store.pairings().isEmpty)
+        #expect(try secrets.read(p.id) == nil)
+    }
+
+    @Test func lifecycleUnreadableFileIsNotAnEmptyList() throws {
+        try FileManager.default.createDirectory(at: dir.appending(path: "pairings.json"), withIntermediateDirectories: true)
+        #expect(throws: (any Error).self) { try phone.store.pairings() }
+    }
+}
+
+private struct UnavailableDelete: SecretStore {
+    let base: MemorySecrets
+    func read(_ account: String) throws -> Data? { try base.read(account) }
+    func write(_ data: Data, _ account: String) throws { try base.write(data, account) }
+    func delete(_ account: String) throws { throw KeychainError(status: -1) }
 }

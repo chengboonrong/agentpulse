@@ -1,6 +1,40 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Could not finish removing a pairing. Reopen the app to retry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not finish removing a pairing. Reopen the app to retry."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングの削除が完了しませんでした。アプリを開き直すと再試行します。"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasangan tidak dapat dialih keluar sepenuhnya. Buka semula aplikasi untuk mencuba lagi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能完成配对移除。请重新打开应用以重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能完成配對移除。請重新開啟 App 以重試。"
+          }
+        }
+      }
+    },
     "%@ is waiting for you.": {
       "localizations": {
         "en": {

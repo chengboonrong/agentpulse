@@ -295,7 +295,10 @@ struct Live {
     /// The Mac's relay token, from the Keychain.
     token: Option<String>,
     code: Option<String>,
-    /// The next `GET up`.
+    /// Wait for the first collector update after confirmation.
+    awaiting_payload: bool,
+    cleanup_error: Option<String>,
+    /// The next `GET up`, or cleanup retry for a disabled pairing.
     next_poll_ms: i64,
     /// No relay request before this (429).
     backoff_until_ms: i64,
@@ -319,6 +322,7 @@ struct Core {
     settings: Settings,
     dir: PathBuf,
     pairings: Vec<Pairing>,
+    load_failed: bool,
     live: HashMap<String, Live>,
     payload: Option<Payload>,
     update: Option<String>,
@@ -345,12 +349,17 @@ impl Core {
         dir: PathBuf,
         shared: Shared,
     ) -> Self {
+        let loaded = if bridge.is_some() {
+            store::load(&dir)
+        } else {
+            Ok(Vec::new())
+        };
+        if let Err(e) = &loaded {
+            tracing::warn!(error = %e, "cannot load phone pairings");
+        }
         let mut core = Core {
-            pairings: if bridge.is_some() {
-                store::load(&dir)
-            } else {
-                Vec::new()
-            },
+            load_failed: loaded.is_err(),
+            pairings: loaded.unwrap_or_default(),
             bridge,
             relay,
             settings,
@@ -384,6 +393,9 @@ impl Core {
     fn handle(&mut self, msg: Msg, now: i64) {
         match msg {
             Msg::Publish(p) => {
+                for live in self.live.values_mut() {
+                    live.awaiting_payload = false;
+                }
                 self.payload = Some(Payload {
                     update: self.update.clone(),
                     ..*p
@@ -430,6 +442,9 @@ impl Core {
     // --- commands ---
 
     fn start_pairing(&mut self, now: i64) -> Result<Started, String> {
+        if self.load_failed {
+            return Err(rust_i18n::t!("phones.save_error", file = store::FILE_NAME).to_string());
+        }
         self.error = None;
         if self.bridge.is_none() {
             return Err(rust_i18n::t!("phones.bundle_error").into());
@@ -515,7 +530,9 @@ impl Core {
         if p.state == State::Confirming {
             // `upSeq` is 0 from the hello: later `up` messages need 1 or more.
             p.state = State::Paired;
-            self.live.entry(id.into()).or_default().code = None;
+            let live = self.live_mut(id);
+            live.code = None;
+            live.awaiting_payload = true;
             self.save();
         }
     }
@@ -533,18 +550,7 @@ impl Core {
         let Some(p) = self.pairing(id) else {
             return;
         };
-        let at_relay = p.state != State::Gone;
-        if at_relay {
-            // Cached for the relay's DELETE, which comes after the keys are gone.
-            self.token(id);
-        }
-        // Keys first: if they stay, so does the record, and the user can try again.
-        if let Err(e) = self.bridge(&json!({"op": "pair.delete", "id": id})) {
-            tracing::warn!(error = %e, "cannot delete a pairing's keys");
-            self.error = Some(rust_i18n::t!("phones.remove_error", error = e).to_string());
-            return;
-        }
-        self.forget(id, at_relay, now);
+        self.forget(id, p.state != State::Gone, now);
     }
 
     fn cancel_pairing(&mut self, now: i64) {
@@ -626,6 +632,7 @@ impl Core {
                         Err(e) => tracing::warn!(error = %e, "cannot work out a pairing's code"),
                     }
                 }
+                State::Gone if poll_due => self.forget(&id, false, now),
                 State::Confirming | State::Gone => {}
             }
         }
@@ -661,7 +668,8 @@ impl Core {
                         at(live.map_or(0, |l| l.direct_sent_ms) + DIRECT_HEARTBEAT_MS);
                     }
                 }
-                State::Confirming | State::Gone => {}
+                State::Gone => at(poll),
+                State::Confirming => {}
             }
         }
         if self.listener_retry_ms > now {
@@ -673,6 +681,9 @@ impl Core {
     /// When this pairing's next state is due: on a change at most every 10 s, else every
     /// 5 minutes (the relay keeps one slot, so a heartbeat there would replace the state).
     fn publish_due(&self, live: &Live) -> Option<i64> {
+        if live.awaiting_payload {
+            return None;
+        }
         let payload = self.payload.as_ref()?;
         let changed = live.sent.as_ref().is_none_or(|s| {
             Payload {
@@ -920,12 +931,7 @@ impl Core {
                     self.forget(id, false, now);
                     self.error = Some(rust_i18n::t!("phones.dropped_error").into());
                 }
-                Some(State::Paired) => {
-                    if let Some(p) = self.pairing_mut(id) {
-                        p.state = State::Gone;
-                    }
-                    self.save();
-                }
+                Some(State::Paired) => self.forget(id, false, now),
                 _ => {}
             },
             s if !(200..300).contains(&s) => {
@@ -1105,19 +1111,32 @@ impl Core {
 
     /// Deletes the pairing here and its keys, and at the relay when `at_relay`.
     fn forget(&mut self, id: &str, at_relay: bool, now: i64) {
-        if at_relay {
-            // Best effort: an unreachable relay drops it after 30 idle days.
-            self.request(id, "DELETE", "", None, now);
-        }
-        if let Err(e) = self.bridge(&json!({"op": "pair.delete", "id": id})) {
-            tracing::warn!(error = %e, "cannot delete a pairing's keys");
-        }
-        self.pairings.retain(|p| p.id != id);
-        self.live.remove(id);
+        let Some(p) = self.pairing_mut(id) else {
+            return;
+        };
+        // Disable the pairing on disk before contacting the relay or Keychain.
+        // Older versions also stop publishing for Gone records.
+        p.state = State::Gone;
+        self.save();
         self.connections.retain(|_, c| c != id);
         if self.pending.as_ref().is_some_and(|s| s.id == id) {
             self.pending = None;
         }
+        if self.listener.is_some() {
+            self.sync_listener(now);
+        }
+        if at_relay {
+            self.request(id, "DELETE", "", None, now);
+        }
+        self.live.remove(id);
+        if let Err(e) = self.bridge(&json!({"op": "pair.delete", "id": id})) {
+            tracing::warn!(error = %e, "cannot delete a pairing's keys");
+            let live = self.live_mut(id);
+            live.next_poll_ms = now + POLL_PAIRED_MS;
+            live.cleanup_error = Some(rust_i18n::t!("phones.remove_error", error = e).to_string());
+            return;
+        }
+        self.pairings.retain(|p| p.id != id);
         self.save();
     }
 
@@ -1166,7 +1185,11 @@ impl Core {
                 })
                 .collect(),
             pending: self.pending.clone(),
-            error: self.error.clone(),
+            error: self
+                .live
+                .values()
+                .find_map(|l| l.cleanup_error.clone())
+                .or_else(|| self.error.clone()),
             relay_key: self.relay_key,
         };
         let paired = self.pairings.iter().any(|p| p.state == State::Paired);
