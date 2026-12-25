@@ -223,9 +223,12 @@ its first bytes is parsed for the metadata fields above rather than dropped.
   scan runs at most every 5 s, so a session is seen starting or ending up to 5 s late.
   Only open rollouts under the adapter's Codex home count; one under another `CODEX_HOME`
   is ignored.
-- Status of a live session: Active if its latest `task_started` has no later `task_complete`
-  or `turn_aborted`, otherwise Idle. Codex records no waiting-on-you state, so a Codex
-  session is never Waiting.
+- A live session is Active if its latest `task_started` has no later `task_complete`
+  or `turn_aborted`, otherwise Idle. Codex CLI 0.164.0, 0.171.0 and 0.180.0 omit
+  pending approval requests from rollouts. The reviewer setting alone cannot establish
+  that a human prompt is open. All versions keep the same Active/Idle rule, so Codex
+  never triggers a Waiting alert. See the [approval investigation and proposed opt-in
+  design](superpowers/specs/2026-12-25-codex-approval-design.md).
 - A `codex` process with exactly one root session open is that session's process, with CPU
   and memory of its tree. A process holding several (the VS Code extension and app-server
   run many threads in one process) makes each of them live, but none gets its resources:
