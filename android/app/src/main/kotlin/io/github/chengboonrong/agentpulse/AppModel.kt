@@ -54,6 +54,7 @@ class AppModel(val client: PhoneClient, val offline: Boolean = false, private va
     /** The stored pairings couldn't be read. */
     var loadError by mutableStateOf<String?>(null)
     var removalFailed by mutableStateOf(false)
+    var removalPending by mutableStateOf(false)
     var pairRequest by mutableStateOf<PairRequest?>(null)
     /** The hello is on its way. */
     var sendingHello by mutableStateOf(false)
@@ -122,7 +123,6 @@ class AppModel(val client: PhoneClient, val offline: Boolean = false, private va
 
     fun start() {
         if (offline || refresh != null) return
-        removalFailed = runCatching { client.store.retryDeletions() }.isFailure
         reload()
         if (removeOnStart) {
             refresh = viewModelScope.launch { pairings.forEach { remove(it).join() } }
@@ -130,9 +130,12 @@ class AppModel(val client: PhoneClient, val offline: Boolean = false, private va
         }
         pairings.forEach { p -> viewModelScope.launch { seen(p) } }
         refresh = viewModelScope.launch {
+            var first = true
             while (isActive) {
                 // At once, so one unreachable Mac or relay doesn't hold up the others.
                 coroutineScope {
+                    if (first || removalPending || removalFailed) launch { retryRemovals() }
+                    first = false
                     pairings.filter { it.id !in direct }.forEach {
                         launch {
                             connectDirect(it.id)
@@ -170,10 +173,7 @@ class AppModel(val client: PhoneClient, val offline: Boolean = false, private va
         }
     }
 
-    /**
-     * Out of the model first, so nothing sends a newer `seen` after the `unpair`; in the
-     * model's scope, as the screen that asked goes with it.
-     */
+    /** Drop the direct connection and local state before waiting on the relay. */
     fun remove(p: Pairing): Job {
         pairings = pairings.filter { it.id != p.id }
         problems = problems - p.id
@@ -184,13 +184,29 @@ class AppModel(val client: PhoneClient, val offline: Boolean = false, private va
         generation++
         return viewModelScope.launch {
             try {
-                io { client.remove(p) }
+                io { client.store.delete(p.id) }
+                removalPending = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 removalFailed = true
             }
             reload()
+            if (pairing(p.id) == null) retryRemovals()
+        }
+    }
+
+    private suspend fun retryRemovals() {
+        try {
+            removalPending = io {
+                client.retryDeletions()
+                client.store.hasPendingRemovals()
+            }
+            removalFailed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            removalFailed = true
         }
     }
 

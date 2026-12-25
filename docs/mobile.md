@@ -110,12 +110,31 @@ It PUTs tokens before sending `notify`, so an event cannot disable alerts with a
 If the extension receives an alert whose seq is not newer than the last seen, it shows
 the fixed fallback text instead of replaying old content.
 
-Removing a pairing on the phone disables the local record and uses the existing
-authenticated `DELETE /v1/pairings/{id}`. A Mac that sees a 401 or 404 stops publishing.
-Older phones still post `unpair` and the Mac still handles it. Relay cleanup is best
-effort when offline. Local key cleanup failures remain visible and retry on the next
-foreground on phones and on the next poll or launch on the Mac. Disabled records
-cannot send or accept state while waiting for cleanup.
+### Removing a pairing
+
+Removing or declining a pairing disables it locally first. The apps drop its cached
+state and encryption keys. They keep the mailbox ID, relay address and token for
+`DELETE /v1/pairings/{id}` in the Keychain or Android Keystore-backed storage,
+along with a retry deadline. The Mac keeps a disabled lookup handle in `phones.json`.
+The phone removes the entry from `pairings.json`. You can pair again immediately.
+The new pairing uses a different mailbox.
+
+A note shows while the relay is pending. An offline device cannot tell the other
+device to stop until it reconnects. The Mac retries while running and the phones
+retry in the foreground, starting at 30 seconds and doubling up to one hour.
+Restarts keep the deadline. A 204 confirms deletion. A 401 means the mailbox is
+absent or the token is no longer accepted, including after a lost successful
+reply. Both end the retry and clear the saved credential. Other responses,
+including an unknown route (404), keep the request pending. A separate warning
+indicates that local cleanup still needs to finish.
+
+Older phones can still send `unpair`. Older Macs stop publishing when the mailbox
+disappears. Only updated clients retry their own removals. Downgrading pauses
+retries and an older app may show a disabled or blank row if interrupted during
+cleanup. That row has no usable pairing. Reopen the updated app to finish. If
+secure storage refuses changes, deleting the original keys must also wait until
+access returns. An unreadable pairing file blocks replacement. On the Mac a
+malformed file is preserved as `phones.json.bad-<timestamp>` before pairing again.
 
 ## Pairing
 

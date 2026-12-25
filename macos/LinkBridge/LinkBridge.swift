@@ -92,6 +92,11 @@ private final class LinkBridge: @unchecked Sendable {
             let plaintext = try RelayMessage.open(
                 string(req, "message"), with: macKey(id), from: phoneKey(req), direction: direction(req), pairingId: id)
             return ["plaintext": plaintext.base64URLEncodedString()]
+        case "pair.retire":
+            return try retire(req)
+        case "pair.finish":
+            try keychainDelete(account(Data(SHA256.hash(data: id(req))), "removal"))
+            return [:]
         case "pair.delete":
             let id = try id(req)
             for kind in ["key", "token", "secret"] { try keychainDelete(account(id, kind)) }
@@ -114,6 +119,36 @@ private final class LinkBridge: @unchecked Sendable {
     }
 
     // MARK: Pairing
+
+    /// Reserve the next attempt in the Keychain before deleting the live keys.
+    /// A restart can repeat this operation, including after pair.finish.
+    private func retire(_ req: Json) throws -> Json {
+        // Once the live keys are gone, phones.json needs only a lookup handle.
+        let ref = try bytes(req, "id")
+        guard ref.count == 16 || ref.count == 32 else { throw BridgeError("invalid removal reference") }
+        let handle = ref.count == 16 ? Data(SHA256.hash(data: ref)) : ref
+        let pending = account(handle, "removal")
+        guard let now = req["now"] as? Int64 else { throw BridgeError("missing time") }
+        var job: Json
+        if let saved = try keychainRead(pending) {
+            guard let stored = try JSONSerialization.jsonObject(with: saved) as? Json,
+                stored["token"] is String, stored["relay"] is String, stored["mailbox"] is String,
+                let next = stored["next"] as? Int64 else { throw BridgeError("invalid removal") }
+            if next > now { return ["next": next, "handle": handle.base64URLEncodedString()] }
+            job = stored
+        } else {
+            let relay = try string(req, "relay")
+            if ref.count == 32 { return ["finished": true] }
+            guard !relay.isEmpty, let token = try keychainRead(account(ref, "token")) else { return [:] }
+            job = ["relay": relay, "token": token.base64URLEncodedString(), "mailbox": ref.base64URLEncodedString()]
+        }
+        let delay = job["delay"] as? Int64 ?? 30_000
+        job["next"] = now + delay
+        job["delay"] = min(3_600_000, delay * 2)
+        try keychainSet(pending, JSONSerialization.data(withJSONObject: job))
+        job["handle"] = handle.base64URLEncodedString()
+        return job
+    }
 
     private func pairNew(_ req: Json) throws -> Json {
         guard let relay = URL(string: try string(req, "relay")) else { throw BridgeError("bad relay URL") }

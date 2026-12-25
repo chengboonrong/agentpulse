@@ -195,6 +195,9 @@ fun MacsPane(model: AppModel, selected: String?, onPick: (String) -> Unit) {
                 }
             }
             if (model.removalFailed) item { Notice(stringResource(R.string.removal_error), Modifier.padding(top = 14.dp)) }
+            else if (model.removalPending) item {
+                Footer(stringResource(R.string.removal_pending), Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
+            }
             when {
                 error != null -> item { Message(stringResource(R.string.cant_read), error, Modifier.padding(top = 32.dp)) }
                 model.pairings.isEmpty() -> item {

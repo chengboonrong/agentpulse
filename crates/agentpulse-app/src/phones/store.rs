@@ -9,8 +9,8 @@
 //! `downSeq` is the next `down` seq to send, `upSeq` the last `up` seq accepted (the
 //! hello is 0). `alertSeq` is the next independent alert seq; `notify` holds the
 //! phone's latest choices and `alertsOff` disables sending until its next `notify`.
-//! Older files default to no choices and no alerts. An unreadable or malformed file
-//! blocks pairing until it can be read.
+//! Older files default to no choices and no alerts. Read errors block writes. A malformed file
+//! is preserved under a fresh name before the worker accepts new pairings.
 
 use std::fs;
 use std::io::Write;
@@ -66,9 +66,26 @@ struct File {
 /// Only a missing file means no saved pairings.
 pub fn load(dir: &Path) -> std::io::Result<Vec<Pairing>> {
     match fs::read(dir.join(FILE_NAME)) {
-        Ok(bytes) => Ok(serde_json::from_slice::<File>(&bytes)?.pairings),
+        Ok(bytes) => serde_json::from_slice::<File>(&bytes)
+            .map(|file| file.pairings)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(e),
+    }
+}
+
+/// Only quarantine invalid JSON at startup. Never move an unreadable file or overwrite a backup.
+pub fn recover(dir: &Path) -> std::io::Result<Vec<Pairing>> {
+    match load(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+            let file = dir.join(FILE_NAME);
+            let backup = dir.join(format!("{FILE_NAME}.bad-{}", super::now_ms()));
+            fs::hard_link(&file, &backup)?;
+            fs::remove_file(file)?;
+            tracing::warn!(error = %e, "set aside malformed phone pairings");
+            Ok(Vec::new())
+        }
+        result => result,
     }
 }
 

@@ -58,6 +58,11 @@ struct MacsView: View {
                 if model.removalFailed {
                     Label(String(localized: "Could not finish removing a pairing. Reopen the app to retry.", table: "Phone"),
                           systemImage: "exclamationmark.triangle").card()
+                } else if model.removalPending {
+                    Text(String(localized: "Pairing removed. Waiting for the relay to confirm.", table: "Phone"))
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 20)
                 }
                 if let error = model.loadError {
                     ContentUnavailableView(

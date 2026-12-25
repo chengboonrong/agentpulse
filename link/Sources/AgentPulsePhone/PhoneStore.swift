@@ -91,7 +91,10 @@ public struct KeychainSecrets: SecretStore {
     }
 
     public func write(_ data: Data, _ account: String) throws {
-        try delete(account)
+        // Updating the removal queue must never leave a delete/add gap.
+        let updated = SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if updated == errSecSuccess { return }
+        guard updated == errSecItemNotFound else { throw KeychainError(status: updated) }
         var q = query(account)
         q[kSecValueData as String] = data
         // The widgets read it in the background.
@@ -158,7 +161,8 @@ public struct PhoneStore: Sendable {
     func add(_ pairing: Pairing, key: Curve25519.KeyAgreement.PrivateKey, token: Data) throws {
         try locked {
             var all = try load()
-            guard !all.contains(where: { $0.id == pairing.id }) else { throw PhoneError.taken }
+            guard !all.contains(where: { $0.id == pairing.id }),
+                try !removals().contains(where: { $0.id == pairing.id }) else { throw PhoneError.taken }
             try secrets.write(key.rawRepresentation + token, pairing.id)
             all.append(pairing)
             try save(all)
@@ -186,37 +190,107 @@ public struct PhoneStore: Sendable {
         return try update(id) { $0.macName = name }?.0
     }
 
-    /// Deletes a pairing and its secrets.
+    struct Removal: Codable, Sendable {
+        let id: String
+        // A confirmed mailbox needs only the ID if the old account still needs erasing.
+        let relay: URL?
+        let token: Data?
+        var next: Date = .distantPast
+        var delay: TimeInterval = 30
+    }
+
+    private static let queue = "pending-removals"
+    // Older decoders ignore deleting. Give them no matching Keychain account.
+    private static let marker = "removed:"
+
+    private func removals() throws -> [Removal] {
+        guard let data = try secrets.read(Self.queue) else { return [] }
+        return try JSONDecoder().decode([Removal].self, from: data)
+    }
+
+    private func saveRemovals(_ jobs: [Removal]) throws {
+        if jobs.isEmpty { try secrets.delete(Self.queue) }
+        else { try secrets.write(JSONEncoder().encode(jobs), Self.queue) }
+    }
+
+    /// Disable first. Even if the Keychain is unavailable the file contains no
+    /// snapshot, name or usable Mac key. A restart resumes from this marker.
     public func delete(_ id: String) throws {
         try locked {
             var all = try load()
             guard let i = all.firstIndex(where: { $0.id == id }) else { return }
-            // Keep the ID for retry, but never let a stale app or widget request use it.
+            all[i] = Pairing(id: Self.marker + id, relay: all[i].relay, macName: "", macKey: Data())
             all[i].deleting = true
-            all[i].lastState = nil
             try save(all)
-            try secrets.delete(id)
-            all.remove(at: i)
-            try save(all)
+            try stage(all)
         }
     }
 
-    /// Called when the app returns to the foreground.
-    public func retryDeletions() throws {
-        try locked {
-            var all = try load()
-            let pending = all.filter { $0.deleting == true }
-            guard !pending.isEmpty else { return }
-            var failure: Error?
-            for p in pending {
-                do {
-                    try secrets.delete(p.id)
-                    all.removeAll { $0.id == p.id }
-                } catch { failure = error }
+    /// Under the file lock, move DELETE credentials into the Keychain queue
+    /// before dropping the marker and erasing the original account.
+    private func stage(_ all: [Pairing]) throws {
+        var jobs = try removals()
+        let disabled = all.filter { $0.deleting == true }
+        if !disabled.isEmpty {
+            for p in disabled {
+                let id = p.id.hasPrefix(Self.marker) ? String(p.id.dropFirst(Self.marker.count)) : p.id
+                guard !jobs.contains(where: { $0.id == id }), let data = try secrets.read(id) else { continue }
+                guard data.count == 64 else { throw KeychainError(status: errSecDecode) }
+                jobs.append(Removal(id: id, relay: p.relay, token: Data(data.suffix(32))))
             }
-            try save(all)
-            if let failure { throw failure }
+            if !jobs.isEmpty { try saveRemovals(jobs) }
+            try save(all.filter { $0.deleting != true })
         }
+        var failure: Error?
+        var finished = Set<String>()
+        for job in jobs {
+            do {
+                if let old = try secrets.read(job.id) {
+                    do { try secrets.delete(job.id) }
+                    catch {
+                        // A failed delete may still allow invalidating the old key/token.
+                        if !old.isEmpty { try? secrets.write(Data(), job.id) }
+                        throw error
+                    }
+                }
+                if job.token == nil { finished.insert(job.id) }
+            } catch { failure = error }
+        }
+        if !finished.isEmpty { try saveRemovals(jobs.filter { !finished.contains($0.id) }) }
+        if let failure { throw failure }
+    }
+
+    public func retryDeletions() throws {
+        try locked { try stage(load()) }
+    }
+
+    /// Set the next attempt before leaving the lock. No lock spans the network.
+    func dueRemovals(_ now: Date) throws -> [Removal] {
+        try locked {
+            var jobs = try removals()
+            let due = jobs.filter { $0.token != nil && $0.next <= now }
+            guard !due.isEmpty else { return [] }
+            for i in jobs.indices where jobs[i].token != nil && jobs[i].next <= now {
+                jobs[i].next = now.addingTimeInterval(jobs[i].delay)
+                jobs[i].delay = min(3600, jobs[i].delay * 2)
+            }
+            try saveRemovals(jobs)
+            return due
+        }
+    }
+
+    func finishRemoval(_ id: String) throws {
+        try locked {
+            var jobs = try removals()
+            guard let i = jobs.firstIndex(where: { $0.id == id }) else { return }
+            if try secrets.read(id) == nil { jobs.remove(at: i) }
+            else { jobs[i] = Removal(id: id, relay: nil, token: nil) }
+            try saveRemovals(jobs)
+        }
+    }
+
+    public func hasPendingRemovals() throws -> Bool {
+        try locked { try !removals().isEmpty }
     }
 
     private func load() throws -> [Pairing] {

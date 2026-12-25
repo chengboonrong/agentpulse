@@ -1,6 +1,40 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Pairing removed. Waiting for the relay to confirm.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing removed. Waiting for the relay to confirm."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングを削除しました。リレーからの確認を待っています。"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasangan dialih keluar. Menunggu pengesahan daripada geganti."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移除配对。正在等待中继确认。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移除配對。正在等候中繼確認。"
+          }
+        }
+      }
+    },
     "Could not finish removing a pairing. Reopen the app to retry.": {
       "localizations": {
         "en": {

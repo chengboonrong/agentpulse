@@ -52,6 +52,7 @@
     <string name="waiting_for">%1$s を待っています</string>
     <string name="declined">Mac がペアリングを拒否または削除しました。</string>
     <string name="invalid_link">AgentPulse のペアリングリンクではありません。</string>
+    <string name="removal_pending">ペアリングを削除しました。リレーからの確認を待っています。</string>
     <string name="removal_error">ペアリングの削除が完了しませんでした。アプリを開き直すと再試行します。</string>
     <string name="stored_error">保存された Mac を読み込めませんでした。</string>
     <string name="relay_error">リレーに接続できませんでした。</string>

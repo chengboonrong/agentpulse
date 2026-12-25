@@ -524,6 +524,10 @@ fn phone_errors<'a>(
         .iter()
         .chain(&v.error)
         .map(move |e| secondary(e, t).px(px(sp::S)).text_color(rgb(t.failed)))
+        .chain(
+            v.removal_pending
+                .then(|| secondary(&rust_i18n::t!("phones.removal_pending"), t)),
+        )
 }
 
 fn app_store_link(t: Theme) -> Stateful<Div> {

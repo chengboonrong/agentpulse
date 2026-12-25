@@ -52,6 +52,7 @@
     <string name="waiting_for">Waiting for %1$s</string>
     <string name="declined">Your Mac declined or removed the pairing.</string>
     <string name="invalid_link">That isn\'t an AgentPulse pairing link.</string>
+    <string name="removal_pending">Pairing removed. Waiting for the relay to confirm.</string>
     <string name="removal_error">Could not finish removing a pairing. Reopen the app to retry.</string>
     <string name="stored_error">The stored Macs couldn\'t be read.</string>
     <string name="relay_error">Couldn\'t reach the relay.</string>

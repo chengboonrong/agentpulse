@@ -21,6 +21,7 @@ struct BridgeState {
     /// Pairing id to its secret, while its Keychain items exist.
     keys: HashMap<String, String>,
     made: u32,
+    removals: HashMap<String, Value>,
     relay_key: Option<String>,
     /// Ops that fail, with their error.
     fail: HashMap<&'static str, &'static str>,
@@ -94,6 +95,31 @@ impl Bridge for FakeBridge {
                     Some(p) => Ok(json!({"plaintext": p})),
                     None => Err("invalidMessage".into()),
                 }
+            }
+            "pair.retire" => {
+                let now = r["now"].as_i64().unwrap();
+                let handle = id.replace("pairing", "handle");
+                if !s.removals.contains_key(&handle) {
+                    if id == handle {
+                        return Ok(json!({"finished": true}));
+                    }
+                    if field("relay").is_empty() || !s.keys.contains_key(&id) {
+                        return Ok(json!({}));
+                    }
+                    s.removals.insert(handle.clone(), json!({"relay": field("relay"), "mailbox": id, "handle": handle, "token": format!("token-{id}")}));
+                }
+                let job = s.removals.get_mut(&handle).unwrap();
+                if job["next"].as_i64().is_some_and(|next| next > now) {
+                    return Ok(json!({"next": job["next"], "handle": handle}));
+                }
+                let delay = job["delay"].as_i64().unwrap_or(30_000);
+                job["next"] = json!(now + delay);
+                job["delay"] = json!((delay * 2).min(3_600_000));
+                Ok(job.clone())
+            }
+            "pair.finish" => {
+                s.removals.remove(&id.replace("pairing", "handle"));
+                Ok(json!({}))
             }
             "pair.delete" => {
                 s.keys.remove(&id);
@@ -1035,7 +1061,7 @@ fn removing_disables_the_phone_when_its_keys_stay() {
     r.core
         .handle(Msg::Command(Command::Remove(id.clone())), T0 + 60_000);
     let v = view(&r);
-    assert_eq!(v.phones[0].state, State::Gone);
+    assert!(v.phones.is_empty());
     assert!(v.error.unwrap().contains("Try again"));
     assert!(!r.relay.exists(&id) && r.bridge.has_keys(&id));
     assert_eq!(store::load(&r.dir).unwrap().len(), 1);
@@ -1507,4 +1533,141 @@ fn lifecycle_unreadable_store_blocks_replacement() {
     fs::write(&file, b"original").unwrap();
     assert!(r.core.start_pairing(T0).is_err());
     assert_eq!(fs::read(file).unwrap(), b"original");
+}
+
+#[test]
+fn lifecycle_offline_removal_survives_restart_and_repairing() {
+    let mut r = rig("offline-remove");
+    let id = r.pair();
+    r.relay.0.lock().unwrap().online = false;
+    r.core
+        .handle(Msg::Command(Command::Remove(id.clone())), T0 + 3_000);
+    assert!(view(&r).phones.is_empty() && !r.bridge.has_keys(&id));
+    assert!(r.relay.exists(&id));
+    let saved = fs::read_to_string(r.dir.join(store::FILE_NAME)).unwrap();
+    assert!(!saved.contains(&id) && !saved.contains(RELAY));
+    assert!(
+        !saved.contains("Phone 1") && !saved.contains("phonekey1") && !saved.contains("token-")
+    );
+    r.restart();
+    r.relay.0.lock().unwrap().online = true;
+    for (n, status) in [404, 429, 503].into_iter().enumerate() {
+        r.relay.force(status, None);
+        r.core.tick(T0 + (n as i64 + 1) * 3_600_000);
+        assert!(r.relay.exists(&id));
+    }
+    let other = r.pair();
+    r.core.tick(T0 + 15_000_000);
+    assert!(!r.relay.exists(&id));
+    assert_eq!(view(&r).phones[0].id, other);
+}
+
+#[test]
+fn lifecycle_concurrent_removal_or_lost_delete_reply() {
+    let mut r = rig("remove-twice");
+    let id = r.pair();
+    r.relay.force(503, None);
+    r.core.remove(&id, T0 + 3_000);
+    // The other device succeeded or the first response was lost after deleteAll.
+    r.relay.drop_pairing(&id);
+    r.restart();
+    r.core.tick(T0 + 3_600_000);
+    assert_eq!(r.relay.count("DELETE", ""), 2);
+    r.restart();
+    r.core.tick(T0 + 7_200_000);
+    assert_eq!(r.relay.count("DELETE", ""), 2);
+    assert!(store::load(&r.dir).unwrap().is_empty());
+}
+
+#[test]
+fn lifecycle_restart_at_disabled_marker() {
+    let mut r = rig("interrupted-remove");
+    let id = r.pair();
+    r.core.pairing_mut(&id).unwrap().state = State::Gone;
+    assert!(r.core.save());
+    r.restart();
+    assert!(view(&r).phones.is_empty());
+    r.core.tick(T0 + 3_000);
+    assert!(!r.relay.exists(&id) && !r.bridge.has_keys(&id));
+}
+
+#[test]
+fn lifecycle_corrupt_file_is_kept_aside_and_pairing_recovers() {
+    let mut r = rig("corrupt-recover");
+    fs::create_dir_all(&r.dir).unwrap();
+    fs::write(r.dir.join(store::FILE_NAME), b"damaged").unwrap();
+    r.restart();
+    assert!(r.core.start_pairing(T0).is_ok());
+    assert!(
+        fs::read_dir(&r.dir)
+            .unwrap()
+            .flatten()
+            .any(|f| fs::read(f.path()).unwrap() == b"damaged")
+    );
+}
+
+#[test]
+fn lifecycle_restart_during_each_cleanup_step() {
+    for op in ["pair.retire", "pair.delete", "pair.finish"] {
+        let mut r = rig(&format!("crash-{op}"));
+        let id = r.pair();
+        r.bridge.fail(op, Some("keychain: interrupted"));
+        r.core
+            .handle(Msg::Command(Command::Remove(id.clone())), T0 + 4_000);
+        assert!(view(&r).phones.is_empty());
+        assert!(view(&r).error.is_some());
+        if op == "pair.delete" {
+            assert!(
+                r.bridge.0.lock().unwrap().removals.is_empty(),
+                "DELETE already confirmed"
+            );
+        }
+        r.bridge.fail(op, None);
+        r.restart();
+        r.core.tick(T0 + 4_000_000);
+        assert!(!r.relay.exists(&id) && !r.bridge.has_keys(&id));
+        assert!(r.bridge.0.lock().unwrap().removals.is_empty());
+        assert!(store::load(&r.dir).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn lifecycle_backoff_does_not_rewrite_disabled_file() {
+    use std::os::unix::fs::MetadataExt;
+    let mut r = rig("retry-delays");
+    let id = r.pair();
+    r.relay.0.lock().unwrap().online = false;
+    let now = T0 + 3_000;
+    r.core
+        .handle(Msg::Command(Command::Remove(id.clone())), now);
+    assert!(view(&r).removal_pending);
+    let file = r.dir.join(store::FILE_NAME);
+    let inode = || fs::metadata(&file).unwrap().ino();
+    let original = inode();
+    r.restart();
+    r.core.tick(now + 1_000);
+    assert_eq!(r.relay.count("DELETE", ""), 1, "restart respects backoff");
+    r.core.tick(now + 30_000);
+    r.core.tick(now + 60_000);
+    assert_eq!(r.relay.count("DELETE", ""), 2);
+    assert_eq!(inode(), original);
+    r.core.tick(now + 90_000);
+    assert_eq!(r.relay.count("DELETE", ""), 3);
+}
+
+#[test]
+fn lifecycle_restart_after_final_credential_erase() {
+    let mut r = rig("restart-finished");
+    let id = r.pair();
+    r.relay.force(503, None);
+    r.core.remove(&id, T0 + 4_000);
+    // The app quits after the relay and Keychain have finished but before
+    // removing the last disabled lookup handle from phones.json.
+    r.relay.drop_pairing(&id);
+    r.bridge.0.lock().unwrap().removals.clear();
+    r.restart();
+    r.core.tick(T0 + 60_000);
+    assert!(store::load(&r.dir).unwrap().is_empty());
+    assert_eq!(r.relay.count("DELETE", ""), 1);
+    assert_eq!(r.bridge.calls("pair.delete").len(), 1);
 }

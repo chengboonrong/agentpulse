@@ -29,6 +29,7 @@ final class FakeRelay: URLProtocol, @unchecked Sendable {
         let lock = NSLock()
         var pairings: [String: Slot] = [:]
         var requests: [URLRequest] = []
+        var deleteStatus: Int?
     }
 
     static func make() -> (URL, State) {
@@ -46,6 +47,10 @@ final class FakeRelay: URLProtocol, @unchecked Sendable {
         let r = request
         let state = Self.lock.withLock { Self.relays[r.url?.host() ?? ""] }
         let (status, body, headers) = state.map { s in s.lock.withLock { s.handle(r) } } ?? (404, nil, [:])
+        if status == 0 {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
         let response = HTTPURLResponse(url: r.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         if let body { client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: body)) }
@@ -92,6 +97,11 @@ extension FakeRelay.State {
             slot.up.append(body["message"] as! String)
             return (204, nil, [:])
         case "DELETE ":
+            if deleteStatus == -1 {
+                pairings[id] = nil
+                return (0, nil, [:]) // Reply lost after deleteAll.
+            }
+            if let deleteStatus { return (deleteStatus, nil, [:]) }
             pairings[id] = nil
             return (204, nil, [:])
         default:
@@ -353,6 +363,8 @@ struct PhoneTests {
 extension PhoneTests {
     @Test(arguments: [401, 404]) func notificationRequests(removedStatus: Int) async throws {
         let (p, key) = try await paired()
+        try mac.put(0, for: key)
+        _ = try await phone.fetchDown(p)
         try await phone.notify(.defaults, p)
         let up = try #require(mac.up(key).last)
         #expect(up["type"] as? String == "notify")
@@ -362,21 +374,19 @@ extension PhoneTests {
         #expect(up["failed"] as? Bool == true)
         #expect(up.count == 5)
         #expect(NotifyChoices.defaults.any && !NotifyChoices.off.any)
-        try mac.put(0, for: key)
-        _ = try await phone.fetchDown(p)
         for environment in [PhoneClient.PushEnvironment.development, .production] {
             try await phone.putPushToken(Data([0, 10, 171, 255]), environment: environment, p)
             #expect(mac.state.lock.withLock { mac.state.pairings[p.id]?.pushBody } ==
                 ["alert": "000aabff", "environment": environment.rawValue])
         }
+        mac.state.lock.withLock { mac.state.pairings[p.id]!.failUp = true }
+        await #expect(throws: PhoneError.badResponse(500)) { try await phone.notify(.off, p) }
         for status in [500, removedStatus] {
             mac.state.lock.withLock { mac.state.pairings[p.id]!.pushStatus = status }
             await #expect(throws: status == 500 ? PhoneError.badResponse(500) : .removed) {
                 try await phone.putPushToken(Data([1]), environment: .development, p)
             }
         }
-        mac.state.lock.withLock { mac.state.pairings[p.id]!.failUp = true }
-        await #expect(throws: PhoneError.badResponse(500)) { try await phone.notify(.off, p) }
         mac.state.lock.withLock { mac.state.pairings = [:] }
         await #expect(throws: PhoneError.removed) { try await phone.notify(.off, p) }
     }
@@ -462,6 +472,9 @@ extension PhoneTests {
         let token = Data([1])
         try await phone.putPushToken(token, environment: .development, p)
         #expect(mac.state.lock.withLock { mac.state.pairings[p.id]?.pushBody == nil })
+        let first = mac.state.lock.withLock { mac.state.requests.count }
+        try await phone.notify(.defaults, p)
+        #expect(mac.state.lock.withLock { mac.state.requests.count == first })
         try mac.put(0, for: key)
         _ = try await phone.fetchDown(p)
         try await phone.putPushToken(token, environment: .development, p)
@@ -471,7 +484,89 @@ extension PhoneTests {
         let before = mac.state.lock.withLock { mac.state.requests.count }
         // The next registration callback may still hold the original pairing.
         try await phone.putPushToken(token, environment: .development, p)
+        await #expect(throws: PhoneError.removed) { try await phone.notify(.defaults, p) }
         #expect(mac.state.lock.withLock { mac.state.requests.count == before })
+    }
+
+    @Test(arguments: [false, true])
+    func lifecycleRetryAfterRestart(alreadyGone: Bool) async throws {
+        let (p, key) = try await paired()
+        try mac.put(0, for: key)
+        _ = try await phone.fetchDown(p)
+        mac.state.lock.withLock { mac.state.deleteStatus = 0 }
+        try await phone.remove(p)
+        #expect(try secrets.read(p.id) == nil)
+        #expect(try phone.store.pairings().isEmpty)
+        let file = dir.appending(path: "pairings.json")
+        #expect(try JSONDecoder().decode([Pairing].self, from: Data(contentsOf: file)).isEmpty)
+        let count = mac.state.lock.withLock { mac.state.requests.count }
+        try await phone.putPushToken(Data([1]), environment: .development, p)
+        await #expect(throws: PhoneError.removed) { try await phone.notify(.off, p) }
+        await #expect(throws: PhoneError.removed) { try await phone.fetchDown(p) }
+        // Same Mac, new mailbox. The old DELETE must not touch it.
+        let replacement = Pairing(id: Mac().idText, relay: p.relay, macName: p.macName, macKey: p.macKey)
+        try phone.store.add(replacement, key: PrivateKey(), token: Data(repeating: 4, count: 32))
+        mac.state.lock.withLock {
+            mac.state.deleteStatus = nil
+            if alreadyGone { mac.state.pairings[p.id] = nil }
+        }
+        try await phone.retryDeletions()
+        #expect(mac.state.lock.withLock { mac.state.requests.count == count })
+        try await phone.retryDeletions(now: .now.addingTimeInterval(60))
+        #expect(try !phone.store.hasPendingRemovals())
+        #expect(mac.state.lock.withLock { mac.state.requests.count == count + 1 && mac.state.pairings[p.id] == nil })
+        #expect(try phone.store.pairings() == [replacement])
+    }
+
+    @Test func lifecycleInterruptedRemoval() async throws {
+        let (p, _) = try await paired()
+        // Restart after disabling the record but before changing the Keychain.
+        _ = try phone.store.update(p.id) { $0.deleting = true }
+        try await phone.retryDeletions()
+        #expect(mac.state.lock.withLock { mac.state.pairings[p.id] == nil })
+        #expect(try secrets.read(p.id) == nil)
+    }
+
+    @Test(arguments: [-1, 200, 404, 429, 503])
+    func lifecycleDeleteOnlyFinishesOnConfirmation(status: Int) async throws {
+        let (p, _) = try await paired()
+        mac.state.lock.withLock { mac.state.deleteStatus = status }
+        try await phone.remove(p)
+        #expect(try phone.store.hasPendingRemovals())
+        mac.state.lock.withLock { mac.state.deleteStatus = nil }
+        try await phone.retryDeletions(now: .now.addingTimeInterval(60))
+        #expect(try !phone.store.hasPendingRemovals())
+        #expect(mac.state.lock.withLock { mac.state.pairings[p.id] == nil })
+    }
+
+    @Test func lifecycleCrashAfterQueueWriteAndBeforeSend() async throws {
+        let (p, _) = try await paired()
+        let interrupted = PhoneStore(container: dir, secrets: InterruptedWrite(base: secrets))
+        #expect(throws: KeychainError.self) { try interrupted.delete(p.id) }
+        let legacy = try JSONDecoder().decode([Pairing].self, from: Data(contentsOf: dir.appending(path: "pairings.json")))
+        #expect(legacy.first?.id != p.id)
+        #expect(legacy.first?.macName == "" && legacy.first?.macKey.isEmpty == true)
+        #expect(try phone.store.pairings().isEmpty)
+        try phone.store.retryDeletions()
+        #expect(try secrets.read(p.id) == nil)
+        // Terminate after claiming the request but before sending it.
+        #expect(try phone.store.dueRemovals(.now).count == 1)
+        try await phone.retryDeletions(now: .now.addingTimeInterval(60))
+        #expect(try !phone.store.hasPendingRemovals())
+        #expect(mac.state.lock.withLock { mac.state.pairings[p.id] == nil })
+    }
+
+    @Test func lifecycleConfirmedRemovalWithFailedKeyErase() async throws {
+        let (p, _) = try await paired()
+        let failing = PhoneStore(container: dir, secrets: UnavailableDelete(base: secrets))
+        #expect(throws: KeychainError.self) { try failing.delete(p.id) }
+        let client = PhoneClient(store: failing, session: session())
+        await #expect(throws: KeychainError.self) { try await client.retryDeletions() }
+        #expect(mac.state.lock.withLock { mac.state.pairings[p.id] == nil })
+        #expect(try phone.store.dueRemovals(.now.addingTimeInterval(3600)).isEmpty)
+        try await phone.retryDeletions()
+        #expect(try secrets.read(p.id) == nil)
+        #expect(try !phone.store.hasPendingRemovals())
     }
 
     @Test func lifecycleDeletionSurvivesKeychainFailure() throws {
@@ -481,6 +576,8 @@ extension PhoneTests {
         try store.add(p, key: PrivateKey(), token: Data(repeating: 0, count: 32))
         #expect(throws: KeychainError.self) { try store.delete(p.id) }
         #expect(try store.pairing(p.id) == nil)
+        #expect(try secrets.read(p.id)?.count != 64)
+        #expect(try JSONDecoder().decode([Pairing].self, from: Data(contentsOf: dir.appending(path: "pairings.json"))).isEmpty)
         #expect(throws: PhoneError.removed) { _ = try store.keys(p.id) }
         #expect(try store.update(p.id) { $0.lastState = Data() } == nil)
         #expect(throws: KeychainError.self) { try store.retryDeletions() }
@@ -500,4 +597,15 @@ private struct UnavailableDelete: SecretStore {
     func read(_ account: String) throws -> Data? { try base.read(account) }
     func write(_ data: Data, _ account: String) throws { try base.write(data, account) }
     func delete(_ account: String) throws { throw KeychainError(status: -1) }
+}
+
+
+private struct InterruptedWrite: SecretStore {
+    let base: MemorySecrets
+    func read(_ account: String) throws -> Data? { try base.read(account) }
+    func write(_ data: Data, _ account: String) throws {
+        try base.write(data, account)
+        throw KeychainError(status: -1)
+    }
+    func delete(_ account: String) throws { try base.delete(account) }
 }

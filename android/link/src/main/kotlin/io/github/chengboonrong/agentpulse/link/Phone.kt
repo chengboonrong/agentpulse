@@ -95,7 +95,9 @@ class PhoneStore(private val dir: File, private val secrets: SecretStore) {
     internal fun add(pairing: Pairing, key: KeyPair, token: ByteArray) {
         locked {
             val all = load()
-            if (all.any { it.id == pairing.id }) throw PhoneException(PhoneException.Reason.TAKEN)
+            if (all.any { it.id == pairing.id } || removals().any { it.id == pairing.id }) {
+                throw PhoneException(PhoneException.Reason.TAKEN)
+            }
             secrets.write(pairing.id, key.privateKey + token)
             save(all + pairing)
         }
@@ -111,33 +113,91 @@ class PhoneStore(private val dir: File, private val secrets: SecretStore) {
         changed
     }
 
-    /** Deletes a pairing and its secrets. */
-    fun delete(id: String) = locked {
-        val all = load()
-        if (all.none { it.id == id }) return@locked
-        save(all.map { if (it.id == id) it.copy(deleting = true, lastState = null) else it })
-        secrets.delete(id)
-        save(all.filterNot { it.id == id })
+    @Serializable
+    internal data class Removal(
+        // Only the ID is needed for local cleanup after the relay has confirmed.
+        val id: String, val relay: String? = null, val token: ByteArray? = null,
+        val next: Long = 0, val delay: Long = 30_000,
+    )
+
+    private fun removals() = secrets.read(QUEUE)?.let { json.decodeFromString(jobs, it.decodeToString()) }.orEmpty()
+
+    private fun saveRemovals(pending: List<Removal>) {
+        if (pending.isEmpty()) secrets.delete(QUEUE)
+        else secrets.write(QUEUE, json.encodeToString(jobs, pending).toByteArray())
     }
 
-    /** Retry incomplete removals on the next foreground. */
-    fun retryDeletions() = locked {
-        val all = load()
-        val pending = all.filter { it.deleting }
-        if (pending.isEmpty()) return@locked
+    /** Disable first, dropping the state, name and Mac key even if the Keystore is unavailable. */
+    fun delete(id: String) = locked {
+        val all = load().toMutableList()
+        val i = all.indexOfFirst { it.id == id }
+        if (i < 0) return@locked
+        all[i] = Pairing(MARKER + id, all[i].relay, "", "", deleting = true)
+        save(all)
+        stage(all)
+    }
+
+    /** Move DELETE credentials to secure storage before dropping the marker and the original key. */
+    private fun stage(all: List<Pairing>) {
+        val pending = removals().toMutableList()
+        val disabled = all.filter { it.deleting }
+        if (disabled.isNotEmpty()) {
+            for (p in disabled) {
+                val id = p.id.removePrefix(MARKER)
+                if (pending.any { it.id == id }) continue
+                val data = secrets.read(id) ?: continue
+                check(data.size == 64)
+                pending.add(Removal(id, p.relay, data.copyOfRange(32, 64)))
+            }
+            if (pending.isNotEmpty()) saveRemovals(pending)
+            save(all.filterNot { it.deleting })
+        }
         var failure: Exception? = null
-        val remaining = all.toMutableList()
-        for (p in pending) {
+        val finished = mutableSetOf<String>()
+        for (job in pending) {
             try {
-                secrets.delete(p.id)
-                remaining.remove(p)
+                val old = secrets.read(job.id)
+                if (old != null) {
+                    try {
+                        secrets.delete(job.id)
+                    } catch (e: Exception) {
+                        // A failed delete may still allow invalidating the old key/token.
+                        if (old.isNotEmpty()) runCatching { secrets.write(job.id, byteArrayOf()) }
+                        throw e
+                    }
+                }
+                if (job.token == null) finished.add(job.id)
             } catch (e: Exception) {
                 failure = e
             }
         }
-        save(remaining)
+        if (finished.isNotEmpty()) saveRemovals(pending.filterNot { it.id in finished })
         if (failure != null) throw failure
     }
+
+    fun retryDeletions() = locked { stage(load()) }
+
+    /** Reserve attempts under the lock, then release it before calling the relay. */
+    internal fun dueRemovals(now: Long): List<Removal> = locked {
+        val pending = removals()
+        val due = pending.filter { it.token != null && it.next <= now }
+        if (due.isNotEmpty()) {
+            saveRemovals(pending.map {
+                if (it.token == null || it.next > now) it else it.copy(next = now + it.delay, delay = minOf(3_600_000L, it.delay * 2))
+            })
+        }
+        due
+    }
+
+    internal fun finishRemoval(id: String) = locked {
+        val pending = removals().toMutableList()
+        val i = pending.indexOfFirst { it.id == id }
+        if (i < 0) return@locked
+        if (secrets.read(id) == null) pending.removeAt(i) else pending[i] = Removal(id)
+        saveRemovals(pending)
+    }
+
+    fun hasPendingRemovals() = locked { removals().isNotEmpty() }
 
     private fun load(): List<Pairing> =
         if (Files.notExists(file.toPath())) emptyList() else json.decodeFromString(list, file.readText())
@@ -160,6 +220,10 @@ class PhoneStore(private val dir: File, private val secrets: SecretStore) {
     }
 
     private companion object {
+        const val QUEUE = "pending-removals"
+        // Old decoders ignore deleting. Give them no matching Keystore account.
+        const val MARKER = "removed:"
+        val jobs = ListSerializer(Removal.serializer())
         val lock = Any()
         val list = ListSerializer(Pairing.serializer())
         val json = Json { ignoreUnknownKeys = true }
@@ -185,7 +249,7 @@ class PhoneClient(val store: PhoneStore) {
             put("phoneTokenHash", Base64Url.encode(sha256(token)))
             put("message", RelayMessage.sealHello(hello, l.macKey, l.id))
         }
-        when (val status = request("POST", pairing, "hello", null, body).first) {
+        when (val status = request("POST", pairing.relay, pairing.id, "hello", null, body).first) {
             204 -> {}
             409 -> throw PhoneException(PhoneException.Reason.TAKEN)
             401, 404 -> throw PhoneException(PhoneException.Reason.EXPIRED)
@@ -198,8 +262,8 @@ class PhoneClient(val store: PhoneStore) {
     /** `GET down`: stores a newer state and returns the pairing as stored (unchanged on 204, 304 or an old seq). */
     fun fetchDown(pairing: Pairing): Pairing {
         val current = store.pairing(pairing.id) ?: pairing
-        val (key, token) = store.keys(pairing.id)
-        val (status, body) = request("GET", pairing, "down", token, etag = current.downSeq?.let { "\"$it\"" })
+        val token = store.keys(pairing.id).second
+        val (status, body) = request("GET", pairing.relay, pairing.id, "down", token, etag = current.downSeq?.let { "\"$it\"" })
         when (status) {
             200 -> {}
             204, 304 -> return current
@@ -208,7 +272,7 @@ class PhoneClient(val store: PhoneStore) {
         }
         val sealed = runCatching { Json.parseToJsonElement(body).jsonObject["message"]?.jsonPrimitive?.content }
             .getOrNull() ?: throw PhoneException(PhoneException.Reason.BAD_RESPONSE, status)
-        val plaintext = RelayMessage.open(sealed, key, macKey(pairing), Direction.DOWN, rawId(pairing))
+        val plaintext = RelayMessage.open(sealed, store.keys(pairing.id).first, macKey(pairing), Direction.DOWN, rawId(pairing))
         return take(plaintext, pairing.id) ?: store.pairing(pairing.id) ?: current
     }
 
@@ -216,7 +280,7 @@ class PhoneClient(val store: PhoneStore) {
     fun post(type: Up, pairing: Pairing) {
         val (key, token) = store.keys(pairing.id)
         val sealed = RelayMessage.seal(nextUp(type, pairing.id), macKey(pairing), key, Direction.UP, rawId(pairing))
-        when (val status = request("POST", pairing, "up", token, buildJsonObject { put("message", sealed) }).first) {
+        when (val status = request("POST", pairing.relay, pairing.id, "up", token, buildJsonObject { put("message", sealed) }).first) {
             204 -> {}
             401, 404 -> throw PhoneException(PhoneException.Reason.REMOVED)
             else -> throw PhoneException(PhoneException.Reason.BAD_RESPONSE, status)
@@ -225,9 +289,18 @@ class PhoneClient(val store: PhoneStore) {
 
     /** A lost GET up response cannot undo a DELETE of the mailbox itself. */
     fun remove(pairing: Pairing) {
-        val token = runCatching { store.keys(pairing.id).second }.getOrNull()
-        val cleanup = runCatching { store.delete(pairing.id) }
-        if (token != null) runCatching { request("DELETE", pairing, null, token) }
+        store.delete(pairing.id)
+        retryDeletions()
+    }
+
+    /** A missing mailbox or invalidated bearer returns 401. A 404 only means an unknown route. */
+    fun retryDeletions(now: Long = System.currentTimeMillis()) {
+        val cleanup = runCatching { store.retryDeletions() }
+        for (job in store.dueRemovals(now)) {
+            if (job.relay == null || job.token == null) continue
+            val status = runCatching { request("DELETE", job.relay, job.id, null, job.token).first }.getOrNull()
+            if (status == 204 || status == 401) store.finishRemoval(job.id)
+        }
         cleanup.getOrThrow()
     }
 
@@ -277,11 +350,14 @@ class PhoneClient(val store: PhoneStore) {
 
     /** One relay request; waits out a 429 (Retry-After) up to five times. */
     private fun request(
-        method: String, pairing: Pairing, route: String?, token: ByteArray?, body: JsonObject? = null,
+        method: String, relay: String, id: String, route: String?, token: ByteArray?, body: JsonObject? = null,
         etag: String? = null,
     ): Pair<Int, String> {
-        val url = URI(pairing.relay.trimEnd('/') + "/v1/pairings/${pairing.id}" + (route?.let { "/$it" } ?: "")).toURL()
+        val url = URI(relay.trimEnd('/') + "/v1/pairings/$id" + (route?.let { "/$it" } ?: "")).toURL()
         repeat(5) {
+            if (route != null && route != "hello" && store.pairing(id) == null) {
+                throw PhoneException(PhoneException.Reason.REMOVED)
+            }
             val c = url.openConnection() as HttpURLConnection
             try {
                 c.requestMethod = method
@@ -296,6 +372,7 @@ class PhoneClient(val store: PhoneStore) {
                     c.outputStream.use { it.write(body.toString().toByteArray()) }
                 }
                 val status = c.responseCode
+                if (method == "DELETE") return status to ""
                 if (status != 429) {
                     val text = (if (status < 400) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }
                     return status to (text ?: "")

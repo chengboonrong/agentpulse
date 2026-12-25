@@ -113,10 +113,15 @@ public struct PhoneClient: Sendable {
     }
 
     private func post(_ type: Up, _ pairing: Pairing, fields: [String: Bool]) async throws {
+        if type == .notify {
+            guard let current = try store.pairing(pairing.id), current.removed != true else { throw PhoneError.removed }
+            guard current.canRegisterPush else { return }
+        }
         let (key, token) = try store.keys(pairing.id)
         let sealed = try RelayMessage.seal(
             nextUp(type, pairing.id, fields: fields), to: macKey(pairing), from: key, direction: .up, pairingId: rawId(pairing))
-        let (status, _) = try await request("POST", pairing, "up", token: token, body: ["message": sealed])
+        let (status, _) = try await request(
+            "POST", pairing, "up", token: token, body: ["message": sealed], registration: type == .notify)
         switch status {
         case 204: return
         case 401, 404: throw PhoneError.removed
@@ -137,7 +142,8 @@ public struct PhoneClient: Sendable {
         guard let current = try store.pairing(pairing.id), current.canRegisterPush else { return }
         let (status, _) = try await request(
             "PUT", current, "push-tokens", token: store.keys(pairing.id).token,
-            body: ["alert": token.map { String(format: "%02x", $0) }.joined(), "environment": environment.rawValue])
+            body: ["alert": token.map { String(format: "%02x", $0) }.joined(), "environment": environment.rawValue],
+            registration: true)
         switch status {
         case 204: return
         case 401, 404: throw PhoneError.removed
@@ -219,9 +225,23 @@ public struct PhoneClient: Sendable {
 
     /// Delete the mailbox itself so a lost GET up response cannot lose the removal.
     public func remove(_ pairing: Pairing) async throws {
-        let token = try? store.keys(pairing.id).token
-        let cleanup = Result { try store.delete(pairing.id) }
-        if let token { _ = try? await request("DELETE", pairing, nil, token: token) }
+        try store.delete(pairing.id)
+        try await retryDeletions()
+    }
+
+    /// A missing mailbox and an invalidated bearer both return 401. A 404
+    /// means an unknown route, so retain the job just as for transport errors.
+    public func retryDeletions(now: Date = .now) async throws {
+        let cleanup = Result { try store.retryDeletions() }
+        for job in try store.dueRemovals(now) {
+            guard let relay = job.relay, let token = job.token else { continue }
+            var request = URLRequest(url: relay.appending(path: "v1/pairings/\(job.id)"), timeoutInterval: 20)
+            request.httpMethod = "DELETE"
+            request.setValue("Bearer \(token.base64URLEncodedString())", forHTTPHeaderField: "Authorization")
+            guard let (_, response) = try? await session.data(for: request),
+                let http = response as? HTTPURLResponse, [204, 401].contains(http.statusCode) else { continue }
+            try store.finishRemoval(job.id)
+        }
         try cleanup.get()
     }
 
@@ -305,7 +325,7 @@ public struct PhoneClient: Sendable {
     /// One relay request; waits out a 429 (Retry-After) up to five times.
     private func request(
         _ method: String, _ pairing: Pairing, _ route: String?, token: Data?, body: [String: Any]? = nil,
-        etag: String? = nil
+        etag: String? = nil, registration: Bool = false
     ) async throws -> (Int, Data) {
         let path = "v1/pairings/\(pairing.id)" + (route.map { "/\($0)" } ?? "")
         var r = URLRequest(url: pairing.relay.appending(path: path), timeoutInterval: 20)
@@ -317,10 +337,12 @@ public struct PhoneClient: Sendable {
             r.httpBody = try JSONSerialization.data(withJSONObject: body)
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        for attempt in 0..<5 {
-            // Removal may have finished while a rate-limited PUT was sleeping.
-            if attempt > 0, route == "push-tokens",
-                try store.pairing(pairing.id)?.canRegisterPush != true { throw PhoneError.removed }
+        for _ in 0..<5 {
+            // A removal may have finished while a rate-limited request slept.
+            if route != "hello" {
+                guard let current = try store.pairing(pairing.id),
+                    !registration || current.canRegisterPush else { throw PhoneError.removed }
+            }
             let (data, response) = try await session.data(for: r)
             guard let http = response as? HTTPURLResponse else { throw PhoneError.badResponse(0) }
             if route != nil, route != "hello", [401, 404].contains(http.statusCode) {
