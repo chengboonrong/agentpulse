@@ -10,10 +10,10 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    ScreenHeader(title: String(localized: "Settings")) {
+                    ScreenHeader(title: String(localized: "Settings", table: "Phone")) {
                         EmptyView()
                     } trailing: {
-                        RoundButton(title: "Done", systemImage: "xmark") { dismiss() }
+                        RoundButton(title: LocalizedStringResource("Done", table: "Phone"), systemImage: "xmark") { dismiss() }
                     }
                     .padding(.horizontal, -20)
                     CardSection(title: "Macs") {
@@ -67,7 +67,7 @@ struct SettingsView: View {
                 .padding(.bottom, 24)
             }
             .background(Theme.ground)
-            .navigationTitle("Settings")
+            .navigationTitle(Text("Settings", tableName: "Phone"))
             .modifier(HeaderBar(split: false))
             .navigationDestination(isPresented: $model.notificationsShown) { NotificationsView() }
         }
@@ -104,7 +104,7 @@ private struct MacSettingsView: View {
         let title = model.pairing(pairing.id)?.macName ?? pairing.macName
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                ScreenHeader(title: title, back: ("Settings", { dismiss() }))
+                ScreenHeader(title: title, back: (LocalizedStringResource("Settings", table: "Phone"), { dismiss() }))
                     .padding(.horizontal, -20)
                 CardSection {
                     TextField("Name", text: $name)

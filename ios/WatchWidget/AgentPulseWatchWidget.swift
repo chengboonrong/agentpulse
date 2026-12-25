@@ -64,7 +64,10 @@ private struct WatchComplication: View {
 
     private var status: Text {
         switch entry.snapshot.state(at: entry.date) {
-        case .live(let p, _, _) where p.agents.waiting > 0: Text("\(p.agents.waiting) need you")
+        case .live(let p, _, _) where p.agents.waiting > 0:
+            Text(p.agents.waiting == 1
+                ? String(localized: "\(p.agents.waiting) needs you")
+                : String(localized: "\(p.agents.waiting) need you"))
         case .live(let p, _, _): Text("\(p.agents.active) working")
         case .stale: Text("Last known")
         case .notRunning: Text("AgentPulse isn't running")

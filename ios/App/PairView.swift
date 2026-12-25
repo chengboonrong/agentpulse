@@ -68,7 +68,9 @@ struct PairView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     CardSection(title: "Pairing link") {
-                        TextField("agentpulse://pair?…", text: $pasted, axis: .vertical)
+                        TextField(text: $pasted, prompt: Text(verbatim: "agentpulse://pair?…"), axis: .vertical) {
+                            Text("Pairing link")
+                        }
                             .lineLimit(3...6)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()

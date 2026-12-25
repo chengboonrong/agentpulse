@@ -8,6 +8,7 @@ TestFlight builds come from `fastlane beta` (below).
 |---|---|
 | `project.yml` | XcodeGen spec. The generated `AgentPulsePhone.xcodeproj` is not committed. |
 | `App/` | The app: Macs list, a Mac's view, a session's view (iPad), Pair (VisionKit scanner, or a paste field where there is no camera), the `agentpulse://pair` link, DEBUG fixtures. |
+| `check-localization.py` | Verifies that every shipped iOS string has `en`, `zh-Hans`, `zh-Hant`, `ja`, and `ms` translations with matching format placeholders. |
 | `e2e/` | UI tests of the iPad and iPhone layouts on the fixtures ([below](#ui-tests-ipad-and-iphone-layouts)). |
 | `Notifications/` | Notification service extension: decrypts alert text using the shared pairings and Keychain. |
 | `Widget/` | Small and medium widgets for the first paired Mac: `GET down` every 15 minutes through the relay, else the last stored state, always "as of". |
