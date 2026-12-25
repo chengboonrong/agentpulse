@@ -110,6 +110,7 @@ targets:
       - path: Watch
       - WatchShared/WatchSnapshot.swift
       - ../macos/Shared/Payload.swift
+      - ../macos/Shared/LocaleFormat.swift
       - ../macos/Shared/CatView.swift
       - ../macos/Shared/Localizable.xcstrings
       - ../macos/AppIcon.icon
@@ -136,6 +137,7 @@ targets:
         excludes: [Info.plist]
       - WatchShared/WatchSnapshot.swift
       - ../macos/Shared/Payload.swift
+      - ../macos/Shared/LocaleFormat.swift
       - ../macos/Shared/CatView.swift
       - ../macos/Shared/Localizable.xcstrings
     settings:

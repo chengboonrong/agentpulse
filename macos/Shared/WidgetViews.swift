@@ -11,6 +11,7 @@ struct AgentPulseWidgetView: View {
 
     @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.locale) private var locale
 
     var body: some View {
         let silhouette = flatten ?? (renderingMode != .fullColor)
@@ -23,11 +24,13 @@ struct AgentPulseWidgetView: View {
                 sleeping(Text("No update since \(Text(since, style: .time))"),
                          "Open AgentPulse to refresh", silhouette)
             case let .live(p, asOf, now) where family == .systemMedium:
-                HStack(alignment: .top, spacing: 14) {
-                    summary(p, asOf: asOf, silhouette: silhouette)
-                        .frame(width: 132)
-                    detail(p, now: now, silhouette: silhouette)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                GeometryReader { g in
+                    HStack(alignment: .top, spacing: 14) {
+                        summary(p, asOf: asOf, silhouette: silhouette)
+                            .frame(width: min(132, g.size.width * 0.43))
+                        detail(p, now: now, silhouette: silhouette)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
                 }
             case let .live(p, asOf, _):
                 summary(p, asOf: asOf, silhouette: silhouette)
@@ -35,6 +38,7 @@ struct AgentPulseWidgetView: View {
         }
         .fontDesign(.rounded)
         .monospacedDigit()
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .environment(\.widgetPalette, palette)
         .containerBackground(palette.ground, for: .widget)
         .widgetURL(URL(string: "agentpulse://open"))
@@ -70,8 +74,8 @@ struct AgentPulseWidgetView: View {
                 }
                 title
                     .font(.headline)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.75)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -79,58 +83,90 @@ struct AgentPulseWidgetView: View {
     }
 
     private func summary(_ p: WidgetPayload, asOf: Date?, silhouette: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let formattedCost = LocaleFormat.cost(p.today.cost, locale: locale)
+        let headline = Text(Self.headline(p.agents))
+            .font(.headline.weight(.heavy))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+        return VStack(alignment: .leading, spacing: 2) {
             Stage(cat: p.cat, silhouette: silhouette)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 28, maxHeight: .infinity)
                 .padding(.bottom, 4)
-            HStack(spacing: 6) {
-                Text(Self.headline(p.agents))
-                    .font(.headline.weight(.heavy))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                if let (status, n) = Self.lead(p.agents) {
-                    Ribbon(status: status, count: n, silhouette: silhouette)
+            if let (status, n) = Self.lead(p.agents) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        headline.fixedSize(horizontal: true, vertical: false)
+                        Ribbon(status: status, count: n, silhouette: silhouette)
+                            .fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        headline
+                        Ribbon(status: status, count: n, silhouette: silhouette)
+                    }
                 }
+            } else {
+                headline
             }
-            Text("\(p.today.cost) today")
+            Text("\(formattedCost) today")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .accessibilityLabel(p.today.cost == "—" ? String(localized: "Cost today unavailable") : String(localized: "Cost today \(p.today.cost), estimate"))
+                .minimumScaleFactor(0.65)
+                .accessibilityLabel(p.today.cost == "—" ? String(localized: "Cost today unavailable") : String(localized: "Cost today \(formattedCost), estimate"))
             if let asOf {
                 // Advances on its own between reloads.
                 Text("Updated \(Text(asOf, style: .relative)) ago")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
     private func detail(_ p: WidgetPayload, now: Date, silhouette: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            if p.sessions.isEmpty {
-                Text("No live sessions")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(Array(p.sessions.prefix(3).enumerated()), id: \.offset) { _, s in
-                    SessionRow(session: s, silhouette: silhouette)
+        Group {
+            if p.sessions.count > 1 {
+                ViewThatFits(in: .vertical) {
+                    detailColumn(p, maxSessions: 3, now: now, silhouette: silhouette)
+                    detailColumn(p, maxSessions: 2, now: now, silhouette: silhouette)
+                    detailColumn(p, maxSessions: 1, now: now, silhouette: silhouette)
                 }
+            } else {
+                detailColumn(p, maxSessions: 1, now: now, silhouette: silhouette)
             }
-            Spacer(minLength: 0)
-            if let limit = p.limit {
-                LimitBar(limit: limit, outOfDate: limit.outOfDate(at: now), old: limit.old(at: now))
-            }
-            Text("Today \(p.today.tokens) tokens")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
         }
         .padding(.top, 2)
+    }
+
+    private func detailColumn(_ p: WidgetPayload, maxSessions: Int, now: Date, silhouette: Bool) -> some View {
+        let formattedTokens = LocaleFormat.tokens(p.today.tokens, locale: locale)
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                if p.sessions.isEmpty {
+                    Text("No live sessions")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(Array(p.sessions.prefix(maxSessions).enumerated()), id: \.offset) { _, s in
+                        SessionRow(session: s, silhouette: silhouette)
+                    }
+                }
+            }
+            Spacer(minLength: 4)
+            VStack(alignment: .leading, spacing: 4) {
+                if let limit = p.limit {
+                    LimitBar(limit: limit, outOfDate: limit.outOfDate(at: now), old: limit.old(at: now))
+                }
+                Text("Today \(formattedTokens) tokens")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        }
     }
 
     static func headline(_ a: WidgetPayload.Agents) -> String {
@@ -233,6 +269,7 @@ private struct Ribbon: View {
         } ?? label)
             .font(.caption2.weight(.bold))
             .lineLimit(1)
+            .minimumScaleFactor(0.65)
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
             .foregroundStyle(silhouette ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.white))
@@ -260,6 +297,8 @@ private struct LimitBar: View {
                 Text(outOfDate ? String(localized: "\(limit.localizedLabel) limit out of date") : limit.localizedLabel)
                     .font(.caption2.weight(.bold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .layoutPriority(1)
                 if !outOfDate {
                     let used = Double(limit.percent) / 100
                     Capsule()
@@ -270,10 +309,12 @@ private struct LimitBar: View {
                                     .frame(width: g.size.width * used)
                             }
                         }
+                        .frame(minWidth: 24)
                         .frame(height: 4)
-                    Text("\(limit.percent)%")
+                    Text(limit.percent, format: .percent)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
             if old {
@@ -281,6 +322,7 @@ private struct LimitBar: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -297,13 +339,15 @@ private struct SessionRow: View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 5) {
                 Ribbon(status: session.status, silhouette: silhouette)
+                    .layoutPriority(1)
                 Spacer(minLength: 4)
                 if let ms = session.startedAtMs {
                     Text(Date(timeIntervalSince1970: Double(ms) / 1000), style: .timer)
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                         .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: 64, alignment: .trailing)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
             Text(session.project)
