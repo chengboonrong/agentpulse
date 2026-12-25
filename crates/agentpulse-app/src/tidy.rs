@@ -10,7 +10,7 @@
 //!   branch is deleted.
 //! - A worktree is removed only when no live session is in its repo, it holds
 //!   no other worktree, `git status --porcelain` and `git rev-list HEAD --not
-//!   --remotes` are both empty, and inspection found no ignored files;
+//!   --remotes` are both empty, and no ignored files or hidden edits are at risk;
 //!   its identity, eligibility and process occupancy are checked again before removal.
 //! - VMs and emulators are reported, never stopped: ending one can corrupt its disk.
 
@@ -410,6 +410,40 @@ impl Ignored {
     }
 }
 
+/// Both Check and the final recheck must cover files that status can omit.
+/// With ls-files -v, lowercase tags mean assume-unchanged and S means
+/// skip-worktree. An absent sparse checkout entry has no local file to lose.
+fn file_blocker(bin: &Path, path: &Path) -> Option<String> {
+    let incomplete = || rust_i18n::t!("cleanup.index_incomplete").to_string();
+    let Ok(index) = inspect_git(bin, path, &["ls-files", "-v", "-z"]) else {
+        return Some(incomplete());
+    };
+    if !index.is_empty() && !index.ends_with('\0') {
+        return Some(incomplete());
+    }
+    for record in index.split_terminator('\0') {
+        let Some((tag, file)) = record.split_once(' ') else {
+            return Some(incomplete());
+        };
+        let flag = match tag.as_bytes() {
+            b"S" | b"s" => {
+                // A dangling symlink is still a local file. Only skip ENOENT.
+                if std::fs::symlink_metadata(path.join(file))
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                {
+                    continue;
+                }
+                "skip-worktree"
+            }
+            [b'a'..=b'z'] => "assume-unchanged",
+            [b'A'..=b'Z'] => continue,
+            _ => return Some(incomplete()),
+        };
+        return Some(rust_i18n::t!("cleanup.hidden_edit", file = file, flag = flag).to_string());
+    }
+    Ignored::inspect(bin, path).blocker()
+}
+
 /// What decides whether Remove is offered.
 #[derive(Debug, Default)]
 pub struct Safety {
@@ -419,7 +453,7 @@ pub struct Safety {
     pub dirty: bool,
     /// `git rev-list HEAD --not --remotes`; None when that failed.
     pub unpushed: Option<usize>,
-    ignored: Ignored,
+    file_blocker: Option<String>,
 }
 
 impl Safety {
@@ -428,8 +462,8 @@ impl Safety {
         if self.nested {
             return Some(rust_i18n::t!("cleanup.nested").into());
         }
-        if let Some(why) = self.ignored.blocker() {
-            return Some(why);
+        if let Some(why) = &self.file_blocker {
+            return Some(why.clone());
         }
         if self.dirty {
             return Some(rust_i18n::t!("cleanup.dirty").into());
@@ -485,7 +519,7 @@ fn safety(bin: &Path, path: &Path, others: &[&Path]) -> Safety {
         )
         .ok()
         .and_then(|o| o.trim().parse().ok()),
-        ignored: Ignored::inspect(bin, path),
+        file_blocker: file_blocker(bin, path),
     }
 }
 
@@ -640,6 +674,10 @@ fn git_query(bin: &Path, path: &Path, args: &[&str]) -> Result<Option<String>, S
         .args(args)
         .output()
         .map_err(|e| e.to_string())?;
+    query_result(out)
+}
+
+fn query_result(out: std::process::Output) -> Result<Option<String>, String> {
     if out.status.code() == Some(1) && out.stderr.is_empty() {
         return Ok(None);
     }
@@ -654,18 +692,45 @@ fn git_query(bin: &Path, path: &Path, args: &[&str]) -> Result<Option<String>, S
         .map_err(|e| e.to_string())
 }
 
-/// The repo's shared git folder, resolved, for telling which repo a path is in.
-fn common_dir(bin: &Path, path: &Path) -> Result<PathBuf, String> {
-    let out = inspect_git(
-        bin,
-        path,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )?;
+/// Session history also includes plain folders and checkouts already removed.
+fn project_repo(bin: &Path, path: &Path) -> Result<Option<PathBuf>, String> {
+    if !path.try_exists().map_err(|e| e.to_string())? {
+        return Ok(None);
+    }
+    let out = command(bin)
+        .env("LC_ALL", "C")
+        .arg("-C")
+        .arg(path)
+        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    // Git can give the same diagnostic for a damaged .git directory. Only
+    // skip when we can rule out a repository marker all the way to the root.
+    let no_repo = out.stderr
+        == b"fatal: not a git repository (or any of the parent directories): .git\n"
+        || out
+            .stderr
+            .starts_with(b"fatal: not a git repository (or any parent up to mount point ");
+    if out.status.code() == Some(128)
+        && no_repo
+        && real(path).ancestors().all(|dir| {
+            std::fs::symlink_metadata(dir.join(".git"))
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        })
+    {
+        return Ok(None);
+    }
+    let out = query_result(out)?.ok_or(rust_i18n::t!("cleanup.cannot_find_repo"))?;
     let dir = Path::new(out.strip_suffix('\n').unwrap_or(&out));
     if !dir.is_absolute() {
         return Err(rust_i18n::t!("cleanup.cannot_find_repo").into());
     }
-    Ok(real(dir))
+    Ok(Some(real(dir)))
+}
+
+/// An action on a known repository requires its shared Git directory.
+fn common_dir(bin: &Path, path: &Path) -> Result<PathBuf, String> {
+    project_repo(bin, path)?.ok_or_else(|| rust_i18n::t!("cleanup.cannot_find_repo").into())
 }
 
 fn working_directories() -> HashSet<PathBuf> {
@@ -811,8 +876,9 @@ fn scan_worktrees(bin: Option<&Path>, projects: &[String], live: &[String]) -> W
             if !projects_seen.insert(project) {
                 continue;
             }
-            match common_dir(bin, Path::new(project)) {
-                Ok(dir) => {
+            match project_repo(bin, Path::new(project)) {
+                Ok(None) => continue,
+                Ok(Some(dir)) => {
                     if seen.insert(dir) {
                         repos.push((project, is_live));
                     }
@@ -954,8 +1020,9 @@ fn remove(
     let worktree = checked_worktree(&list, main, path, identity).ok_or_else(worktree_changed)?;
     let common = common_dir(bin, main)?;
     for project in live {
-        let active = common_dir(bin, Path::new(project)).map_err(|e| format!("{project} · {e}"))?;
-        if active == common {
+        let active =
+            project_repo(bin, Path::new(project)).map_err(|e| format!("{project} · {e}"))?;
+        if active.as_ref() == Some(&common) {
             return Err(rust_i18n::t!("cleanup.repo_busy").into());
         }
     }
@@ -984,7 +1051,7 @@ fn remove(
         return Err(rust_i18n::t!("cleanup.nested").into());
     }
     checked_worktree(&current, main, path, identity).ok_or_else(worktree_changed)?;
-    if let Some(why) = Ignored::inspect(bin, path).blocker() {
+    if let Some(why) = file_blocker(bin, path) {
         return Err(why);
     }
     // Git still checks for uncommitted work, and the branch stays.
@@ -1157,8 +1224,9 @@ mod tests {
     impl TestWorktree {
         fn new() -> Self {
             let root = std::env::temp_dir().join(format!(
-                "agentpulse-worktree-{}-{}",
+                "agentpulse-worktree-{}-{:?}-{}",
                 std::process::id(),
+                std::thread::current().id(),
                 chrono::Utc::now().timestamp_nanos_opt().unwrap(),
             ));
             let git = tool("git").expect("git for worktree regression test");
@@ -1409,7 +1477,7 @@ mod tests {
     }
 
     #[test]
-    fn successful_empty_scan_is_distinct_from_missing_git_or_project() {
+    fn successful_empty_scan_is_distinct_from_missing_git() {
         let w = TestWorktree::new();
         w.git(&["worktree", "lock", w.linked.to_str().unwrap()]);
         let projects = [w.main.to_str().unwrap().into()];
@@ -1417,24 +1485,48 @@ mod tests {
         assert!(empty.repos.is_empty() && empty.errors.is_empty());
         let missing_git = scan_worktrees(None, &projects, &[]);
         assert_eq!(missing_git.errors, ["git not found"]);
-        let missing = w.root.join("missing").to_str().unwrap().to_owned();
-        let failed = check_worktrees(std::slice::from_ref(&missing), &[]);
-        assert!(failed.repos.is_empty());
-        assert!(failed.errors[0].contains(&missing));
     }
 
     #[test]
-    fn live_project_lookup_errors_are_visible_and_stop_pending_removal() {
+    fn plain_and_deleted_projects_do_not_block_unrelated_worktrees() {
         let w = TestWorktree::new();
         let action = w.check();
-        let missing = w.root.join("missing").to_str().unwrap().to_owned();
-        let live = [missing.clone()];
-        let scan = check_worktrees(&[w.main.to_str().unwrap().into(), missing.clone()], &live);
-        assert_eq!(scan.errors.len(), 1);
-        assert!(scan.errors[0].contains(&missing));
-        assert!(scan.repos[0].stale[0].remove.is_none());
-        assert!(act(&action, &live).is_err());
-        assert!(w.linked.is_dir());
+        let plain = w.root.join("plain");
+        std::fs::create_dir(&plain).unwrap();
+        let projects = [plain, w.root.join("deleted")].map(|p| p.to_str().unwrap().to_owned());
+        let empty = check_worktrees(&projects, &[]);
+        let live = check_worktrees(&[w.main.to_str().unwrap().into()], &projects);
+        let removed = act(&action, &projects);
+        assert!(
+            empty.repos.is_empty() && empty.errors.is_empty(),
+            "{empty:?}"
+        );
+        assert!(live.errors.is_empty(), "{live:?}");
+        assert!(live.repos[0].stale[0].remove.is_some());
+        assert!(removed.is_ok(), "{removed:?}");
+        assert!(!w.linked.exists());
+    }
+
+    #[test]
+    fn corrupt_or_inaccessible_live_projects_stop_pending_removal() {
+        use std::os::unix::fs::PermissionsExt;
+        let w = TestWorktree::new();
+        let action = w.check();
+        let broken = w.root.join("broken");
+        std::fs::create_dir_all(broken.join(".git")).unwrap();
+        let denied = w.root.join("denied");
+        std::fs::create_dir(&denied).unwrap();
+        std::fs::set_permissions(&denied, std::fs::Permissions::from_mode(0o000)).unwrap();
+        for project in [&broken, &denied] {
+            let live = [project.to_str().unwrap().to_owned()];
+            let scan = check_worktrees(&[w.main.to_str().unwrap().into()], &live);
+            assert_eq!(scan.errors.len(), 1, "{scan:?}");
+            assert!(scan.errors[0].contains(&live[0]));
+            assert!(scan.repos[0].stale[0].remove.is_none());
+            assert!(act(&action, &live).is_err());
+            assert!(w.linked.is_dir());
+        }
+        std::fs::set_permissions(&denied, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     #[test]
@@ -1516,6 +1608,70 @@ mod tests {
         );
     }
 
+    const TRACKED: &str = "notes/local copy.txt";
+
+    fn tracked_worktree() -> TestWorktree {
+        let w = TestWorktree::new();
+        std::fs::create_dir(w.main.join("notes")).unwrap();
+        std::fs::write(w.main.join(TRACKED), "original").unwrap();
+        w.git(&["add", TRACKED]);
+        w.git(&["commit", "-m", "Tracked note"]);
+        git(&w.git, &w.linked, &["merge", "--ff-only", "main"]).unwrap();
+        w.git(&["commit", "--allow-empty", "-m", "Later main tip"]);
+        w.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        w
+    }
+
+    fn check_hidden_edit(flag: &str) {
+        let w = tracked_worktree();
+        let action = w.check();
+        git(&w.git, &w.linked, &["update-index", flag, TRACKED]).unwrap();
+        let file = w.linked.join(TRACKED);
+        std::fs::write(&file, "only copy").unwrap();
+        assert!(
+            git(&w.git, &w.linked, &["status", "--porcelain"])
+                .unwrap()
+                .is_empty()
+        );
+        let rows = w.scan();
+        let result = act(&action, &[]);
+        assert!(file.is_file(), "{flag} edit lost during {result:?}");
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "only copy");
+        assert!(rows[0].remove.is_none());
+        assert!(rows[0].blocker.as_ref().unwrap().contains(TRACKED));
+        assert!(result.unwrap_err().contains(&flag[2..]));
+    }
+
+    #[test]
+    fn index_flags_protect_assume_unchanged_edits() {
+        check_hidden_edit("--assume-unchanged");
+    }
+
+    #[test]
+    fn index_flags_protect_skip_worktree_edits() {
+        check_hidden_edit("--skip-worktree");
+    }
+
+    #[test]
+    fn index_flags_allow_absent_sparse_checkout_files() {
+        let w = tracked_worktree();
+        git(
+            &w.git,
+            &w.linked,
+            &["sparse-checkout", "set", "--cone", "included"],
+        )
+        .unwrap();
+        assert!(!w.linked.join(TRACKED).exists());
+        assert!(
+            git(&w.git, &w.linked, &["ls-files", "-v"])
+                .unwrap()
+                .starts_with("S ")
+        );
+        assert_eq!(act(&w.check(), &[]), Ok(0));
+        assert!(!w.linked.exists());
+        w.git(&["show-ref", "--verify", "refs/heads/finished"]);
+    }
+
     #[test]
     fn confirmed_remove_checks_lock_and_uncommitted_files() {
         let w = TestWorktree::new();
@@ -1571,10 +1727,6 @@ mod tests {
     fn safe() -> Safety {
         Safety {
             unpushed: Some(0),
-            ignored: Ignored {
-                complete: true,
-                ..Ignored::default()
-            },
             ..Safety::default()
         }
     }
@@ -1704,7 +1856,9 @@ mod tests {
         assert!(rows[0].remove.is_none());
         assert_eq!(
             rows[0].blocker.as_deref(),
-            Some("Ignored files (4) · Check complete · target/a.o, target/b.o, target/c.o, …")
+            Some(
+                "Kept because Git would delete ignored files (4 total) · target/a.o, target/b.o, target/c.o, … · Review them, move what you need, delete only unwanted files, then run Check again."
+            )
         );
     }
 
