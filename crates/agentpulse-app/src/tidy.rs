@@ -10,7 +10,7 @@
 //!   branch is deleted.
 //! - A worktree is removed only when no live session is in its repo, it holds
 //!   no other worktree, `git status --porcelain` and `git rev-list HEAD --not
-//!   --remotes` are both empty, and its ignored files are all build output;
+//!   --remotes` are both empty, and inspection found no ignored files;
 //!   its identity, eligibility and process occupancy are checked again before removal.
 //! - VMs and emulators are reported, never stopped: ending one can corrupt its disk.
 
@@ -85,6 +85,7 @@ fn run(bin: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 /// `git -C <dir> <args>`.
+#[cfg(test)]
 fn git(bin: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
     output(command(bin).arg("-C").arg(dir).args(args))
 }
@@ -243,23 +244,6 @@ fn clean_cache(cache: Cache) -> Result<u64, String> {
 
 // Worktrees.
 
-/// Ignored files under these names are build output that can be made again, so
-/// `git worktree remove` (which deletes ignored files without `--force`) may take them.
-const REBUILDABLE: [&str; 12] = [
-    "target",
-    "node_modules",
-    "build",
-    "dist",
-    ".gradle",
-    ".next",
-    ".turbo",
-    "__pycache__",
-    ".venv",
-    "venv",
-    "DerivedData",
-    ".build",
-];
-
 /// The real path, so symlinks and `/tmp` vs `/private/tmp` compare equal; the
 /// path itself when it can't be resolved.
 fn real(p: &Path) -> PathBuf {
@@ -344,26 +328,86 @@ pub fn parse_worktrees(porcelain_z: &str) -> Vec<Worktree> {
     list
 }
 
-fn list_worktrees(bin: &Path, repo: &Path) -> Option<Vec<Worktree>> {
-    let out = git(bin, repo, &["worktree", "list", "--porcelain", "-z"]).ok()?;
-    Some(parse_worktrees(&out))
+fn list_worktrees(bin: &Path, repo: &Path) -> Result<Vec<Worktree>, String> {
+    let out = inspect_git(bin, repo, &["worktree", "list", "--porcelain", "-z"])?;
+    let list = parse_worktrees(&out);
+    if list.is_empty() || !out.ends_with("\0\0") || list.iter().any(|w| !w.path.is_absolute()) {
+        return Err(rust_i18n::t!("cleanup.cannot_list").into());
+    }
+    Ok(list)
 }
 
-/// The paths of `git status --porcelain -z --ignored` entries (`!! path`) that
-/// aren't under a [`REBUILDABLE`] folder.
-pub fn unrebuildable(status_z: &str) -> Vec<String> {
-    status_z
-        .split('\0')
-        .filter_map(|e| e.strip_prefix("!! "))
-        .filter(|p| {
-            !Path::new(p).components().any(|c| {
-                c.as_os_str()
-                    .to_str()
-                    .is_some_and(|c| REBUILDABLE.contains(&c))
-            })
-        })
-        .map(String::from)
-        .collect()
+/// Ignored files are deleted even by non-forced removal. A directory name
+/// can't tell us whether its contents are reproducible.
+#[derive(Debug, Default)]
+struct Ignored {
+    count: usize,
+    examples: Vec<String>,
+    complete: bool,
+}
+
+impl Ignored {
+    fn inspect(bin: &Path, path: &Path) -> Self {
+        // List individual paths without collapsing whole ignored directories.
+        // Git can exit successfully with a warning about an unreadable directory.
+        let Ok(out) = command(bin)
+            .arg("-C")
+            .arg(path)
+            .args([
+                "ls-files",
+                "--others",
+                "--ignored",
+                "--exclude-standard",
+                "-z",
+            ])
+            .output()
+        else {
+            return Self::default();
+        };
+        let mut result = Self {
+            complete: out.status.success()
+                && out.stderr.is_empty()
+                && (out.stdout.is_empty() || out.stdout.ends_with(&[0])),
+            ..Self::default()
+        };
+        for file in out.stdout.split(|&b| b == 0).filter(|p| !p.is_empty()) {
+            result.count += 1;
+            if result.examples.len() < 3 {
+                result
+                    .examples
+                    .push(String::from_utf8_lossy(file).into_owned());
+            }
+            // A nested repository can still be reported as a single directory.
+            if file.ends_with(b"/") {
+                result.complete = false;
+            }
+        }
+        result
+    }
+
+    fn blocker(&self) -> Option<String> {
+        if self.complete && self.count == 0 {
+            return None;
+        }
+        let more = if self.count > self.examples.len() {
+            ", …"
+        } else {
+            ""
+        };
+        Some(
+            rust_i18n::t!(
+                if self.complete {
+                    "cleanup.ignored"
+                } else {
+                    "cleanup.cannot_check_ignored"
+                },
+                n = self.count,
+                files = self.examples.join(", "),
+                more = more
+            )
+            .to_string(),
+        )
+    }
 }
 
 /// What decides whether Remove is offered.
@@ -375,8 +419,7 @@ pub struct Safety {
     pub dirty: bool,
     /// `git rev-list HEAD --not --remotes`; None when that failed.
     pub unpushed: Option<usize>,
-    /// Ignored files that aren't build output; None when that check failed.
-    pub ignored: Option<Vec<String>>,
+    ignored: Ignored,
 }
 
 impl Safety {
@@ -384,6 +427,9 @@ impl Safety {
     fn blocker(&self) -> Option<String> {
         if self.nested {
             return Some(rust_i18n::t!("cleanup.nested").into());
+        }
+        if let Some(why) = self.ignored.blocker() {
+            return Some(why);
         }
         if self.dirty {
             return Some(rust_i18n::t!("cleanup.dirty").into());
@@ -405,21 +451,7 @@ impl Safety {
             }
             None => return Some(rust_i18n::t!("cleanup.cannot_check_pushed").into()),
         }
-        match self.ignored.as_deref() {
-            Some([]) => None,
-            Some(files) => {
-                let more = if files.len() > 3 { ", …" } else { "" };
-                Some(
-                    rust_i18n::t!(
-                        "cleanup.ignored",
-                        files = files[..files.len().min(3)].join(", "),
-                        more = more
-                    )
-                    .to_string(),
-                )
-            }
-            None => Some(rust_i18n::t!("cleanup.cannot_check_ignored").into()),
-        }
+        None
     }
 }
 
@@ -431,29 +463,29 @@ fn holds_worktree<'a>(at: &Path, paths: impl Iterator<Item = &'a Path>) -> bool 
 }
 
 fn safety(bin: &Path, path: &Path, others: &[&Path]) -> Safety {
-    let status = |args: &[&str]| {
-        git(
-            bin,
-            path,
-            &[&["status", "--porcelain", "-z"][..], args].concat(),
-        )
-    };
     Safety {
         nested: holds_worktree(&real(path), others.iter().copied()),
         // Explicit flags: repo config such as status.showUntrackedFiles=no would hide files.
-        dirty: status(&["--untracked-files=all", "--ignore-submodules=none"])
-            .map_or(true, |o| !o.is_empty()),
-        unpushed: git(
+        dirty: inspect_git(
+            bin,
+            path,
+            &[
+                "status",
+                "--porcelain",
+                "-z",
+                "--untracked-files=all",
+                "--ignore-submodules=none",
+            ],
+        )
+        .map_or(true, |o| !o.is_empty()),
+        unpushed: inspect_git(
             bin,
             path,
             &["rev-list", "--count", "HEAD", "--not", "--remotes"],
         )
         .ok()
         .and_then(|o| o.trim().parse().ok()),
-        // Traditional mode with normal untracked files: a wholly ignored folder is one `!! dir/`.
-        ignored: status(&["--ignored=traditional", "--untracked-files=normal"])
-            .ok()
-            .map(|o| unrebuildable(&o)),
+        ignored: Ignored::inspect(bin, path),
     }
 }
 
@@ -514,33 +546,30 @@ pub fn verdict(f: &Facts) -> Verdict {
 }
 
 /// `origin/HEAD`'s branch, else `main`, else `master`.
-fn default_branch(bin: &Path, repo: &Path) -> Option<String> {
-    if let Ok(o) = git(bin, repo, &["rev-parse", "--abbrev-ref", "origin/HEAD"]) {
-        return Some(o.trim().into());
+fn default_branch(bin: &Path, repo: &Path) -> Result<Option<String>, String> {
+    for name in [
+        "refs/remotes/origin/HEAD",
+        "refs/heads/main",
+        "refs/heads/master",
+    ] {
+        if let Some(branch) = git_query(
+            bin,
+            repo,
+            &["rev-parse", "--verify", "--quiet", "--abbrev-ref", name],
+        )? {
+            return Ok(Some(branch.trim().into()));
+        }
     }
-    ["main", "master"]
-        .into_iter()
-        .find(|b| {
-            git(
-                bin,
-                repo,
-                &[
-                    "rev-parse",
-                    "--verify",
-                    "--quiet",
-                    &format!("refs/heads/{b}"),
-                ],
-            )
-            .is_ok()
-        })
-        .map(String::from)
+    Ok(None)
 }
 
 /// With --date=unix, %gD is HEAD@{seconds}. Unknown activity never qualifies by age.
-fn inactive_days(bin: &Path, w: &Worktree, now_s: i64) -> Option<i64> {
+fn inactive_days(bin: &Path, w: &Worktree, now_s: i64) -> Result<i64, String> {
     // Avoid falling back to the branch log for a missing (exists) or empty (@{now}) HEAD log.
-    git(bin, &w.path, &["reflog", "exists", "HEAD"]).ok()?;
-    let entry = git(
+    if git_query(bin, &w.path, &["reflog", "exists", "HEAD"])?.is_none() {
+        return Ok(0);
+    }
+    let entry = inspect_git(
         bin,
         &w.path,
         &[
@@ -551,55 +580,92 @@ fn inactive_days(bin: &Path, w: &Worktree, now_s: i64) -> Option<i64> {
             "--format=%H %ct %gD",
             "HEAD@{now}",
         ],
-    )
-    .ok()?;
-    let (head, dates) = entry.trim().split_once(' ')?;
+    )?;
+    let (head, dates) = entry.trim().split_once(' ').ok_or_else(worktree_changed)?;
     if head != w.head {
-        return None;
+        return Err(worktree_changed());
     }
-    let (commit, activity) = dates.split_once(" HEAD@{")?;
-    let commit = commit.parse::<i64>().ok()?;
-    let activity = activity.strip_suffix('}')?.parse().ok()?;
-    Some(now_s.saturating_sub(commit.max(activity)) / 86_400)
+    let (commit, activity) = dates.split_once(" HEAD@{").ok_or_else(worktree_changed)?;
+    let commit = commit.parse::<i64>().map_err(|_| worktree_changed())?;
+    let activity = activity
+        .strip_suffix('}')
+        .and_then(|v| v.parse().ok())
+        .ok_or_else(worktree_changed)?;
+    Ok(now_s.saturating_sub(commit.max(activity)) / 86_400)
 }
 
-fn facts(bin: &Path, w: &Worktree, default: Option<&str>, others: &[&Path], now_s: i64) -> Facts {
+fn facts(
+    bin: &Path,
+    w: &Worktree,
+    default: Option<&str>,
+    others: &[&Path],
+    now_s: i64,
+) -> Result<Facts, String> {
     let at = &w.path;
-    let rev = |r: &str| {
-        git(bin, at, &["rev-parse", r])
-            .ok()
-            .map(|o| o.trim().to_owned())
+    let (ancestor, at_default_tip) = if let Some(d) = default {
+        let ancestor = git_query(bin, at, &["merge-base", "--is-ancestor", "HEAD", d])?.is_some();
+        let tip = inspect_git(bin, at, &["rev-parse", "--verify", d])?;
+        (ancestor, tip.trim() == w.head)
+    } else {
+        (false, false)
     };
-    Facts {
+    let mut facts = Facts {
         locked: w.locked,
         branch: w.branch.clone().filter(|_| !w.detached),
         default: default.map(String::from),
-        ancestor: default
-            .is_some_and(|d| git(bin, at, &["merge-base", "--is-ancestor", "HEAD", d]).is_ok()),
-        at_default_tip: default.is_some_and(|d| rev("HEAD").is_some_and(|h| rev(d) == Some(h))),
-        age_days: inactive_days(bin, w, now_s).unwrap_or(0),
-        safety: safety(bin, at, others),
+        ancestor,
+        at_default_tip,
+        ..Facts::default()
+    };
+    if facts.merged_into().is_none() {
+        facts.age_days = inactive_days(bin, w, now_s)?;
     }
+    // Only stale checkouts need a full file inspection.
+    if facts.merged_into().is_some() || facts.age_days > STALE_DAYS {
+        facts.safety = safety(bin, at, others);
+    }
+    Ok(facts)
+}
+
+fn inspect_git(bin: &Path, path: &Path, args: &[&str]) -> Result<String, String> {
+    git_query(bin, path, args)?.ok_or_else(|| failure(Some(1), ""))
+}
+
+/// For predicate commands (e.g. merge-base --is-ancestor), exit 1 with no
+/// diagnostic is a negative answer. Other failures and warnings need review.
+fn git_query(bin: &Path, path: &Path, args: &[&str]) -> Result<Option<String>, String> {
+    let out = command(bin)
+        .arg("-C")
+        .arg(path)
+        .args(args)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.code() == Some(1) && out.stderr.is_empty() {
+        return Ok(None);
+    }
+    if !out.status.success() || !out.stderr.is_empty() {
+        return Err(failure(
+            out.status.code(),
+            &String::from_utf8_lossy(&out.stderr),
+        ));
+    }
+    String::from_utf8(out.stdout)
+        .map(Some)
+        .map_err(|e| e.to_string())
 }
 
 /// The repo's shared git folder, resolved, for telling which repo a path is in.
-fn common_dir(bin: &Path, path: &Path) -> Option<PathBuf> {
-    let out = git(
+fn common_dir(bin: &Path, path: &Path) -> Result<PathBuf, String> {
+    let out = inspect_git(
         bin,
         path,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )
-    .ok()?;
-    Some(real(Path::new(out.trim())))
-}
-
-/// The repos live sessions are in. A session's project is its first folder, so
-/// an agent that moved into a worktree still shows the repo's root: the whole
-/// repo counts as in use.
-fn live_repos(bin: &Path, live: &[String]) -> HashSet<PathBuf> {
-    live.iter()
-        .filter_map(|p| common_dir(bin, Path::new(p)))
-        .collect()
+    )?;
+    let dir = Path::new(out.strip_suffix('\n').unwrap_or(&out));
+    if !dir.is_absolute() {
+        return Err(rust_i18n::t!("cleanup.cannot_find_repo").into());
+    }
+    Ok(real(dir))
 }
 
 fn working_directories() -> HashSet<PathBuf> {
@@ -623,12 +689,84 @@ fn cwd_blocker(path: &Path, dirs: &HashSet<PathBuf>) -> Option<String> {
         .then(|| rust_i18n::t!("cleanup.worktree_busy").into())
 }
 
+/// The exact Git registrations reviewed by the user, scoped to this repository.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PrunePreview {
+    pub main: PathBuf,
+    common: PathBuf,
+    expiry: String,
+    pub registrations: Vec<String>,
+}
+
+impl PrunePreview {
+    fn command(&self, bin: &Path) -> Command {
+        let mut cmd = command(bin);
+        cmd.env("LC_ALL", "C")
+            .arg("-C")
+            .arg(&self.main)
+            .args(["worktree", "prune"]);
+        if !self.expiry.is_empty() {
+            cmd.arg(format!("--expire={}", self.expiry));
+        }
+        cmd
+    }
+
+    fn check(bin: &Path, main: &Path) -> Result<Self, String> {
+        // Standalone prune doesn't necessarily inherit the gc setting. When
+        // unset, leave Git's own prune default unchanged on both invocations.
+        let expiry = inspect_git(
+            bin,
+            main,
+            &["config", "--default", "", "--get", "gc.worktreePruneExpire"],
+        )?;
+        let mut preview = Self {
+            main: main.to_owned(),
+            common: common_dir(bin, main)?,
+            expiry: expiry.trim_end().into(),
+            registrations: Vec::new(),
+        };
+        let out = preview
+            .command(bin)
+            .args(["--dry-run", "--verbose"])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(failure(
+                out.status.code(),
+                &String::from_utf8_lossy(&out.stderr),
+            ));
+        }
+        // Git writes verbose pruning diagnostics to stderr. Don't count a warning
+        // or an unfamiliar output format as a registration or an empty preview.
+        for bytes in [&out.stderr, &out.stdout] {
+            let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+            for line in text.lines() {
+                let (name, _) = line
+                    .strip_prefix("Removing worktrees/")
+                    .and_then(|s| s.split_once(": "))
+                    .filter(|(name, _)| !name.is_empty())
+                    .ok_or_else(|| {
+                        format!("{} · {line}", rust_i18n::t!("cleanup.cannot_preview"))
+                    })?;
+                preview.registrations.push(name.into());
+            }
+        }
+        preview.registrations.sort();
+        Ok(preview)
+    }
+
+    fn apply(&self, bin: &Path) -> Result<u64, String> {
+        let current = Self::check(bin, &self.main)?;
+        if current != *self || current.registrations.is_empty() {
+            return Err(rust_i18n::t!("cleanup.prune_changed").into());
+        }
+        output(&mut self.command(bin)).map(|_| 0)
+    }
+}
+
 #[derive(Debug)]
 pub struct Repo {
-    /// The main worktree, which is never offered for removal.
-    pub main: PathBuf,
-    /// Worktrees whose folder is gone.
-    pub prunable: usize,
+    pub prune: Option<PrunePreview>,
     pub stale: Vec<Stale>,
 }
 
@@ -643,28 +781,76 @@ pub struct Stale {
     pub remove: Option<Action>,
 }
 
-/// Repos of `projects` (every session's project in the snapshot) with a stale
-/// or prunable worktree. In a repo with a live session (`live`), no worktree
-/// is stale. Changes nothing.
-pub fn check_worktrees(projects: &[String], live: &[String]) -> Vec<Repo> {
-    let Some(bin) = tool("git") else {
-        return Vec::new();
+#[derive(Debug, Default)]
+pub struct WorktreeScan {
+    pub repos: Vec<Repo>,
+    pub errors: Vec<String>,
+}
+
+/// Every session project is checked, with one result per shared Git directory.
+/// A failed lookup must never look like a successful empty scan.
+pub fn check_worktrees(projects: &[String], live: &[String]) -> WorktreeScan {
+    scan_worktrees(tool("git").as_deref(), projects, live)
+}
+
+fn scan_worktrees(bin: Option<&Path>, projects: &[String], live: &[String]) -> WorktreeScan {
+    let mut scan = WorktreeScan::default();
+    let Some(bin) = bin else {
+        scan.errors
+            .push(rust_i18n::t!("cleanup.not_found", name = "git").into());
+        return scan;
     };
-    let live = live_repos(&bin, live);
+    // Resolve each project once. Looking up live projects first means the
+    // whole repository stays in use even if a different checkout was visited.
+    let mut seen = HashSet::new();
+    let mut projects_seen = HashSet::new();
+    let mut repos = Vec::new();
+    let mut unknown_live = false;
+    for (paths, is_live) in [(live, true), (projects, false)] {
+        for project in paths {
+            if !projects_seen.insert(project) {
+                continue;
+            }
+            match common_dir(bin, Path::new(project)) {
+                Ok(dir) => {
+                    if seen.insert(dir) {
+                        repos.push((project, is_live));
+                    }
+                }
+                Err(e) => {
+                    unknown_live |= is_live;
+                    scan.errors.push(format!("{project} · {e}"));
+                }
+            }
+        }
+    }
+
     let dirs: LazyCell<_> = LazyCell::new(working_directories);
     let now_s = chrono::Utc::now().timestamp();
-    let mut seen = HashSet::new();
-    projects
-        .iter()
-        .map(Path::new)
-        .filter_map(|p| {
-            let common = common_dir(&bin, p)?;
-            seen.insert(common.clone())
-                .then(|| repo(&bin, p, live.contains(&common), now_s, &dirs))
-                .flatten()
-        })
-        .filter(|r| r.prunable > 0 || !r.stale.is_empty())
-        .collect()
+    for (project, is_live) in repos {
+        match repo(
+            bin,
+            Path::new(project),
+            is_live,
+            now_s,
+            &dirs,
+            &mut scan.errors,
+        ) {
+            Ok(mut r) if r.prune.is_some() || !r.stale.is_empty() => {
+                if unknown_live {
+                    for row in &mut r.stale {
+                        if row.remove.take().is_some() {
+                            row.blocker = Some(rust_i18n::t!("cleanup.unknown_live").into());
+                        }
+                    }
+                }
+                scan.repos.push(r);
+            }
+            Ok(_) => {}
+            Err(e) => scan.errors.push(format!("{project} · {e}")),
+        }
+    }
+    scan
 }
 
 fn repo(
@@ -673,19 +859,27 @@ fn repo(
     live: bool,
     now_s: i64,
     dirs: &LazyCell<HashSet<PathBuf>>,
-) -> Option<Repo> {
+    errors: &mut Vec<String>,
+) -> Result<Repo, String> {
     let list = list_worktrees(bin, any)?;
-    let (main, rest) = list.split_first()?;
-    let default = default_branch(bin, &main.path);
+    let (main, rest) = list
+        .split_first()
+        .ok_or(rust_i18n::t!("cleanup.cannot_list"))?;
+    let default = default_branch(bin, &main.path)?;
     let paths: Vec<&Path> = list.iter().map(|w| w.path.as_path()).collect();
     let stale = rest
         .iter()
-        .filter(|w| !live && !w.prunable)
+        .filter(|w| !live && !w.prunable && !w.locked)
         .filter_map(|w| {
             let identity = w.identity();
-            let Verdict::Stale { why, mut blocker } =
-                verdict(&facts(bin, w, default.as_deref(), &paths, now_s))
-            else {
+            let facts = match facts(bin, w, default.as_deref(), &paths, now_s) {
+                Ok(facts) => facts,
+                Err(e) => {
+                    errors.push(format!("{} · {e}", w.path.display()));
+                    return None;
+                }
+            };
+            let Verdict::Stale { why, mut blocker } = verdict(&facts) else {
                 return None;
             };
             let remove = match (blocker.is_none(), identity) {
@@ -713,11 +907,15 @@ fn repo(
             })
         })
         .collect();
-    Some(Repo {
-        main: main.path.clone(),
-        prunable: rest.iter().filter(|w| w.prunable).count(),
-        stale,
-    })
+    let prune = match PrunePreview::check(bin, &main.path) {
+        Ok(preview) if !preview.registrations.is_empty() => Some(preview),
+        Ok(_) => None,
+        Err(e) => {
+            errors.push(format!("{} · {e}", main.path.display()));
+            None
+        }
+    };
+    Ok(Repo { prune, stale })
 }
 
 fn worktree_changed() -> String {
@@ -740,7 +938,7 @@ fn checked_worktree<'a>(
 }
 
 /// Removes a linked worktree after checking again everything Check checked:
-/// a commit, a file or an agent may have appeared since. Ok is the bytes freed.
+/// a commit, a file or an agent may have appeared since.
 fn remove(
     bin: &Path,
     main: &Path,
@@ -748,26 +946,28 @@ fn remove(
     identity: &WorktreeIdentity,
     live: &[String],
 ) -> Result<u64, String> {
-    let list = list_worktrees(bin, main).ok_or(rust_i18n::t!("cleanup.cannot_list"))?;
+    let list = list_worktrees(bin, main)?;
     let at = real(path);
     if list.first().is_none_or(|m| real(&m.path) == at) || real(main) == at {
         return Err(rust_i18n::t!("cleanup.main_stays").into());
     }
     let worktree = checked_worktree(&list, main, path, identity).ok_or_else(worktree_changed)?;
-    let common = common_dir(bin, main).ok_or(rust_i18n::t!("cleanup.cannot_find_repo"))?;
-    if live_repos(bin, live).contains(&common) {
-        return Err(rust_i18n::t!("cleanup.repo_busy").into());
+    let common = common_dir(bin, main)?;
+    for project in live {
+        let active = common_dir(bin, Path::new(project)).map_err(|e| format!("{project} · {e}"))?;
+        if active == common {
+            return Err(rust_i18n::t!("cleanup.repo_busy").into());
+        }
     }
     let paths: Vec<&Path> = list.iter().map(|w| w.path.as_path()).collect();
-    let before = size(path);
-    let default = default_branch(bin, main);
+    let default = default_branch(bin, main)?;
     match verdict(&facts(
         bin,
         worktree,
         default.as_deref(),
         &paths,
         chrono::Utc::now().timestamp(),
-    )) {
+    )?) {
         Verdict::Keep => {
             return Err(rust_i18n::t!("cleanup.cannot_confirm_inactive", days = STALE_DAYS).into());
         }
@@ -779,11 +979,14 @@ fn remove(
     if let Some(why) = cwd_blocker(path, &working_directories()) {
         return Err(why);
     }
-    let current = list_worktrees(bin, main).ok_or_else(worktree_changed)?;
+    let current = list_worktrees(bin, main)?;
     if holds_worktree(&at, current.iter().map(|w| w.path.as_path())) {
         return Err(rust_i18n::t!("cleanup.nested").into());
     }
     checked_worktree(&current, main, path, identity).ok_or_else(worktree_changed)?;
+    if let Some(why) = Ignored::inspect(bin, path).blocker() {
+        return Err(why);
+    }
     // Git still checks for uncommitted work, and the branch stays.
     output(
         command(bin)
@@ -792,7 +995,8 @@ fn remove(
             .args(["worktree", "remove"])
             .arg(path),
     )?;
-    Ok(before.saturating_sub(size(path)))
+    // Tree size is an estimate, not a measurement of space freed.
+    Ok(0)
 }
 
 // This Mac.
@@ -904,7 +1108,7 @@ pub fn check_mac() -> Mac {
 pub enum Action {
     Clean(Cache),
     /// `git worktree prune` in the repo whose main worktree this is.
-    Prune(PathBuf),
+    Prune(PrunePreview),
     Remove {
         main: PathBuf,
         path: PathBuf,
@@ -914,7 +1118,7 @@ pub enum Action {
     DeleteUnavailableSimulators,
 }
 
-/// Runs a confirmed action. Ok is the bytes it freed, size before minus after.
+/// Runs a confirmed action. Zero when there is no measured space saving.
 /// `live` are live sessions' projects as the window sees them now.
 pub fn act(a: &Action, live: &[String]) -> Result<u64, String> {
     let need = |name: &str| {
@@ -922,7 +1126,7 @@ pub fn act(a: &Action, live: &[String]) -> Result<u64, String> {
     };
     match a {
         Action::Clean(c) => clean_cache(*c),
-        Action::Prune(main) => git(&need("git")?, main, &["worktree", "prune"]).map(|_| 0),
+        Action::Prune(preview) => preview.apply(&need("git")?),
         Action::Remove {
             main,
             path,
@@ -996,6 +1200,7 @@ mod tests {
 
         fn scan(&self) -> Vec<Stale> {
             check_worktrees(&[self.main.to_str().unwrap().into()], &[])
+                .repos
                 .into_iter()
                 .flat_map(|r| r.stale)
                 .collect()
@@ -1139,6 +1344,179 @@ mod tests {
     }
 
     #[test]
+    fn preview_respects_configured_expiry_and_keeps_registrations() {
+        let w = TestWorktree::new();
+        std::fs::remove_dir_all(&w.linked).unwrap();
+        let projects = [w.main.to_str().unwrap().into()];
+        for expiry in ["never", "3.months.ago", "now"] {
+            w.git(&["config", "gc.worktreePruneExpire", expiry]);
+            let dry = command(&w.git)
+                .env("LC_ALL", "C")
+                .arg("-C")
+                .arg(&w.main)
+                .args([
+                    "worktree",
+                    "prune",
+                    "--dry-run",
+                    "--verbose",
+                    &format!("--expire={expiry}"),
+                ])
+                .output()
+                .unwrap();
+            assert!(dry.status.success());
+            let rows = check_worktrees(&projects, &[]);
+            assert!(rows.errors.is_empty(), "{rows:?}");
+            if expiry == "now" {
+                assert!(String::from_utf8_lossy(&dry.stderr).contains("worktrees/finished:"));
+                assert_eq!(
+                    rows.repos[0].prune.as_ref().unwrap().registrations,
+                    ["finished"]
+                );
+            } else {
+                assert!(dry.stderr.is_empty());
+                assert!(rows.repos.is_empty(), "{rows:?}");
+            }
+            assert!(
+                w.git(&["worktree", "list", "--porcelain"])
+                    .contains("refs/heads/finished")
+            );
+        }
+    }
+
+    #[test]
+    fn prune_rejects_a_changed_set_of_the_same_size_and_keeps_branches_and_checkouts() {
+        let w = TestWorktree::new();
+        w.git(&["config", "gc.worktreePruneExpire", "now"]);
+        let other = w.root.join("other");
+        w.git(&["worktree", "add", "-b", "other", other.to_str().unwrap()]);
+        let preview = || {
+            let scan = check_worktrees(&[w.main.to_str().unwrap().into()], &[]);
+            assert!(scan.errors.is_empty(), "{scan:?}");
+            Action::Prune(scan.repos[0].prune.clone().unwrap())
+        };
+        let moved = w.root.join("moved");
+        std::fs::rename(&other, &moved).unwrap();
+        let old = preview();
+        std::fs::rename(&moved, &other).unwrap();
+        std::fs::remove_dir_all(&w.linked).unwrap();
+        assert!(act(&old, &[]).unwrap_err().contains("Check again"));
+        assert!(w.git(&["worktree", "list"]).contains("finished"));
+        assert_eq!(act(&preview(), &[]), Ok(0));
+        assert!(!w.git(&["worktree", "list"]).contains("finished"));
+        assert!(w.main.is_dir() && other.join(".git").is_file());
+        w.git(&["show-ref", "--verify", "refs/heads/finished"]);
+        w.git(&["show-ref", "--verify", "refs/heads/other"]);
+    }
+
+    #[test]
+    fn successful_empty_scan_is_distinct_from_missing_git_or_project() {
+        let w = TestWorktree::new();
+        w.git(&["worktree", "lock", w.linked.to_str().unwrap()]);
+        let projects = [w.main.to_str().unwrap().into()];
+        let empty = check_worktrees(&projects, &[]);
+        assert!(empty.repos.is_empty() && empty.errors.is_empty());
+        let missing_git = scan_worktrees(None, &projects, &[]);
+        assert_eq!(missing_git.errors, ["git not found"]);
+        let missing = w.root.join("missing").to_str().unwrap().to_owned();
+        let failed = check_worktrees(std::slice::from_ref(&missing), &[]);
+        assert!(failed.repos.is_empty());
+        assert!(failed.errors[0].contains(&missing));
+    }
+
+    #[test]
+    fn live_project_lookup_errors_are_visible_and_stop_pending_removal() {
+        let w = TestWorktree::new();
+        let action = w.check();
+        let missing = w.root.join("missing").to_str().unwrap().to_owned();
+        let live = [missing.clone()];
+        let scan = check_worktrees(&[w.main.to_str().unwrap().into(), missing.clone()], &live);
+        assert_eq!(scan.errors.len(), 1);
+        assert!(scan.errors[0].contains(&missing));
+        assert!(scan.repos[0].stale[0].remove.is_none());
+        assert!(act(&action, &live).is_err());
+        assert!(w.linked.is_dir());
+    }
+
+    #[test]
+    fn failed_linked_checkout_inspection_is_not_an_empty_scan() {
+        let w = TestWorktree::new();
+        std::fs::write(w.linked.join(".git"), "invalid pointer").unwrap();
+        let scan = check_worktrees(&[w.main.to_str().unwrap().into()], &[]);
+        assert!(
+            scan.errors.iter().any(|e| e.contains("finished")),
+            "{scan:?}"
+        );
+    }
+
+    #[test]
+    fn failed_prune_preview_keeps_successful_checkout_results() {
+        let w = TestWorktree::new();
+        w.git(&["config", "gc.worktreePruneExpire", "invalid-expiry"]);
+        let scan = check_worktrees(&[w.main.to_str().unwrap().into()], &[]);
+        assert!(!scan.errors.is_empty(), "{scan:?}");
+        assert!(scan.repos[0].prune.is_none());
+        assert_eq!(scan.repos[0].stale[0].path, real(&w.linked));
+    }
+
+    #[test]
+    fn failed_worktree_list_is_visible_alongside_successful_results() {
+        let bad = TestWorktree::new();
+        bad.git(&["config", "worktree.guessRemote", "broken"]);
+        bad.git(&["rev-parse", "--git-common-dir"]);
+        let good = TestWorktree::new();
+        let projects = [
+            bad.main.to_str().unwrap().into(),
+            good.main.to_str().unwrap().into(),
+        ];
+        let rows = check_worktrees(&projects, &[]);
+        assert_eq!(rows.errors.len(), 1);
+        assert!(rows.errors[0].contains(&projects[0]));
+        assert!(rows.errors[0].contains("broken"));
+        assert_eq!(rows.repos.len(), 1);
+        assert_eq!(rows.repos[0].stale[0].path, real(&good.linked));
+    }
+
+    #[test]
+    fn incomplete_ignored_inspection_blocks_check_and_pending_remove() {
+        use std::os::unix::fs::PermissionsExt;
+        let w = TestWorktree::new();
+        std::fs::write(w.main.join(".git/info/exclude"), "build/\n").unwrap();
+        let action = w.check();
+        let build = w.linked.join("build");
+        std::fs::create_dir(&build).unwrap();
+        std::fs::write(build.join("only-copy"), "keep").unwrap();
+        std::fs::set_permissions(&build, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let rows = w.scan();
+        let result = act(&action, &[]);
+        std::fs::set_permissions(&build, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(rows[0].remove.is_none());
+        assert!(result.unwrap_err().contains("incomplete"));
+        assert!(build.join("only-copy").is_file());
+    }
+
+    #[test]
+    fn ignored_build_files_survive_check_and_pending_remove() {
+        let w = TestWorktree::new();
+        std::fs::write(w.main.join(".git/info/exclude"), "build/\n").unwrap();
+        let action = w.check();
+        std::fs::create_dir(w.linked.join("build")).unwrap();
+        let file = w.linked.join("build/local-only.txt");
+        std::fs::write(&file, "only copy").unwrap();
+        let rows = w.scan();
+        let result = act(&action, &[]);
+        assert!(file.is_file(), "local-only file lost during {result:?}");
+        assert!(result.is_err());
+        assert!(rows[0].remove.is_none());
+        assert!(
+            rows[0]
+                .blocker
+                .as_ref()
+                .unwrap()
+                .contains("build/local-only.txt")
+        );
+    }
+
+    #[test]
     fn confirmed_remove_checks_lock_and_uncommitted_files() {
         let w = TestWorktree::new();
         let action = w.check();
@@ -1193,7 +1571,10 @@ mod tests {
     fn safe() -> Safety {
         Safety {
             unpushed: Some(0),
-            ignored: Some(Vec::new()),
+            ignored: Ignored {
+                complete: true,
+                ..Ignored::default()
+            },
             ..Safety::default()
         }
     }
@@ -1304,27 +1685,6 @@ mod tests {
                 },
                 "Couldn't check what's pushed",
             ),
-            (
-                Safety {
-                    ignored: Some(vec![".env".into(), ".omc/".into()]),
-                    ..safe()
-                },
-                "Ignored files: .env, .omc/",
-            ),
-            (
-                Safety {
-                    ignored: Some(["a", "b", "c", "d"].map(String::from).into()),
-                    ..safe()
-                },
-                "Ignored files: a, b, c, …",
-            ),
-            (
-                Safety {
-                    ignored: None,
-                    ..safe()
-                },
-                "Couldn't check ignored files",
-            ),
         ];
         for (safety, why) in cases {
             assert_eq!(blocked(safety), stale(MERGED, Some(why)));
@@ -1332,18 +1692,20 @@ mod tests {
     }
 
     #[test]
-    fn only_build_output_may_be_ignored() {
-        let status = concat!(
-            "!! target/\0!! app/node_modules/\0!! ios/build/\0!! web/.next/\0",
-            "!! src/__pycache__/\0!! .venv/\0!! DerivedData/\0",
-            "!! .env\0!! .omc/\0!! notes/targets.txt\0",
-            "?? new.txt\0 M src/lib.rs\0",
-        );
+    fn even_generated_output_is_kept_and_examples_are_bounded() {
+        let w = TestWorktree::new();
+        std::fs::write(w.main.join(".git/info/exclude"), "target/\n").unwrap();
+        let target = w.linked.join("target");
+        std::fs::create_dir(&target).unwrap();
+        for name in ["a.o", "b.o", "c.o", "d.o"] {
+            std::fs::write(target.join(name), "object").unwrap();
+        }
+        let rows = w.scan();
+        assert!(rows[0].remove.is_none());
         assert_eq!(
-            unrebuildable(status),
-            [".env", ".omc/", "notes/targets.txt"]
+            rows[0].blocker.as_deref(),
+            Some("Ignored files (4) · Check complete · target/a.o, target/b.o, target/c.o, …")
         );
-        assert!(unrebuildable("").is_empty());
     }
 
     #[test]
