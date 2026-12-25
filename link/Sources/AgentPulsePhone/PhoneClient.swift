@@ -113,10 +113,15 @@ public struct PhoneClient: Sendable {
     }
 
     private func post(_ type: Up, _ pairing: Pairing, fields: [String: Bool]) async throws {
+        if type == .notify {
+            guard let current = try store.pairing(pairing.id), current.removed != true else { throw PhoneError.removed }
+            guard current.canRegisterPush else { return }
+        }
         let (key, token) = try store.keys(pairing.id)
         let sealed = try RelayMessage.seal(
             nextUp(type, pairing.id, fields: fields), to: macKey(pairing), from: key, direction: .up, pairingId: rawId(pairing))
-        let (status, _) = try await request("POST", pairing, "up", token: token, body: ["message": sealed])
+        let (status, _) = try await request(
+            "POST", pairing, "up", token: token, body: ["message": sealed], registration: type == .notify)
         switch status {
         case 204: return
         case 401, 404: throw PhoneError.removed
@@ -134,9 +139,11 @@ public struct PhoneClient: Sendable {
 
     // This PUT replaces all tokens; the Live Activity must send activity and start here too.
     public func putPushToken(_ token: Data, environment: PushEnvironment, _ pairing: Pairing) async throws {
+        guard let current = try store.pairing(pairing.id), current.canRegisterPush else { return }
         let (status, _) = try await request(
-            "PUT", pairing, "push-tokens", token: store.keys(pairing.id).token,
-            body: ["alert": token.map { String(format: "%02x", $0) }.joined(), "environment": environment.rawValue])
+            "PUT", current, "push-tokens", token: store.keys(pairing.id).token,
+            body: ["alert": token.map { String(format: "%02x", $0) }.joined(), "environment": environment.rawValue],
+            registration: true)
         switch status {
         case 204: return
         case 401, 404: throw PhoneError.removed
@@ -216,17 +223,26 @@ public struct PhoneClient: Sendable {
         return AlertContent(title: title, subtitle: pairingCount > 1 ? macName : "", body: body, thread: thread)
     }
 
-    /// Tells the Mac (`unpair`; the Mac then deletes the pairing at the relay) and deletes the
-    /// pairing and its secrets here, always. If the `unpair` can't be posted, deletes the
-    /// pairing at the relay itself as a best effort, so the Mac sees it gone.
-    public func remove(_ pairing: Pairing) async {
-        defer { try? store.delete(pairing.id) }
-        do {
-            try await post(.unpair, pairing)
-        } catch {
-            guard let token = try? store.keys(pairing.id).token else { return }
-            _ = try? await request("DELETE", pairing, nil, token: token)
+    /// Delete the mailbox itself so a lost GET up response cannot lose the removal.
+    public func remove(_ pairing: Pairing) async throws {
+        try store.delete(pairing.id)
+        try await retryDeletions()
+    }
+
+    /// A missing mailbox and an invalidated bearer both return 401. A 404
+    /// means an unknown route, so retain the job just as for transport errors.
+    public func retryDeletions(now: Date = .now) async throws {
+        let cleanup = Result { try store.retryDeletions() }
+        for job in try store.dueRemovals(now) {
+            guard let relay = job.relay, let token = job.token else { continue }
+            var request = URLRequest(url: relay.appending(path: "v1/pairings/\(job.id)"), timeoutInterval: 20)
+            request.httpMethod = "DELETE"
+            request.setValue("Bearer \(token.base64URLEncodedString())", forHTTPHeaderField: "Authorization")
+            guard let (_, response) = try? await session.data(for: request),
+                let http = response as? HTTPURLResponse, [204, 401].contains(http.statusCode) else { continue }
+            try store.finishRemoval(job.id)
         }
+        try cleanup.get()
     }
 
     /// Connects directly to a Mac found over Bonjour, `seen` as the first frame. Throws when
@@ -309,7 +325,7 @@ public struct PhoneClient: Sendable {
     /// One relay request; waits out a 429 (Retry-After) up to five times.
     private func request(
         _ method: String, _ pairing: Pairing, _ route: String?, token: Data?, body: [String: Any]? = nil,
-        etag: String? = nil
+        etag: String? = nil, registration: Bool = false
     ) async throws -> (Int, Data) {
         let path = "v1/pairings/\(pairing.id)" + (route.map { "/\($0)" } ?? "")
         var r = URLRequest(url: pairing.relay.appending(path: path), timeoutInterval: 20)
@@ -322,8 +338,16 @@ public struct PhoneClient: Sendable {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         for _ in 0..<5 {
+            // A removal may have finished while a rate-limited request slept.
+            if route != "hello" {
+                guard let current = try store.pairing(pairing.id),
+                    !registration || current.canRegisterPush else { throw PhoneError.removed }
+            }
             let (data, response) = try await session.data(for: r)
             guard let http = response as? HTTPURLResponse else { throw PhoneError.badResponse(0) }
+            if route != nil, route != "hello", [401, 404].contains(http.statusCode) {
+                _ = try store.update(pairing.id) { $0.removed = true }
+            }
             guard http.statusCode == 429 else { return (http.statusCode, data) }
             let wait = Double(http.value(forHTTPHeaderField: "Retry-After") ?? "1") ?? 1
             try await Task.sleep(for: .seconds(min(max(wait, 1), 10)))

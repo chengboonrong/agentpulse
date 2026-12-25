@@ -52,6 +52,8 @@
     <string name="waiting_for">正在等待 %1$s</string>
     <string name="declined">你的 Mac 拒絕或移除了配對。</string>
     <string name="invalid_link">這不是 AgentPulse 配對連結。</string>
+    <string name="removal_pending">已移除配對。正在等候中繼確認。</string>
+    <string name="removal_error">未能完成配對移除。請重新開啟 App 以重試。</string>
     <string name="stored_error">無法讀取已儲存的 Mac。</string>
     <string name="relay_error">無法連線至中繼。</string>
     <string name="generic_error">發生問題。</string>

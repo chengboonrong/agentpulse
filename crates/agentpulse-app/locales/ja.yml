@@ -302,6 +302,7 @@ phones.expired_error: "ペアリングコードの有効期限が切れました
 phones.expires: "有効期限まで %{minutes}:%{seconds}"
 phones.forget_key: "キーを削除"
 phones.get_app: "iPhone や iPad に AgentPulse をインストール"
+phones.removal_pending: "ペアリングを削除しました。リレーからの確認を待っています。"
 phones.gone: "このペアリングはリレーに存在しません。"
 phones.install: "App Store から AgentPulse をインストールします。"
 phones.invalid_address: "リレーのアドレスは https:// で始まる必要があります。"

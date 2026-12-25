@@ -52,6 +52,8 @@
     <string name="waiting_for">Menunggu %1$s</string>
     <string name="declined">Mac anda menolak atau mengalih keluar pasangan.</string>
     <string name="invalid_link">Itu bukan pautan berpasangan AgentPulse.</string>
+    <string name="removal_pending">Pasangan dialih keluar. Menunggu pengesahan daripada geganti.</string>
+    <string name="removal_error">Pasangan tidak dapat dialih keluar sepenuhnya. Buka semula aplikasi untuk mencuba lagi.</string>
     <string name="stored_error">Mac yang disimpan tidak dapat dibaca.</string>
     <string name="relay_error">Tidak dapat menghubungi geganti.</string>
     <string name="generic_error">Sesuatu tidak kena.</string>

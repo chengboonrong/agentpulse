@@ -110,11 +110,31 @@ It PUTs tokens before sending `notify`, so an event cannot disable alerts with a
 If the extension receives an alert whose seq is not newer than the last seen, it shows
 the fixed fallback text instead of replaying old content.
 
-Removing a pairing on the phone: it posts `unpair` and, once that succeeds, does nothing
-more; the Mac, on reading it, removes the pairing and deletes it at the relay. If the post
-fails (any error, including still 429 after waiting), the phone sends a best-effort
-`DELETE /v1/pairings/{id}` with its own token, and the Mac then finds the pairing gone
-(401 or 404). Either way the phone deletes the pairing and its keys locally.
+### Removing a pairing
+
+Removing or declining a pairing disables it locally first. The apps drop its cached
+state and encryption keys. They keep the mailbox ID, relay address and token for
+`DELETE /v1/pairings/{id}` in the Keychain or Android Keystore-backed storage,
+along with a retry deadline. The Mac keeps a disabled lookup handle in `phones.json`.
+The phone removes the entry from `pairings.json`. You can pair again immediately.
+The new pairing uses a different mailbox.
+
+A note shows while the relay is pending. An offline device cannot tell the other
+device to stop until it reconnects. The Mac retries while running and the phones
+retry in the foreground, starting at 30 seconds and doubling up to one hour.
+Restarts keep the deadline. A 204 confirms deletion. A 401 means the mailbox is
+absent or the token is no longer accepted, including after a lost successful
+reply. Both end the retry and clear the saved credential. Other responses,
+including an unknown route (404), keep the request pending. A separate warning
+indicates that local cleanup still needs to finish.
+
+Older phones can still send `unpair`. Older Macs stop publishing when the mailbox
+disappears. Only updated clients retry their own removals. Downgrading pauses
+retries and an older app may show a disabled or blank row if interrupted during
+cleanup. That row has no usable pairing. Reopen the updated app to finish. If
+secure storage refuses changes, deleting the original keys must also wait until
+access returns. An unreadable pairing file blocks replacement. On the Mac a
+malformed file is preserved as `phones.json.bad-<timestamp>` before pairing again.
 
 ## Pairing
 
@@ -139,7 +159,8 @@ fails (any error, including still 429 after waiting), the phone sends a best-eff
    six-digit code: the first 4 bytes, big-endian, of SHA-256 over the UTF-8 text
    `"agentpulse/1 code " + id` followed by the Mac's and the phone's raw 32-byte public
    keys, modulo 1,000,000, with leading zeros. The Mac asks "Pair with <phone name>?
-   Check that your phone shows 123 456." Only after the user confirms does it start publishing.
+   Check that your phone shows 123 456." After confirmation the Mac waits for a new
+   collector snapshot before publishing to this phone.
    Declining deletes the pairing. The code stops someone who glimpsed the QR code from
    pairing in the phone's place: their hello carries their own key, so their code
    differs, and the phone shows "Someone else answered this code" when its own hello
@@ -354,7 +375,8 @@ pushes only go through the relay. Widgets use the relay only.
   on every registration); each Mac then gets `PUT push-tokens` before `notify`.
   After a direct connection opens, only that pairing is synced through the relay,
   using the known token, so its `notify` seq is above the direct `seen`. Removed
-  pairings are skipped. When all effective choices are off, only `notify` is sent
+  pairings and Macs that have yet to send an authenticated state are skipped.
+  When all effective choices are off, only `notify` is sent
   immediately, without registration. The PUT includes the lowercase hex alert token.
   Debug builds use `development`; TestFlight and App Store builds use `production`,
   because export rewrites `aps-environment`. The `development` value in the app

@@ -21,6 +21,7 @@ struct BridgeState {
     /// Pairing id to its secret, while its Keychain items exist.
     keys: HashMap<String, String>,
     made: u32,
+    removals: HashMap<String, Value>,
     relay_key: Option<String>,
     /// Ops that fail, with their error.
     fail: HashMap<&'static str, &'static str>,
@@ -94,6 +95,31 @@ impl Bridge for FakeBridge {
                     Some(p) => Ok(json!({"plaintext": p})),
                     None => Err("invalidMessage".into()),
                 }
+            }
+            "pair.retire" => {
+                let now = r["now"].as_i64().unwrap();
+                let handle = id.replace("pairing", "handle");
+                if !s.removals.contains_key(&handle) {
+                    if id == handle {
+                        return Ok(json!({"finished": true}));
+                    }
+                    if field("relay").is_empty() || !s.keys.contains_key(&id) {
+                        return Ok(json!({}));
+                    }
+                    s.removals.insert(handle.clone(), json!({"relay": field("relay"), "mailbox": id, "handle": handle, "token": format!("token-{id}")}));
+                }
+                let job = s.removals.get_mut(&handle).unwrap();
+                if job["next"].as_i64().is_some_and(|next| next > now) {
+                    return Ok(json!({"next": job["next"], "handle": handle}));
+                }
+                let delay = job["delay"].as_i64().unwrap_or(30_000);
+                job["next"] = json!(now + delay);
+                job["delay"] = json!((delay * 2).min(3_600_000));
+                Ok(job.clone())
+            }
+            "pair.finish" => {
+                s.removals.remove(&id.replace("pairing", "handle"));
+                Ok(json!({}))
             }
             "pair.delete" => {
                 s.keys.remove(&id);
@@ -439,7 +465,7 @@ fn with_no_own_relay_pairing_uses_the_public_one_without_the_key() {
     assert_eq!(s.tokens, [None]);
     drop(s);
     assert_eq!(r.bridge.calls("pair.new")[0]["relay"], PUBLIC_RELAY);
-    let saved = store::load(&r.dir);
+    let saved = store::load(&r.dir).unwrap();
     assert_eq!(
         (saved[0].id.as_str(), saved[0].relay.as_str()),
         (id.as_str(), PUBLIC_RELAY)
@@ -481,7 +507,7 @@ fn an_own_relay_gets_its_key_on_create() {
     assert_eq!(s.relays, [RELAY]);
     assert_eq!(s.tokens, [Some("own-key".to_owned())]);
     drop(s);
-    assert_eq!(store::load(&r.dir)[0].relay, RELAY);
+    assert_eq!(store::load(&r.dir).unwrap()[0].relay, RELAY);
 }
 
 #[test]
@@ -502,7 +528,7 @@ fn a_full_pairing() {
     );
     assert_eq!(view(&r).pending, Some(started));
     assert!(r.relay.exists(&id));
-    assert_eq!(store::load(&r.dir)[0].state, State::Waiting);
+    assert_eq!(store::load(&r.dir).unwrap()[0].state, State::Waiting);
     // Not polled until 2 s later, then every 2 s.
     r.core.tick(T0 + 1_000);
     assert_eq!(r.relay.count("GET", "/up"), 0);
@@ -541,7 +567,7 @@ fn a_full_pairing() {
             "pairings": [{"id": id, "phoneKey": "phonekey1"}]})]
     );
 
-    let saved = &store::load(&r.dir)[0];
+    let saved = &store::load(&r.dir).unwrap()[0];
     assert_eq!(saved.state, State::Paired);
     assert_eq!(saved.phone_key.as_deref(), Some("phonekey1"));
     assert_eq!(saved.phone_name.as_deref(), Some("Chris's iPhone"));
@@ -570,7 +596,7 @@ fn a_hello_with_the_wrong_secret_ends_the_pairing() {
     assert!(v.error.is_some());
     assert!(!r.relay.exists(&id), "deleted at the relay");
     assert!(!r.bridge.has_keys(&id), "keys deleted");
-    assert_eq!(store::load(&r.dir), []);
+    assert_eq!(store::load(&r.dir).unwrap(), []);
 }
 
 #[test]
@@ -698,7 +724,7 @@ fn up_messages_follow_the_seq_rule_and_unpair_removes() {
         view(&r).phones[0].last_seen_ms,
         Some(t + 2 * POLL_PAIRED_MS)
     );
-    assert_eq!(store::load(&r.dir)[0].up_seq, 1);
+    assert_eq!(store::load(&r.dir).unwrap()[0].up_seq, 1);
 
     r.relay.post_up(&id, json!({"seq": 2, "type": "unpair"}));
     r.core.tick(t + 4 * POLL_PAIRED_MS);
@@ -709,7 +735,7 @@ fn up_messages_follow_the_seq_rule_and_unpair_removes() {
         1,
         "the Mac deletes it at the relay"
     );
-    assert_eq!(store::load(&r.dir), []);
+    assert_eq!(store::load(&r.dir).unwrap(), []);
     assert!(!r.core.shared.publishing.load(Ordering::Relaxed));
 }
 
@@ -720,8 +746,8 @@ fn a_pairing_the_relay_forgot_is_gone() {
     let t = T0 + 60_000;
     r.relay.drop_pairing(&id);
     r.publish(payload(1, 1), t);
-    assert_eq!(view(&r).phones[0].state, State::Gone);
-    assert_eq!(store::load(&r.dir)[0].state, State::Gone);
+    assert!(view(&r).phones.is_empty());
+    assert!(store::load(&r.dir).unwrap().is_empty());
     let before = r.relay.requests().len();
     r.publish(payload(2, 2), t + RESEND_MS);
     assert_eq!(r.relay.requests().len(), before, "no more requests");
@@ -744,7 +770,7 @@ fn removing_a_paired_phone_deletes_it_at_the_relay() {
         .handle(Msg::Command(Command::Remove(id.clone())), T0 + 60_000);
     assert!(!r.relay.exists(&id));
     assert!(!r.bridge.has_keys(&id));
-    assert_eq!(store::load(&r.dir), []);
+    assert_eq!(store::load(&r.dir).unwrap(), []);
 }
 
 #[test]
@@ -819,7 +845,7 @@ fn the_direct_listener_follows_pairings_and_settings() {
         serde_json::from_slice::<Value>(&beat).unwrap(),
         json!({"seq": 0, "type": "heartbeat", "sentAtMs": t + DIRECT_HEARTBEAT_MS})
     );
-    assert_eq!(store::load(&r.dir)[0].down_seq, 1);
+    assert_eq!(store::load(&r.dir).unwrap()[0].down_seq, 1);
     event(
         &mut r,
         json!({"event": "close", "connection": 7, "id": id}),
@@ -891,7 +917,7 @@ fn phones_json_round_trips_and_a_corrupt_one_is_kept() {
         },
     ];
     store::save(&r.dir, &pairings).unwrap();
-    assert_eq!(store::load(&r.dir), pairings);
+    assert_eq!(store::load(&r.dir).unwrap(), pairings);
     let text = fs::read_to_string(r.dir.join(store::FILE_NAME)).unwrap();
     assert!(
         text.contains("\"phoneName\"") && text.contains("\"downSeq\": 3"),
@@ -905,16 +931,11 @@ fn phones_json_round_trips_and_a_corrupt_one_is_kept() {
     assert_eq!(mode & 0o777, 0o600);
 
     fs::write(r.dir.join(store::FILE_NAME), "{\"pairings\": [").unwrap();
-    assert_eq!(store::load(&r.dir), []);
-    assert!(!r.dir.join(store::FILE_NAME).exists());
-    let kept = fs::read_dir(&r.dir)
-        .unwrap()
-        .filter(|e| {
-            let name = e.as_ref().unwrap().file_name();
-            name.to_string_lossy().starts_with("phones.json.bad-")
-        })
-        .count();
-    assert_eq!(kept, 1);
+    assert!(store::load(&r.dir).is_err());
+    assert_eq!(
+        fs::read_to_string(r.dir.join(store::FILE_NAME)).unwrap(),
+        "{\"pairings\": ["
+    );
 }
 
 impl Rig {
@@ -964,7 +985,7 @@ fn pairings_survive_a_restart() {
     let id = r.core.start_pairing(T0).unwrap().id;
     r.restart();
     assert!(view(&r).phones.iter().all(|p| p.id != id));
-    assert!(store::load(&r.dir).iter().all(|p| p.id != id));
+    assert!(store::load(&r.dir).unwrap().iter().all(|p| p.id != id));
     assert!(!r.relay.exists(&id) && !r.bridge.has_keys(&id));
 }
 
@@ -1027,12 +1048,12 @@ fn a_refused_create_forgets_the_saved_record() {
     let made = r.bridge.calls("pair.new").len();
     assert_eq!(made, 1);
     assert!(!r.bridge.has_keys("pairing1"));
-    assert_eq!(store::load(&r.dir), []);
+    assert_eq!(store::load(&r.dir).unwrap(), []);
     assert_eq!(view(&r).phones, []);
 }
 
 #[test]
-fn removing_keeps_the_phone_when_its_keys_stay() {
+fn removing_disables_the_phone_when_its_keys_stay() {
     let mut r = rig("remove-fails");
     let id = r.pair();
     r.bridge
@@ -1040,10 +1061,10 @@ fn removing_keeps_the_phone_when_its_keys_stay() {
     r.core
         .handle(Msg::Command(Command::Remove(id.clone())), T0 + 60_000);
     let v = view(&r);
-    assert_eq!(v.phones[0].state, State::Paired);
+    assert!(v.phones.is_empty());
     assert!(v.error.unwrap().contains("Try again"));
-    assert!(r.relay.exists(&id) && r.bridge.has_keys(&id));
-    assert_eq!(store::load(&r.dir).len(), 1);
+    assert!(!r.relay.exists(&id) && r.bridge.has_keys(&id));
+    assert_eq!(store::load(&r.dir).unwrap().len(), 1);
     r.bridge.fail("pair.delete", None);
     r.core
         .handle(Msg::Command(Command::Remove(id.clone())), T0 + 61_000);
@@ -1067,7 +1088,7 @@ fn a_seq_that_cannot_be_saved_is_not_sent() {
     r.publish(payload(1, 1), T0 + 70_000);
     // The unsaved seq 0 was never sent and is not reused.
     assert_eq!(r.relay.down(&id).unwrap().0, 1);
-    assert_eq!(store::load(&r.dir)[0].down_seq, 2);
+    assert_eq!(store::load(&r.dir).unwrap()[0].down_seq, 2);
 }
 
 #[test]
@@ -1099,7 +1120,7 @@ fn a_keychain_error_on_the_hello_tries_again() {
     assert_eq!(v.phones[0].state, State::Confirming);
     assert_eq!(v.phones[0].code.as_deref(), Some("123456"));
     assert_eq!(
-        store::load(&r.dir)[0].phone_key.as_deref(),
+        store::load(&r.dir).unwrap()[0].phone_key.as_deref(),
         Some("phonekey1")
     );
     assert_eq!(r.relay.count("GET", "/up"), 1);
@@ -1226,7 +1247,7 @@ fn notifications_are_opt_in_filtered_sealed_and_persisted_per_pairing() {
     assert_eq!(r.relay.count("POST", "push"), 0);
     choices(&mut r, &a, 1, true, false, true);
     choices(&mut r, &b, 1, false, true, true);
-    let saved = store::load(&r.dir);
+    let saved = store::load(&r.dir).unwrap();
     assert_eq!(saved, r.core.pairings);
     assert!(saved.iter().find(|p| p.id == a).unwrap().notify.is_some());
     r.core = Core::new(
@@ -1279,7 +1300,7 @@ fn notifications_are_opt_in_filtered_sealed_and_persisted_per_pairing() {
     );
     assert!(!bb[0].1);
     drop(s);
-    let saved = store::load(&r.dir);
+    let saved = store::load(&r.dir).unwrap();
     assert_eq!(saved.iter().find(|p| p.id == a).unwrap().alert_seq, 1);
     assert_eq!(saved.iter().find(|p| p.id == b).unwrap().alert_seq, 1);
     assert_eq!(saved.iter().find(|p| p.id == a).unwrap().down_seq, 0);
@@ -1344,7 +1365,7 @@ fn incomplete_notify_preserves_choices() {
         })
     );
     assert_eq!(
-        store::load(&r.dir)[0].notify,
+        store::load(&r.dir).unwrap()[0].notify,
         r.core.pairing(&id).unwrap().notify
     );
 }
@@ -1359,7 +1380,7 @@ fn disabled_alerts_wait_for_notify_but_other_errors_drop_only_one() {
         r.notices(vec![notice(notify::Kind::Waiting)], T0 + 4_000);
         r.notices(vec![notice(notify::Kind::Waiting)], T0 + 6_000);
         let disabled = matches!(status, 409 | 410 | 501);
-        assert_eq!(store::load(&r.dir)[0].alerts_off, disabled);
+        assert_eq!(store::load(&r.dir).unwrap()[0].alerts_off, disabled);
         assert_eq!(r.relay.count("POST", "push"), if disabled { 1 } else { 2 });
         choices(&mut r, &id, 2, true, true, true);
         r.notices(vec![notice(notify::Kind::Waiting)], T0 + 8_000);
@@ -1379,7 +1400,7 @@ fn old_pairing_records_load_without_notification_choices() {
         p.as_object_mut().unwrap().remove("alertsOff");
     }
     fs::write(path, file.to_string()).unwrap();
-    let loaded = store::load(&r.dir);
+    let loaded = store::load(&r.dir).unwrap();
     assert_eq!(loaded.len(), 1);
     assert!(loaded[0].notify.is_none());
     assert_eq!(loaded[0].alert_seq, 0);
@@ -1397,7 +1418,7 @@ fn alert_seal_failure_drops_the_event_and_unconfirmed_phones_do_not_receive_it()
     r.bridge.fail("seal", Some("keychain locked"));
     r.notices(vec![notice(notify::Kind::Waiting)], T0 + 5_000);
     assert_eq!(r.relay.count("POST", "push"), 0);
-    assert_eq!(store::load(&r.dir)[0].alert_seq, 1);
+    assert_eq!(store::load(&r.dir).unwrap()[0].alert_seq, 1);
     r.bridge.fail("seal", None);
     r.notices(vec![notice(notify::Kind::Waiting)], T0 + 6_000);
     assert_eq!(r.relay.count("POST", "push"), 1);
@@ -1456,4 +1477,197 @@ fn fake_relay_limits_pushes_to_one_per_second_per_pairing() {
     assert_eq!(r.core.pairing(&id).unwrap().alert_seq, 2);
     r.notices(vec![notice(notify::Kind::Finished)], T0 + 5_500);
     assert_eq!(r.relay.0.lock().unwrap().pairings[&id].pushes.len(), 2);
+}
+
+#[test]
+fn lifecycle_new_phone_waits_for_a_current_snapshot() {
+    let mut r = rig("new-snapshot");
+    let old = r.pair();
+    r.publish(payload(1, 1), T0 + 3_000);
+    r.core
+        .handle(Msg::Command(Command::Remove(old)), T0 + 4_000);
+    let new = r.pair();
+    r.core.tick(T0 + 5_000);
+    assert!(r.relay.down(&new).is_none());
+    r.publish(payload(2, 0), T0 + 6_000);
+    assert_eq!(
+        r.relay.down(&new).unwrap().1["payload"]["agents"]["active"],
+        0
+    );
+}
+
+#[test]
+fn lifecycle_key_failure_disables_and_retries_after_restart() {
+    let mut r = rig("retry-cleanup");
+    let id = r.pair();
+    r.bridge.fail("pair.delete", Some("keychain: unavailable"));
+    r.relay.post_up(&id, json!({"seq":1,"type":"unpair"}));
+    r.core.tick(T0 + 60_000);
+    assert!(view(&r).error.is_some());
+    assert!(r.bridge.has_keys(&id));
+    assert!(!r.core.shared.publishing.load(Ordering::Relaxed));
+    r.restart();
+    r.bridge.fail("pair.delete", None);
+    r.core.tick(T0 + 120_000);
+    assert!(!r.bridge.has_keys(&id));
+    assert!(view(&r).phones.is_empty());
+}
+
+#[test]
+fn lifecycle_relay_removal_erases_keys() {
+    let mut r = rig("relay-removal");
+    let id = r.pair();
+    r.relay.drop_pairing(&id);
+    r.core.tick(T0 + 60_000);
+    assert!(!r.bridge.has_keys(&id));
+}
+
+#[test]
+fn lifecycle_unreadable_store_blocks_replacement() {
+    let mut r = rig("unreadable");
+    fs::create_dir_all(&r.dir).unwrap();
+    let file = r.dir.join(store::FILE_NAME);
+    fs::create_dir(&file).unwrap();
+    r.restart();
+    fs::remove_dir(&file).unwrap();
+    fs::write(&file, b"original").unwrap();
+    assert!(r.core.start_pairing(T0).is_err());
+    assert_eq!(fs::read(file).unwrap(), b"original");
+}
+
+#[test]
+fn lifecycle_offline_removal_survives_restart_and_repairing() {
+    let mut r = rig("offline-remove");
+    let id = r.pair();
+    r.relay.0.lock().unwrap().online = false;
+    r.core
+        .handle(Msg::Command(Command::Remove(id.clone())), T0 + 3_000);
+    assert!(view(&r).phones.is_empty() && !r.bridge.has_keys(&id));
+    assert!(r.relay.exists(&id));
+    let saved = fs::read_to_string(r.dir.join(store::FILE_NAME)).unwrap();
+    assert!(!saved.contains(&id) && !saved.contains(RELAY));
+    assert!(
+        !saved.contains("Phone 1") && !saved.contains("phonekey1") && !saved.contains("token-")
+    );
+    r.restart();
+    r.relay.0.lock().unwrap().online = true;
+    for (n, status) in [404, 429, 503].into_iter().enumerate() {
+        r.relay.force(status, None);
+        r.core.tick(T0 + (n as i64 + 1) * 3_600_000);
+        assert!(r.relay.exists(&id));
+    }
+    let other = r.pair();
+    r.core.tick(T0 + 15_000_000);
+    assert!(!r.relay.exists(&id));
+    assert_eq!(view(&r).phones[0].id, other);
+}
+
+#[test]
+fn lifecycle_concurrent_removal_or_lost_delete_reply() {
+    let mut r = rig("remove-twice");
+    let id = r.pair();
+    r.relay.force(503, None);
+    r.core.remove(&id, T0 + 3_000);
+    // The other device succeeded or the first response was lost after deleteAll.
+    r.relay.drop_pairing(&id);
+    r.restart();
+    r.core.tick(T0 + 3_600_000);
+    assert_eq!(r.relay.count("DELETE", ""), 2);
+    r.restart();
+    r.core.tick(T0 + 7_200_000);
+    assert_eq!(r.relay.count("DELETE", ""), 2);
+    assert!(store::load(&r.dir).unwrap().is_empty());
+}
+
+#[test]
+fn lifecycle_restart_at_disabled_marker() {
+    let mut r = rig("interrupted-remove");
+    let id = r.pair();
+    r.core.pairing_mut(&id).unwrap().state = State::Gone;
+    assert!(r.core.save());
+    r.restart();
+    assert!(view(&r).phones.is_empty());
+    r.core.tick(T0 + 3_000);
+    assert!(!r.relay.exists(&id) && !r.bridge.has_keys(&id));
+}
+
+#[test]
+fn lifecycle_corrupt_file_is_kept_aside_and_pairing_recovers() {
+    let mut r = rig("corrupt-recover");
+    fs::create_dir_all(&r.dir).unwrap();
+    fs::write(r.dir.join(store::FILE_NAME), b"damaged").unwrap();
+    r.restart();
+    assert!(r.core.start_pairing(T0).is_ok());
+    assert!(
+        fs::read_dir(&r.dir)
+            .unwrap()
+            .flatten()
+            .any(|f| fs::read(f.path()).unwrap() == b"damaged")
+    );
+}
+
+#[test]
+fn lifecycle_restart_during_each_cleanup_step() {
+    for op in ["pair.retire", "pair.delete", "pair.finish"] {
+        let mut r = rig(&format!("crash-{op}"));
+        let id = r.pair();
+        r.bridge.fail(op, Some("keychain: interrupted"));
+        r.core
+            .handle(Msg::Command(Command::Remove(id.clone())), T0 + 4_000);
+        assert!(view(&r).phones.is_empty());
+        assert!(view(&r).error.is_some());
+        if op == "pair.delete" {
+            assert!(
+                r.bridge.0.lock().unwrap().removals.is_empty(),
+                "DELETE already confirmed"
+            );
+        }
+        r.bridge.fail(op, None);
+        r.restart();
+        r.core.tick(T0 + 4_000_000);
+        assert!(!r.relay.exists(&id) && !r.bridge.has_keys(&id));
+        assert!(r.bridge.0.lock().unwrap().removals.is_empty());
+        assert!(store::load(&r.dir).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn lifecycle_backoff_does_not_rewrite_disabled_file() {
+    use std::os::unix::fs::MetadataExt;
+    let mut r = rig("retry-delays");
+    let id = r.pair();
+    r.relay.0.lock().unwrap().online = false;
+    let now = T0 + 3_000;
+    r.core
+        .handle(Msg::Command(Command::Remove(id.clone())), now);
+    assert!(view(&r).removal_pending);
+    let file = r.dir.join(store::FILE_NAME);
+    let inode = || fs::metadata(&file).unwrap().ino();
+    let original = inode();
+    r.restart();
+    r.core.tick(now + 1_000);
+    assert_eq!(r.relay.count("DELETE", ""), 1, "restart respects backoff");
+    r.core.tick(now + 30_000);
+    r.core.tick(now + 60_000);
+    assert_eq!(r.relay.count("DELETE", ""), 2);
+    assert_eq!(inode(), original);
+    r.core.tick(now + 90_000);
+    assert_eq!(r.relay.count("DELETE", ""), 3);
+}
+
+#[test]
+fn lifecycle_restart_after_final_credential_erase() {
+    let mut r = rig("restart-finished");
+    let id = r.pair();
+    r.relay.force(503, None);
+    r.core.remove(&id, T0 + 4_000);
+    // The app quits after the relay and Keychain have finished but before
+    // removing the last disabled lookup handle from phones.json.
+    r.relay.drop_pairing(&id);
+    r.bridge.0.lock().unwrap().removals.clear();
+    r.restart();
+    r.core.tick(T0 + 60_000);
+    assert!(store::load(&r.dir).unwrap().is_empty());
+    assert_eq!(r.relay.count("DELETE", ""), 1);
+    assert_eq!(r.bridge.calls("pair.delete").len(), 1);
 }

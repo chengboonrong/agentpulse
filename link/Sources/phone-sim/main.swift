@@ -2,7 +2,7 @@
 // the pairing link (`LINK <link>`) from stdin, says hello through the relay, prints
 // `CODE <code>`, waits for the Mac's state, sends `seen` through the relay and as the first
 // frame of a direct connection found over Bonjour, reads the Mac's first direct frame, then
-// sends `unpair`. Secrets stay in memory and the store in a temp directory. Exits 0, or 1
+// deletes the pairing. Secrets stay in memory and the store in a temp directory. Exits 0, or 1
 // with the reason on stderr.
 
 import AgentPulseLink
@@ -91,7 +91,7 @@ func run(_ dir: URL) async throws {
         try await Task.sleep(for: .seconds(1))
     }
 
-    await phone.remove(pairing)
+    try await phone.remove(pairing)
     guard try phone.store.pairings().isEmpty else { throw Failure("the pairing is still stored after remove") }
     print("UNPAIRED")
 }

@@ -70,6 +70,8 @@ final class AppModel {
     var removedPairings: Set<String> = []
     /// The stored pairings couldn't be read.
     var loadError: String?
+    var removalFailed = false
+    var removalPending = false
 
     @ObservationIgnored private var endpoints: [NWEndpoint] = []
     @ObservationIgnored private var connections: [String: DirectConnection] = [:]
@@ -132,6 +134,8 @@ final class AppModel {
     func start() {
         guard !offline, refresh == nil else { return }
         reload()
+        // Include interrupted removals that still have a local marker.
+        Task { await retryRemovals() }
         Task {
             notificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
             syncNotifications()
@@ -175,8 +179,7 @@ final class AppModel {
         }
     }
 
-    /// Out of the model and off the network first, so nothing sends a newer `seen` after
-    /// the `unpair`; deleted here even when the relay can't be reached.
+    /// Drop the direct connection and local state before waiting on the relay.
     func remove(_ p: Pairing) async {
         path.removeAll()
         session = nil
@@ -186,9 +189,22 @@ final class AppModel {
         problems[p.id] = nil
         stateTransportFailed.remove(p.id)
         removedPairings.remove(p.id)
-        await client.remove(p)
+        pairingSyncs.removeValue(forKey: p.id)?.cancel()
+        do {
+            try client.store.delete(p.id)
+            removalPending = true
+        } catch { removalFailed = true }
         reload()
         WidgetCenter.shared.reloadAllTimelines()
+        if pairing(p.id) == nil { await retryRemovals() }
+    }
+
+    private func retryRemovals() async {
+        do {
+            try await client.retryDeletions()
+            removalPending = try client.store.hasPendingRemovals()
+            removalFailed = false
+        } catch { removalFailed = true }
     }
 
     /// Updates only this Mac in memory: a `reload()` here could bring back a Mac whose
@@ -251,7 +267,7 @@ final class AppModel {
         let sync = Task {
             for p in pairings where pairingID == nil || p.id == pairingID {
                 guard !Task.isCancelled else { return }
-                guard pairing(p.id) != nil else { continue }
+                guard pairing(p.id)?.canRegisterPush == true, !removedPairings.contains(p.id) else { continue }
                 await report(p.id) {
                     if effective.any, let token {
                         #if DEBUG
@@ -262,7 +278,7 @@ final class AppModel {
                         try await self.client.putPushToken(token, environment: environment, p)
                     }
                     try Task.checkCancellation()
-                    guard self.pairing(p.id) != nil else { return }
+                    guard self.pairing(p.id)?.canRegisterPush == true, !self.removedPairings.contains(p.id) else { return }
                     try await self.client.notify(effective, p)
                 }
             }
@@ -280,6 +296,7 @@ final class AppModel {
     }
 
     private func tick() async {
+        if removalPending || removalFailed { await retryRemovals() }
         for p in pairings where !direct.contains(p.id) {
             if directEnabled { await connectDirect(p.id) }
             if !direct.contains(p.id) { await fetch(p.id) }
@@ -356,7 +373,10 @@ final class AppModel {
     }
 
     private func replace(_ p: Pairing) {
-        if let i = pairings.firstIndex(where: { $0.id == p.id }) { pairings[i] = p }
+        guard let i = pairings.firstIndex(where: { $0.id == p.id }) else { return }
+        let firstState = !pairings[i].canRegisterPush && p.canRegisterPush
+        pairings[i] = p
+        if firstState { syncNotifications(register: pushToken == nil, pairingID: p.id) }
     }
 
     private func report(_ id: String, _ body: () async throws -> Void) async {
