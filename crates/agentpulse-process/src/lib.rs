@@ -718,6 +718,43 @@ mod tests {
     }
 
     struct Child(std::process::Child);
+
+    impl Child {
+        fn busy() -> Self {
+            Self(
+                std::process::Command::new("/usr/bin/yes")
+                    .stdout(std::process::Stdio::piped())
+                    .spawn()
+                    .unwrap(),
+            )
+        }
+
+        fn wait_for_work(&mut self) {
+            use std::io::Read;
+            use std::time::Duration;
+
+            // Drain more than a pipe buffer so yes must run. Keep the reader
+            // open through the next sample so yes stays alive.
+            let mut stdout = self.0.stdout.take().unwrap();
+            std::thread::scope(|scope| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let reader = &mut stdout;
+                scope.spawn(move || {
+                    let _ = tx.send(reader.read_exact(&mut vec![0; 1024 * 1024]));
+                });
+                match rx.recv_timeout(Duration::from_secs(5)) {
+                    Ok(result) => result.expect("read yes output"),
+                    Err(err) => {
+                        // Close the only writer before the scope joins the reader.
+                        let _ = self.0.kill();
+                        panic!("waiting for yes output: {err}");
+                    }
+                }
+            });
+            self.0.stdout = Some(stdout);
+        }
+    }
+
     impl Drop for Child {
         fn drop(&mut self) {
             let _ = self.0.kill();
@@ -742,20 +779,10 @@ mod tests {
 
     #[test]
     fn busy_child_accumulates_cpu_between_samples() {
-        use std::io::Read;
-
-        let mut c = Child(
-            std::process::Command::new("/usr/bin/yes")
-                .stdout(std::process::Stdio::piped())
-                .spawn()
-                .unwrap(),
-        );
+        let mut c = Child::busy();
         let mut s = Sampler::new();
         assert_eq!(cpu_of(&s.sample(), &c), 0.0);
-        // Drain more than a pipe buffer so yes must run between samples,
-        // regardless of how much of a core the scheduler gives it.
-        let stdout = c.0.stdout.as_mut().unwrap();
-        stdout.read_exact(&mut vec![0; 1024 * 1024]).unwrap();
+        c.wait_for_work();
         let cpu = cpu_of(&s.sample(), &c);
         assert!(cpu > 0.0 && cpu <= 140.0, "yes read {cpu}%");
     }
@@ -764,15 +791,10 @@ mod tests {
     fn child_started_between_samples_counts_its_cpu() {
         let mut s = Sampler::new();
         s.sample();
-        let c = Child(
-            std::process::Command::new("/usr/bin/yes")
-                .stdout(std::process::Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        std::thread::sleep(std::time::Duration::from_millis(400));
+        let mut c = Child::busy();
+        c.wait_for_work();
         let cpu = cpu_of(&s.sample(), &c);
-        assert!(cpu > 20.0, "new yes read {cpu}%");
+        assert!(cpu > 0.0 && cpu <= 140.0, "new yes read {cpu}%");
     }
 
     #[test]
