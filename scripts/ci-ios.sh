@@ -58,13 +58,22 @@ run_suite() (
 
     echo "Running $suite on $sim"
     xcrun simctl bootstatus "$sim" -b | tail -n 5
-    npm --prefix ios/e2e run "test:$suite" -- --retries 0 --action-timeout 90000 --output ".e2e/ci-$suite"
+    # Cold hosted simulators can take longer than e2e's 5s to read the first screen.
+    output=".e2e/ci-$suite"
+    npm --prefix ios/e2e run "test:$suite" -- --retries 0 --action-timeout 90000 \
+        --assertion-timeout 30000 --output "$output" || {
+        result=$?
+        for trace in ios/e2e/"$output"/results/*/trace.md; do
+            if [[ -f "$trace" ]]; then head -n 90 "$trace"; fi
+        done
+        exit "$result"
+    }
     # e2e can exit successfully with skipped tests.
     jq -er --argjson minimum "$minimum" '
         (.run.results[] | select(.selected) | "\(.status)  \(.titlePath | join(" "))"),
         (.run.summary | if .passed >= $minimum and .passed == .selected then .
          else error("Expected at least \($minimum) tests and no skips: \(.)") end)' \
-        "ios/e2e/.e2e/ci-$suite/report.json"
+        "ios/e2e/$output/report.json"
 )
 
 run_suite iphone 1 "$phone"
