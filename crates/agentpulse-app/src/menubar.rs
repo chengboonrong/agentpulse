@@ -473,7 +473,7 @@ pub fn accessibility_label(s: Option<&Snapshot>, stopped: bool, now_ms: i64) -> 
     if parts.is_empty() {
         rust_i18n::t!("menubar.none_accessibility").to_string()
     } else {
-        let sep = rust_i18n::t!("menubar.accessibility_sep");
+        let sep = rust_i18n::t!("common.list_separator");
         rust_i18n::t!("menubar.accessibility", states = parts.join(sep.as_ref())).to_string()
     }
 }

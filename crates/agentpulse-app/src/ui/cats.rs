@@ -434,12 +434,7 @@ fn group_name(group: &str) -> String {
 }
 fn coat_name(coat: &Coat) -> String {
     let key = format!("cats.coat_{}", coat.id.replace('-', "_"));
-    let translated = rust_i18n::t!(&key);
-    if translated.as_ref() == key {
-        coat.name.to_string()
-    } else {
-        translated.to_string()
-    }
+    rust_i18n::t!(&key).to_string()
 }
 
 fn eye_name(name: &str) -> String {

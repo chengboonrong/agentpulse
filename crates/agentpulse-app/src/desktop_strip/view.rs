@@ -418,10 +418,11 @@ impl StripView {
         let id = cat.id.clone();
         let (hover_id, click_id) = (id.clone(), id.clone());
         let waiting = cat.pose == Pose::Wait;
+        let sep = rust_i18n::t!("common.list_separator");
         at(b)
             .id(SharedString::from(format!("cat-{id}")))
             .role(Role::Button)
-            .aria_label(format!("{}, {}", cat.name, cat.pose.tag()))
+            .aria_label(format!("{}{sep}{}", cat.name, cat.pose.tag()))
             .cursor_pointer()
             .child(runs_canvas(
                 runs(cat.look, cat.pose, self.frame),

@@ -1231,13 +1231,13 @@ fn table_cat_w() -> f32 {
 const SESSION_COLUMNS: [Column; 9] = [
     col("common.status", 152., false),
     col("common.project", 0., false),
-    col("common.model", 96., false),
-    col("common.started", 92., true),
+    col("common.model", 86., false),
+    col("common.started", 66., true),
     col("common.duration", 74., true),
-    col("common.active_est", 80., true),
-    col("common.tokens", 62., true),
-    col("common.est_cost", 88., true),
-    col("common.claude_code", 84., true),
+    col("common.active_est", 76., true),
+    col("common.tokens", 58., true),
+    col("common.est_cost", 106., true),
+    col("common.claude_code", 110., true),
 ];
 /// The narrowest the project column gets before the table scrolls sideways.
 const PROJECT_MIN: f32 = 104.;
@@ -1832,7 +1832,12 @@ impl AppView {
         let need = r == Ribbon::NeedsYou;
         let name = format::project_name(x.project_path.as_deref()).to_string();
         let line = note(x, r, now_ms);
-        let label = format!("{name}, {}, {}, {line}", x.provider.label(), r.label());
+        let sep = rust_i18n::t!("common.list_separator");
+        let label = format!(
+            "{name}{sep}{}{sep}{}{sep}{line}",
+            x.provider.label(),
+            r.label()
+        );
         let view = view.clone();
         let open = key.clone();
         div()
@@ -2699,11 +2704,12 @@ impl AppView {
                                 let ended = !x.status.is_live();
                                 let (sprite, look) = self.session_sprite(x, &key);
                                 let view = view.clone();
+                                let sep = rust_i18n::t!("common.list_separator");
                                 div()
                                     .id(("session", i))
                                     .role(Role::Button)
                                     .aria_label(format!(
-                                        "{}, {}, {}",
+                                        "{}{sep}{}{sep}{}",
                                         format::project_name(x.project_path.as_deref()),
                                         x.provider.label(),
                                         r.label()
@@ -2763,13 +2769,15 @@ impl AppView {
                                         })
                                     })
                                     .when(show(3), |d| {
-                                        d.child(figures(
-                                            w(3),
-                                            x.started_at_ms
-                                                .map(|ms| format::start_time(ms, s.taken_at_ms)),
-                                            None,
-                                            t,
-                                        ))
+                                        let (top, below) = match x.started_at_ms {
+                                            Some(ms) => {
+                                                let (first, second) =
+                                                    format::start_time_parts(ms, s.taken_at_ms);
+                                                (Some(first), second.map(Some))
+                                            }
+                                            None => (None, None),
+                                        };
+                                        d.child(figures(w(3), top, below, t))
                                     })
                                     .child(figures(
                                         w(4),
@@ -2905,9 +2913,11 @@ fn project_cell(s: &AgentSession, t: Theme) -> Div {
 }
 
 /// A right-aligned figure, with an optional secondary line below; None shows the dash.
+/// Wraps rather than clipping from the left so leading signs (`≈`, currency, first digit)
+/// are never silently amputated if an extreme value exceeds the column width.
 fn figures(width: f32, top: Option<String>, below: Option<Option<String>>, t: Theme) -> Div {
     let value = |text: Option<String>, size: f32, color: u32| {
-        let d = div().text_size(px(size)).whitespace_nowrap();
+        let d = div().w_full().text_right().text_size(px(size));
         match text {
             Some(text) => d.text_color(rgb(color)).child(text),
             None => d.text_color(rgb(t.muted)).child(DASH),
@@ -2919,7 +2929,6 @@ fn figures(width: f32, top: Option<String>, below: Option<Option<String>>, t: Th
         .flex()
         .flex_col()
         .items_end()
-        .overflow_hidden()
         .child(value(top, ty::BODY, t.text))
         .children(below.map(|b| value(b, ty::LABEL, t.muted)))
 }
@@ -3322,6 +3331,13 @@ mod tests {
         assert!(table_width(&narrow) <= room, "{}", table_width(&narrow));
         // The leading column holds the cat and a 96px pill. Longer translations wrap below the cat.
         assert!(table_cat_w() + sp::S + 96. <= SESSION_COLUMNS[0].width);
+        // Cost columns leave room for 4-digit localized USD estimates (`≈ USD1,372.50`) and
+        // recorded costs with unknown-model markers (`USD1,234.50 +?`) on one line.
+        assert!(SESSION_COLUMNS[7].width >= 104.);
+        assert!(SESSION_COLUMNS[8].width >= 108.);
+        // Started splits non-today timestamps onto two lines (`12月25日` over `15:26`), so 66 pt
+        // holds two-digit CJK month/day dates without clipping.
+        assert!(SESSION_COLUMNS[3].width >= 64.);
     }
 
     #[test]

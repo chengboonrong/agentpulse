@@ -236,22 +236,43 @@ pub fn start_time(ms: i64, now_ms: i64) -> String {
 }
 
 pub fn start_time_in<Tz: TimeZone>(ms: i64, now_ms: i64, tz: &Tz, locale: &str) -> String {
+    match start_time_parts_in(ms, now_ms, tz, locale) {
+        (date, Some(time)) => format!("{date} {time}"),
+        (only, None) => only,
+    }
+}
+
+/// Local start time split for two-line table cells: `(time, None)` today,
+/// `(date, Some(time))` on another day, or `(DASH, None)` when invalid.
+pub fn start_time_parts(ms: i64, now_ms: i64) -> (String, Option<String>) {
+    start_time_parts_in(ms, now_ms, &Local, &active_locale())
+}
+
+pub fn start_time_parts_in<Tz: TimeZone>(
+    ms: i64,
+    now_ms: i64,
+    tz: &Tz,
+    locale: &str,
+) -> (String, Option<String>) {
     let (Some(t), Some(now)) = (
         DateTime::from_timestamp_millis(ms),
         DateTime::from_timestamp_millis(now_ms),
     ) else {
-        return DASH.into();
+        return (DASH.into(), None);
     };
     let secs = t.timestamp() as f64 + f64::from(t.timestamp_subsec_millis()) / 1000.0;
     let offset = tz
         .offset_from_utc_datetime(&t.naive_utc())
         .fix()
         .local_minus_utc();
+    let time = agentpulse_platform_macos::format_date_template(secs, Some(offset), "HH:mm", locale);
     let (t, now) = (t.with_timezone(tz), now.with_timezone(tz));
     if t.date_naive() == now.date_naive() {
-        agentpulse_platform_macos::format_date_template(secs, Some(offset), "HH:mm", locale)
+        (time, None)
     } else {
-        month_day_time(secs, Some(offset), locale)
+        let date =
+            agentpulse_platform_macos::format_date_template(secs, Some(offset), "MMMd", locale);
+        (date, Some(time))
     }
 }
 
@@ -520,6 +541,31 @@ mod tests {
         assert_eq!(rec(0.0, false, "en").unwrap(), "$0.00");
         assert_eq!(rec(18.1075, true, "en").unwrap(), "$18.11 +?");
         assert_eq!(rec(18.1075, true, "ms").unwrap(), "USD18.11 +?");
+        assert_eq!(rec(1234.5, true, "en").unwrap(), "$1,234.50 +?");
+        assert_eq!(rec(1234.5, true, "zh-Hans").unwrap(), "US$1,234.50 +?");
+        assert_eq!(rec(1234.5, true, "zh-Hant").unwrap(), "US$1,234.50 +?");
+        assert_eq!(rec(1234.5, true, "ja").unwrap(), "$1,234.50 +?");
+        assert_eq!(rec(1234.5, true, "ms").unwrap(), "USD1,234.50 +?");
+        assert_eq!(
+            approx_cost_in(Reading::Estimated(1372.5), "en").as_deref(),
+            Some("≈ $1,372.50")
+        );
+        assert_eq!(
+            approx_cost_in(Reading::Estimated(1372.5), "zh-Hans").as_deref(),
+            Some("≈ US$1,372.50")
+        );
+        assert_eq!(
+            approx_cost_in(Reading::Estimated(1372.5), "zh-Hant").as_deref(),
+            Some("≈ US$1,372.50")
+        );
+        assert_eq!(
+            approx_cost_in(Reading::Estimated(1372.5), "ja").as_deref(),
+            Some("≈ $1,372.50")
+        );
+        assert_eq!(
+            approx_cost_in(Reading::Estimated(1372.5), "ms").as_deref(),
+            Some("≈ USD1,372.50")
+        );
         assert_eq!(recorded_cost(Reading::Unavailable), None);
     }
 
@@ -553,6 +599,35 @@ mod tests {
         );
         assert_eq!(start_time_in(t, t + 86_400_000, &tz, "ms"), "13 Nov 10:00");
         assert_eq!(start_time_in(i64::MAX, t, &tz, "en"), DASH);
+
+        // Two-digit month + two-digit day (2026-12-25 07:26 UTC = 15:26 at +08:00) splits cleanly
+        // into date on top and time below so CJK dates never clip in the Sessions table.
+        let dec25 = tz
+            .with_ymd_and_hms(2026, 12, 25, 15, 26, 0)
+            .unwrap()
+            .timestamp_millis();
+        let dec26 = dec25 + 86_400_000;
+        assert_eq!(
+            start_time_parts_in(dec25, dec25 + 3_600_000, &tz, "zh-Hans"),
+            ("15:26".into(), None)
+        );
+        for (locale, expected_date) in [
+            ("en", "Dec 25"),
+            ("zh-Hans", "12月25日"),
+            ("zh-Hant", "12月25日"),
+            ("ja", "12月25日"),
+            ("ms", "25 Dis"),
+        ] {
+            assert_eq!(
+                start_time_parts_in(dec25, dec26, &tz, locale),
+                (expected_date.into(), Some("15:26".into())),
+                "locale {locale}"
+            );
+        }
+        assert_eq!(
+            start_time_parts_in(i64::MAX, dec26, &tz, "en"),
+            (DASH.into(), None)
+        );
 
         let at = 1_794_535_200;
         assert_eq!(
