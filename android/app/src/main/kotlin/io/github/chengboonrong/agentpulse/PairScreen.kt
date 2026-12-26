@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package io.github.chengboonrong.agentpulse
 
@@ -14,7 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -191,14 +192,16 @@ private fun Confirm(link: PairingLink, error: String?, working: Boolean, pair: (
     Text(
         stringResource(R.string.pair_with, link.macName), style = Type.title, color = tokens.ink, textAlign = TextAlign.Center,
     )
-    Row(
+    FlowRow(
         Modifier
             .fillMaxWidth()
             .card()
             .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stringResource(R.string.relay), Modifier.weight(1f).padding(end = 12.dp), style = Type.subtitle, color = tokens.muted)
+        Text(stringResource(R.string.relay), Modifier.padding(end = 12.dp), style = Type.subtitle, color = tokens.muted)
         Text(runCatching { URI(link.relay).host }.getOrNull() ?: link.relay, style = Type.section, color = tokens.ink)
     }
     Text(

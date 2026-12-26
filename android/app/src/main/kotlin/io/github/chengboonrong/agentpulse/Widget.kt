@@ -43,6 +43,8 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -229,15 +231,21 @@ private fun Summary(p: WidgetPayload, cat: Bitmap?, context: Context, modifier: 
     } else {
         Spacer(GlanceModifier.defaultWeight())
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(p.agents.headline(context.resources), style = TextStyle(WidgetColors.primary, 15.sp, FontWeight.Bold), maxLines = 1)
-        lead(p.agents)?.let { (status, n) ->
-            Spacer(GlanceModifier.width(6.dp))
-            Ribbon(status, n)
-        }
+    Text(p.agents.headline(context.resources), style = TextStyle(WidgetColors.primary, 15.sp, FontWeight.Bold), maxLines = 1)
+    lead(p.agents)?.let { (status, n) ->
+        Spacer(GlanceModifier.height(2.dp))
+        Ribbon(status, n)
     }
-    Text(context.getString(R.string.cost_today, p.today.cost), style = TextStyle(WidgetColors.secondary, 13.sp), maxLines = 1)
-    Text(context.getString(R.string.as_of, time(context, p.generatedAtMs)), style = TextStyle(WidgetColors.secondary, 11.sp), maxLines = 1)
+    val formattedCost = LocaleFormat.cost(p.today.cost)
+    val costDescription = if (p.today.cost == "—") context.getString(R.string.cost_today_unavailable)
+    else context.getString(R.string.cost_today_estimate, formattedCost)
+    Text(
+        context.getString(R.string.cost_today, formattedCost),
+        GlanceModifier.semantics { contentDescription = costDescription },
+        style = TextStyle(WidgetColors.secondary, 13.sp),
+        maxLines = 2,
+    )
+    Text(context.getString(R.string.as_of, time(context, p.generatedAtMs)), style = TextStyle(WidgetColors.secondary, 11.sp), maxLines = 2)
 }
 
 @Composable
@@ -255,7 +263,7 @@ private fun Detail(p: WidgetPayload, modifier: GlanceModifier) = Column(modifier
         }
     }
     Spacer(GlanceModifier.defaultWeight())
-    Text(context.getString(R.string.today_tokens, p.today.tokens), style = TextStyle(WidgetColors.secondary, 12.sp), maxLines = 1)
+    Text(context.getString(R.string.today_tokens, LocaleFormat.tokens(p.today.tokens)), style = TextStyle(WidgetColors.secondary, 12.sp), maxLines = 2)
 }
 
 /** A state's ribbon, white on its colour; with [count], as beside the headline. */

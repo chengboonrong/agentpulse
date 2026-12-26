@@ -101,8 +101,50 @@ fun WidgetPayload.Today.localizedCostNote(resources: android.content.res.Resourc
     else -> resources.getString(R.string.price_estimate)
 }
 
-fun WidgetPayload.localizedOutputRate(resources: android.content.res.Resources) =
-    resources.getString(R.string.token_rate, outputRate.removeSuffix(" tok/s"))
+fun WidgetPayload.localizedOutputRate(resources: android.content.res.Resources): String =
+    LocaleFormat.outputRate(outputRate, resources)
+
+internal sealed interface LimitWindow {
+    data object Weekly : LimitWindow
+    data object Daily : LimitWindow
+    data object Plan : LimitWindow
+    data class Days(val count: Int) : LimitWindow
+    data class Hours(val count: Int) : LimitWindow
+    data class Minutes(val count: Int) : LimitWindow
+}
+
+internal fun parseLimitLabel(label: String): Pair<String, LimitWindow>? {
+    val separator = label.lastIndexOf(' ')
+    if (separator <= 0 || separator == label.lastIndex) return null
+    val provider = label.substring(0, separator)
+    val window = when (val raw = label.substring(separator + 1)) {
+        "weekly" -> LimitWindow.Weekly
+        "daily" -> LimitWindow.Daily
+        "plan" -> LimitWindow.Plan
+        else -> {
+            val count = raw.dropLast(1).toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            when (raw.last()) {
+                'd' -> LimitWindow.Days(count)
+                'h' -> LimitWindow.Hours(count)
+                'm' -> LimitWindow.Minutes(count)
+                else -> return null
+            }
+        }
+    }
+    return provider to window
+}
+
+fun WidgetPayload.Limit.localizedLabel(resources: android.content.res.Resources): String {
+    val (provider, window) = parseLimitLabel(label) ?: return label
+    return when (window) {
+        LimitWindow.Weekly -> resources.getString(R.string.limit_weekly, provider)
+        LimitWindow.Daily -> resources.getString(R.string.limit_daily, provider)
+        LimitWindow.Plan -> resources.getString(R.string.limit_plan, provider)
+        is LimitWindow.Days -> resources.getString(R.string.limit_days, provider, window.count)
+        is LimitWindow.Hours -> resources.getString(R.string.limit_hours, provider, window.count)
+        is LimitWindow.Minutes -> resources.getString(R.string.limit_minutes, provider, window.count)
+    }
+}
 
 fun WidgetPayload.Cat.description(resources: android.content.res.Resources) = resources.getString(when (state) {
     "sleeping" -> R.string.cat_sleeping

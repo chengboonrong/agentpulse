@@ -12,10 +12,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
@@ -73,8 +73,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -82,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.chengboonrong.agentpulse.link.Pairing
 import java.util.Date
+import java.util.Locale
 import kotlin.math.floor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -210,11 +212,12 @@ fun MacsPane(model: AppModel, selected: String?, onPick: (String) -> Unit) {
                             Modifier
                                 .padding(start = 20.dp, end = 20.dp, top = 22.dp)
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .pressable(RoundedCornerShape(24.dp), pair)
-                                .background(t.ink),
+                                .background(t.ink)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             contentAlignment = Alignment.Center,
-                        ) { Text(stringResource(R.string.pair_mac), style = Type.button, color = t.card) }
+                        ) { Text(stringResource(R.string.pair_mac), style = Type.button, color = t.card, textAlign = TextAlign.Center) }
                     }
                 }
                 else -> itemsIndexed(model.pairings, key = { _, p -> p.id }) { i, p ->
@@ -277,7 +280,7 @@ private fun MacRow(pairing: Pairing, problem: String?, direct: Boolean, failed: 
 @Composable
 private fun CompactPills(agents: WidgetPayload.Agents) {
     val t = tokens
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(
             Triple(t.needs, agents.waiting, if (agents.waiting == 1) R.string.needs_count else R.string.need_count),
             Triple(t.working, agents.active, R.string.working_count),
@@ -351,24 +354,44 @@ private fun MacPane(model: AppModel, id: String, selected: String?, back: (() ->
                     }
                 }
                 item {
-                    Row(
+                    val formattedCost = LocaleFormat.cost(payload.today.cost)
+                    val costDescription = if (payload.today.cost == "—") stringResource(R.string.cost_unavailable)
+                    else stringResource(R.string.cost_estimate, formattedCost)
+                    val formattedTokens = LocaleFormat.tokens(payload.today.tokens)
+                    val formattedOutput = payload.localizedOutputRate(resources)
+                    BoxWithConstraints(
                         Modifier
                             .padding(start = 20.dp, end = 20.dp, top = 22.dp)
                             .fillMaxWidth()
                             .rise(1)
                             .card()
                             .padding(horizontal = 20.dp, vertical = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        Metric(stringResource(R.string.tokens), payload.today.tokens)
-                        Metric(stringResource(R.string.est_cost), payload.today.cost)
-                        Metric(stringResource(R.string.output), payload.localizedOutputRate(resources))
+                        val stacked = LocalDensity.current.fontScale > 1.15f || maxWidth < 260.dp
+                        if (stacked) {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Metric(stringResource(R.string.tokens), formattedTokens)
+                                Metric(stringResource(R.string.est_cost), formattedCost, accessibilityDescription = costDescription)
+                                Metric(stringResource(R.string.output), formattedOutput)
+                            }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Metric(stringResource(R.string.tokens), formattedTokens, Modifier.weight(1f))
+                                Metric(stringResource(R.string.est_cost), formattedCost, Modifier.weight(1f), accessibilityDescription = costDescription)
+                                Metric(stringResource(R.string.output), formattedOutput, Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
                 item { UsageBalance(payload.limits, now) }
                 item {
-                    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 2.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                        Text(stringResource(R.string.sessions), Modifier.weight(1f), style = Type.section, color = t.ink)
+                    FlowRow(
+                        Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 2.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.Bottom,
+                    ) {
+                        Text(stringResource(R.string.sessions), Modifier.padding(end = 12.dp), style = Type.section, color = t.ink)
                         Footer(stringResource(R.string.sessions_active, payload.agents.waiting + payload.agents.active, payload.agents.waiting + payload.agents.active + payload.agents.idle))
                     }
                 }
@@ -387,9 +410,10 @@ private fun MacPane(model: AppModel, id: String, selected: String?, back: (() ->
                     Modifier
                         .padding(start = 20.dp, end = 20.dp, top = 22.dp)
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .pressable(RoundedCornerShape(24.dp)) { confirming = true }
-                        .background(t.removeBg),
+                        .background(t.removeBg)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -431,6 +455,7 @@ private fun bubble(payload: WidgetPayload, r: android.content.res.Resources): St
 @Composable
 private fun UsageBalance(limits: List<WidgetPayload.Limit>, now: Long) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val t = tokens
     fun date(ms: Long) = DateUtils.formatDateTime(context, ms, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)
     Column(
@@ -442,19 +467,18 @@ private fun UsageBalance(limits: List<WidgetPayload.Limit>, now: Long) {
         if (limits.isEmpty()) Footer(stringResource(R.string.no_plan_limits))
         for (limit in limits) {
             val remaining = limit.remaining(now)
-            val provider = limit.label.substringBeforeLast(' ')
-            val label = when (limit.label.substringAfterLast(' ')) {
-                "weekly" -> stringResource(R.string.limit_weekly, provider)
-                "daily" -> stringResource(R.string.limit_daily, provider)
-                "plan" -> stringResource(R.string.limit_plan, provider)
-                else -> limit.label
-            }
+            val label = limit.localizedLabel(resources)
             if (remaining == null) {
                 Footer(stringResource(R.string.limit_expired, label))
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.fillMaxWidth()) {
-                        Text(label, Modifier.weight(1f), style = Type.subtitle, color = t.ink)
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(label, Modifier.padding(end = 12.dp), style = Type.subtitle, color = t.ink)
                         Text(stringResource(R.string.limit_remaining, remaining), style = Type.bubble, color = t.ink)
                     }
                     limit.resetsAtMs?.let { Footer(stringResource(R.string.limit_reset, date(it))) }
@@ -466,13 +490,24 @@ private fun UsageBalance(limits: List<WidgetPayload.Limit>, now: Long) {
 }
 
 @Composable
-private fun RowScope.Metric(label: String, value: String) {
+private fun Metric(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    accessibilityDescription: String? = null,
+) {
     val t = tokens
-    Column(Modifier.weight(1f)) {
-        Text(label, style = Type.label, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val semanticsModifier = if (accessibilityDescription != null) {
+        modifier.clearAndSetSemantics { contentDescription = accessibilityDescription }
+    } else {
+        modifier
+    }
+    Column(semanticsModifier) {
+        Text(label, style = Type.label, color = t.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         BasicText(
             value, Modifier.padding(top = 5.dp), style = Type.metric.copy(color = t.ink), maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 15.sp, maxFontSize = 25.sp),
+            overflow = TextOverflow.Ellipsis,
+            autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 25.sp),
         )
     }
 }
@@ -491,18 +526,23 @@ private fun SessionRow(s: WidgetPayload.Session, selected: Boolean, order: Int, 
             .card(selected)
             .padding(horizontal = 20.dp, vertical = 18.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             StatusPill(dot, status, null, horizontal = 12.dp, vertical = 8.dp)
-            Spacer(Modifier.width(16.dp))
-            Badge(s)
-            Text(
-                s.project, Modifier.padding(start = 7.dp), style = Type.section, color = t.ink,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Badge(s)
+                Text(
+                    s.project, Modifier.padding(start = 7.dp), style = Type.section, color = t.ink,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         // Wraps rather than clips at large font sizes.
         FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.session_tokens, s.tokens), style = Type.note, color = t.muted, maxLines = 1)
+            Text(stringResource(R.string.session_tokens, LocaleFormat.tokens(s.tokens)), style = Type.note, color = t.muted, maxLines = 1)
             Text(estimate(s.cost), style = Type.note, color = t.muted, maxLines = 1)
             s.startedAtMs?.let { Text(elapsed(now - it), style = Type.note, color = t.muted, maxLines = 1) }
         }
@@ -526,7 +566,7 @@ private fun Badge(s: WidgetPayload.Session) {
 
 /** "$4.10 est.", or the payload's bare "—" when there is no price. */
 @Composable
-private fun estimate(cost: String) = if (cost == "—") cost else stringResource(R.string.session_cost, cost)
+private fun estimate(cost: String) = if (cost == "—") cost else stringResource(R.string.session_cost, LocaleFormat.cost(cost))
 
 // MARK: A session
 
@@ -554,8 +594,11 @@ private fun SessionPane(model: AppModel, mac: String, key: String?, back: (() ->
                     Field(stringResource(R.string.status)) { StatusPill(dot, status, null, horizontal = 12.dp, vertical = 8.dp) }
                     Field(stringResource(R.string.model), s.model)
                     s.startedAtMs?.let { Field(stringResource(R.string.running_for), elapsed(now - it)) }
-                    Field(stringResource(R.string.tokens), s.tokens)
-                    Field(stringResource(R.string.cost), estimate(s.cost), last = true)
+                    val formattedCost = LocaleFormat.cost(s.cost)
+                    val costDescription = if (s.cost == "—") stringResource(R.string.cost_unavailable)
+                    else stringResource(R.string.cost_estimate, formattedCost)
+                    Field(stringResource(R.string.tokens), LocaleFormat.tokens(s.tokens))
+                    Field(stringResource(R.string.cost), estimate(s.cost), last = true, accessibilityDescription = costDescription)
                 }
             }
             item {
@@ -569,15 +612,43 @@ private fun SessionPane(model: AppModel, mac: String, key: String?, back: (() ->
 }
 
 @Composable
-private fun Field(label: String, value: String, last: Boolean = false) =
-    Field(label, last) { Text(value, style = Type.section.copy(fontFeatureSettings = "tnum"), color = tokens.ink, textAlign = TextAlign.End) }
+private fun Field(
+    label: String,
+    value: String,
+    last: Boolean = false,
+    accessibilityDescription: String? = null,
+) = Field(label, last, accessibilityDescription) {
+    Text(
+        value,
+        style = Type.section.copy(fontFeatureSettings = "tnum"),
+        color = tokens.ink,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
 
 /** A row of the session card: muted label, value at the end, a hairline under all but the last. */
 @Composable
-private fun Field(label: String, last: Boolean = false, value: @Composable () -> Unit) {
+private fun Field(
+    label: String,
+    last: Boolean = false,
+    accessibilityDescription: String? = null,
+    value: @Composable () -> Unit,
+) {
     val t = tokens
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f).padding(end = 12.dp), style = Type.subtitle, color = t.muted)
+    val base = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 10.dp)
+    val semanticsModifier = if (accessibilityDescription != null) {
+        base.clearAndSetSemantics { contentDescription = accessibilityDescription }
+    } else {
+        base
+    }
+    FlowRow(
+        semanticsModifier,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.padding(end = 12.dp), style = Type.subtitle, color = t.muted)
         value()
     }
     if (!last) HorizontalDivider(color = t.border)
@@ -697,9 +768,10 @@ fun rememberNow(periodMs: Long) = produceState(System.currentTimeMillis()) {
 }
 
 /** 4:05 or 1:04:05. */
-fun elapsed(ms: Long): String {
+fun elapsed(ms: Long, locale: Locale = Locale.getDefault()): String {
     val s = (ms / 1000).coerceAtLeast(0)
-    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+    return if (s >= 3600) "%d:%02d:%02d".format(locale, s / 3600, s % 3600 / 60, s % 60)
+    else "%d:%02d".format(locale, s / 60, s % 60)
 }
 
 @Composable

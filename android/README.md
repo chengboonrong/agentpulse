@@ -7,6 +7,7 @@ The AgentPulse Android app (Kotlin, Jetpack Compose, minimum SDK 26), the phone 
 |---|---|
 | `link/` | Kotlin/JVM port of `link/`: the relay crypto, the pairing link, the relay client, the store and the direct connection (handshake, frames, a socket client). Plain JVM, so its tests need no emulator. |
 | `app/` | The app: Macs, a Mac, a session (Material 3 adaptive panes), Pair (scan the code or paste the link), secrets under the Android Keystore, Macs on the network found with NSD, the home-screen widget (Glance) and its 15-minute refresh (WorkManager). `src/debug` has the fixtures and e2e hooks; `src/release` a no-op. |
+| `check-localization.py` | Verifies that every shipped Android string and plural has `en`, `zh-Hans`, `zh-Hant`, `ja`, and `ms` translations with matching format placeholders, locale metadata, and `LocaleFormat` usage on Mac wire values. |
 | `e2e/` | UI tests of the phone and tablet layouts on the fixtures ([below](#ui-tests-phone-and-tablet-layouts)). |
 
 ## Build and run
@@ -14,8 +15,10 @@ The AgentPulse Android app (Kotlin, Jetpack Compose, minimum SDK 26), the phone 
 Needs JDK 17 and the Android SDK (`ANDROID_HOME`) with platform 37.
 
 ```sh
+python3 android/check-localization.py # string/plural parity, placeholders, and wire formatting
 cd android
 ./gradlew :link:test                  # crypto, link, store, relay client, direct connection
+./gradlew :app:testDebugUnitTest      # QR decoder, freshness, widget state, locale formatting
 ./gradlew :app:assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.chrissnitco.agentpulse/io.github.chengboonrong.agentpulse.MainActivity

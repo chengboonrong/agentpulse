@@ -20,6 +20,9 @@
     <string name="limit_weekly">%1$s 週間</string>
     <string name="limit_daily">%1$s 1日</string>
     <string name="limit_plan">%1$s プラン</string>
+    <string name="limit_days">%1$s %2$d日</string>
+    <string name="limit_hours">%1$s %2$d時間</string>
+    <string name="limit_minutes">%1$s %2$d分</string>
     <string name="sessions">セッション</string>
     <string name="no_sessions">実行中のセッションはありません</string>
     <string name="tokens">トークン</string>
@@ -63,6 +66,10 @@
     <string name="no_update">%1$s 以降更新がありません</string>
     <string name="refresh">AgentPulse を開いて更新</string>
     <string name="cost_today">今日 %1$s</string>
+    <string name="cost_unavailable">コストは不明</string>
+    <string name="cost_estimate">コスト %1$s、推定値</string>
+    <string name="cost_today_unavailable">今日のコストは不明</string>
+    <string name="cost_today_estimate">今日のコスト %1$s、推定値</string>
     <string name="as_of">%1$s 時点</string>
     <string name="as_of_direct">%1$s 時点 · 直接接続中</string>
     <string name="as_of_relay">%1$s 時点 · リレー経由</string>
