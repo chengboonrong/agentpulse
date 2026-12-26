@@ -767,6 +767,36 @@ mod tests {
     }
 
     #[test]
+    fn sampler_converts_mach_ticks_to_process_cpu_time() {
+        fn cpu_us() -> u64 {
+            // SAFETY: rusage is plain data and getrusage writes into it.
+            let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+            assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) }, 0);
+            let us = |t: libc::timeval| t.tv_sec as u64 * 1_000_000 + t.tv_usec as u64;
+            us(ru.ru_utime) + us(ru.ru_stime)
+        }
+
+        let s = Sampler::new();
+        // Accrue at least 10 ms of CPU so 100 µs of tolerance is at most 1%.
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        let mut before = cpu_us();
+        while before < 10_000 {
+            assert!(Instant::now() < deadline, "only {before} µs of process CPU");
+            before = cpu_us();
+        }
+
+        // Bracket the Mach reading because other tests share this process.
+        let (ticks, _) = rusage(std::process::id()).unwrap();
+        let after = cpu_us();
+        let (ns, _) = s.cpu_usage(ticks, None, None);
+        let us = ns / 1_000;
+        assert!(
+            (before - 100..=after + 100).contains(&us),
+            "sampler read {us} µs, getrusage reported {before} to {after} µs"
+        );
+    }
+
+    #[test]
     fn cpu_percent_is_relative_to_one_core() {
         let mut s = Sampler::new();
         s.ns_per_tick = 125.0 / 3.0;
