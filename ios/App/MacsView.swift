@@ -8,8 +8,6 @@ import SwiftUI
 struct MacsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
-    /// The Mac and its session; the Macs column opens from the toolbar or in landscape.
-    @State private var columns = NavigationSplitViewVisibility.doubleColumn
 
     var body: some View {
         @Bindable var model = model
@@ -17,7 +15,7 @@ struct MacsView: View {
             if sizeClass == .regular, model.loadError == nil, let first = model.pairings.first {
                 // Portrait hides the Macs column, so with none chosen the first one shows.
                 let selected = model.path.first ?? first.id
-                NavigationSplitView(columnVisibility: $columns) {
+                NavigationSplitView {
                     macs(selection: Binding(
                         get: { selected },
                         set: {
