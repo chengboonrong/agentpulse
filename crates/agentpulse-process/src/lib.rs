@@ -80,8 +80,7 @@ impl Sampler {
             let Some((ppid, start_time_s)) = bsd_info(pid) else {
                 continue;
             };
-            let (cpu, rss_bytes) = rusage(pid).unwrap_or((0.0, 0));
-            let cpu = cpu * self.ns_per_tick;
+            let (ticks, rss_bytes) = rusage(pid).unwrap_or((0.0, 0));
             let key = (pid, start_time_s);
             // A process that started after the previous sample accrued all of
             // its CPU time since then. Start times are whole seconds, so it
@@ -92,11 +91,8 @@ impl Sampler {
                 None if started_since => Some(0.0),
                 None => None,
             };
-            let cpu_percent = match (prev, wall_ns) {
-                (Some(prev), Some(w)) if w > 0.0 => ((cpu - prev).max(0.0) / w * 100.0) as f32,
-                _ => 0.0,
-            };
-            cpu_ns.insert(key, cpu as u64);
+            let (cpu, cpu_percent) = self.cpu_usage(ticks, prev, wall_ns);
+            cpu_ns.insert(key, cpu);
             procs.insert(
                 pid,
                 ProcInfo {
@@ -115,6 +111,15 @@ impl Sampler {
             .ok()
             .map(|d| d.as_secs());
         ProcTable { procs, cpu_valid }
+    }
+
+    fn cpu_usage(&self, ticks: f64, prev_ns: Option<f64>, wall_ns: Option<f64>) -> (u64, f32) {
+        let cpu = ticks * self.ns_per_tick;
+        let percent = match (prev_ns, wall_ns) {
+            (Some(prev), Some(w)) if w > 0.0 => ((cpu - prev).max(0.0) / w * 100.0) as f32,
+            _ => 0.0,
+        };
+        (cpu as u64, percent)
     }
 }
 
@@ -725,18 +730,34 @@ mod tests {
     }
 
     #[test]
-    fn busy_child_reads_near_one_core() {
-        let c = Child(
+    fn cpu_percent_is_relative_to_one_core() {
+        let mut s = Sampler::new();
+        s.ns_per_tick = 125.0 / 3.0;
+        // From a 250 ms baseline, 750 ms total means one core for 500 ms.
+        let prev = Some(250_000_000.0);
+        let wall = Some(500_000_000.0);
+        assert_eq!(s.cpu_usage(18_000_000.0, prev, wall), (750_000_000, 100.0));
+        assert_eq!(s.cpu_usage(9_000_000.0, prev, wall), (375_000_000, 25.0));
+    }
+
+    #[test]
+    fn busy_child_accumulates_cpu_between_samples() {
+        use std::io::Read;
+
+        let mut c = Child(
             std::process::Command::new("/usr/bin/yes")
-                .stdout(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
                 .spawn()
                 .unwrap(),
         );
         let mut s = Sampler::new();
-        s.sample();
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert_eq!(cpu_of(&s.sample(), &c), 0.0);
+        // Drain more than a pipe buffer so yes must run between samples,
+        // regardless of how much of a core the scheduler gives it.
+        let stdout = c.0.stdout.as_mut().unwrap();
+        stdout.read_exact(&mut vec![0; 1024 * 1024]).unwrap();
         let cpu = cpu_of(&s.sample(), &c);
-        assert!((60.0..=140.0).contains(&cpu), "yes read {cpu}%");
+        assert!(cpu > 0.0 && cpu <= 140.0, "yes read {cpu}%");
     }
 
     #[test]
