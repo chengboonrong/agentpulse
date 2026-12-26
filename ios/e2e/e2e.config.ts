@@ -10,8 +10,9 @@ const app = {
 
 export default {
   targets: [
-    { name: 'ipad', engine: mobile({ platform: 'ios', device: 'iPad Pro 11-inch (M5)' }), app },
-    { name: 'iphone', engine: mobile({ platform: 'ios', device: 'iPhone 18 Pro' }), app },
+    { name: 'ipad', engine: mobile({ platform: 'ios', device: process.env.AGENTPULSE_IPAD ?? 'iPad Pro 11-inch (M5)' }), app },
+    { name: 'iphone', engine: mobile({ platform: 'ios', device: process.env.AGENTPULSE_IPHONE ?? 'iPhone 18 Pro' }), app },
   ],
   workers: 1,
+  timeout: process.env.GITHUB_ACTIONS === 'true' ? 300_000 : 120_000,
 } satisfies E2EConfig;

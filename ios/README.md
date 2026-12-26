@@ -81,11 +81,16 @@ iPad), `settings`, `notifications`, `notifications-denied`, `notifications-undet
 
 ## UI tests (iPad and iPhone layouts)
 
+Run `scripts/ci-ios.sh` from the repo root to reproduce CI with Xcode 26.4+, iOS and
+watchOS simulator SDKs, an iOS runtime, XcodeGen, jq and Node 26. It checks localization,
+builds once and runs both suites on fresh simulators, one at a time. Pass `iphone`
+or `ipad` to run just that suite, as the two CI runners do.
+
 `e2e/` is an [e2e](https://github.com/e2e-inc/e2e) project that checks the layouts on
 the fixtures, with locators only (no model, no network). It needs Node 22.22.3+ or 24.8+,
 and the Debug build above in `target/ios`, which each test installs. The targets name the
-`iPad Pro 11-inch (M5)` and `iPhone 18 Pro` simulators; change `device` in
-`e2e/e2e.config.ts` to one from `xcrun simctl list devices`.
+`iPad Pro 11-inch (M5)` and `iPhone 18 Pro` simulators by default. Override them with
+`AGENTPULSE_IPAD` and `AGENTPULSE_IPHONE` (names or UDIDs from `xcrun simctl list devices`).
 
 ```sh
 cd ios/e2e && npm ci
