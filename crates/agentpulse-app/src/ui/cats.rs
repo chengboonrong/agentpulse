@@ -8,8 +8,8 @@ use super::*;
 
 const PREVIEW_SCALE: f32 = 4.;
 const SWATCH_SCALE: f32 = 2.;
-/// The 64-point cat plus padding, and room for a two-line name.
-const SWATCH_W: f32 = 104.;
+/// The 64-point cat plus padding, and room for a two-line localized name.
+const SWATCH_W: f32 = 112.;
 const EYE_DOT: f32 = 12.;
 
 impl AppView {
@@ -50,7 +50,7 @@ impl AppView {
                         rust_i18n::t!(
                             "cats.preview",
                             agent = agent.label(),
-                            coat = look.coat.name,
+                            coat = coat_name(look.coat),
                             eyes = eyes_text.to_lowercase()
                         )
                         .to_string(),
@@ -94,7 +94,7 @@ impl AppView {
                                 div()
                                     .text_size(px(ty::FIGURE))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(look.coat.name),
+                                    .child(coat_name(look.coat)),
                             )
                             .child(
                                 div().text_color(rgb(t.muted)).child(
@@ -376,10 +376,11 @@ fn swatch(
 ) -> Stateful<Div> {
     let on = std::ptr::eq(look.coat, coat);
     let shown = Look { coat, ..look };
+    let name = coat_name(coat);
     div()
         .id(("coat", i))
         .role(Role::RadioButton)
-        .aria_label(coat.name)
+        .aria_label(name.clone())
         .aria_toggled(toggled(on))
         .w(px(SWATCH_W))
         .flex()
@@ -414,7 +415,7 @@ fn swatch(
                 .text_center()
                 .text_size(px(ty::LABEL))
                 .when(on, |d| d.font_weight(FontWeight::BOLD))
-                .child(coat.name),
+                .child(name),
         )
         .on_click(choose(this, agent, shown))
 }
@@ -431,6 +432,16 @@ fn group_name(group: &str) -> String {
         _ => group.to_string(),
     }
 }
+fn coat_name(coat: &Coat) -> String {
+    let key = format!("cats.coat_{}", coat.id.replace('-', "_"));
+    let translated = rust_i18n::t!(&key);
+    if translated.as_ref() == key {
+        coat.name.to_string()
+    } else {
+        translated.to_string()
+    }
+}
+
 fn eye_name(name: &str) -> String {
     match name {
         "Green" => rust_i18n::t!("cats.eye_green").to_string(),

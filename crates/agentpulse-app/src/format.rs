@@ -1,16 +1,25 @@
 //! Display formatting for numbers, durations and times.
+//!
+//! Mac UI display helpers format values for the active app locale using macOS
+//! Foundation (`agentpulse_platform_macos`). The `wire_*` helpers keep the
+//! version 1 `widget.json` POSIX US-English wire contract expected by iOS,
+//! Apple widgets, and Android.
 
-use std::fmt::Display;
 use std::sync::LazyLock;
 
 use agentpulse_core::{Reading, RecordedCost};
-use chrono::{DateTime, Local, TimeZone};
+use chrono::{DateTime, Local, NaiveDate, Offset, TimeZone};
+
+use crate::localization::active_locale;
 
 /// Shown in place of a value that is not available.
 pub const DASH: &str = "—";
 
-/// `950`, `1.2K`, `45K`, `1.2M`.
-pub fn tokens(n: u64) -> String {
+// ------------------------------------------------------------ wire (POSIX v1)
+
+/// Version 1 `widget.json` wire format: `950`, `1.2K`, `46K`, `104M`.
+/// Always US-English POSIX regardless of active app locale.
+pub fn wire_tokens(n: u64) -> String {
     if n < 1_000 {
         return n.to_string();
     }
@@ -24,6 +33,112 @@ pub fn tokens(n: u64) -> String {
         };
         // 999.6K would round to "1000K": move up a unit instead.
         if v < 999.5 || i == units.len() - 1 {
+            return format!("{s}{suffix}");
+        }
+    }
+    unreachable!("the last unit always returns")
+}
+
+/// Version 1 `widget.json` wire format: `$1.23`, `<$0.01`, `$0.00`.
+/// Always US-English POSIX regardless of active app locale.
+pub fn wire_cost(usd: f64) -> String {
+    if usd > 0.0 && usd < 0.005 {
+        "<$0.01".into()
+    } else {
+        format!("${usd:.2}")
+    }
+}
+
+/// Version 1 `widget.json` wire format: `≈ $55.55`, `≈ <$0.01`, `$0.00`.
+/// Always US-English POSIX regardless of active app locale.
+pub fn wire_approx_cost(c: Reading<f64>) -> Option<String> {
+    c.value().map(|&v| {
+        if v == 0.0 {
+            wire_cost(v)
+        } else {
+            format!("≈ {}", wire_cost(v))
+        }
+    })
+}
+
+// --------------------------------------------------- localized UI formatting
+
+/// Whole number formatted for the active locale (`1,234`).
+pub fn integer(n: u64) -> String {
+    integer_in(n, &active_locale())
+}
+
+pub fn integer_in(n: u64, locale: &str) -> String {
+    agentpulse_platform_macos::format_decimal(n as f64, locale, 0, 0)
+}
+
+/// Decimal number formatted for the active locale.
+pub fn decimal(value: f64, min_fraction: usize, max_fraction: usize) -> String {
+    decimal_in(value, min_fraction, max_fraction, &active_locale())
+}
+
+pub fn decimal_in(value: f64, min_fraction: usize, max_fraction: usize, locale: &str) -> String {
+    agentpulse_platform_macos::format_decimal(value, locale, min_fraction, max_fraction)
+}
+
+/// Percentage on the 0..=100 scale formatted for the active locale (`62%`, `12.5%`).
+pub fn percent(pct: f64, decimals: usize) -> String {
+    percent_in(pct, decimals, &active_locale())
+}
+
+pub fn percent_in(pct: f64, decimals: usize, locale: &str) -> String {
+    agentpulse_platform_macos::format_percent(pct, locale, decimals)
+}
+
+/// Compact token count for the Mac UI (`1.2K`, `104M` in `en`; `1.04亿` in `zh-Hans`;
+/// `1.04億` in `zh-Hant`/`ja`; `104J` in `ms`).
+pub fn tokens(n: u64) -> String {
+    tokens_in(n, &active_locale())
+}
+
+pub fn tokens_in(n: u64, locale: &str) -> String {
+    let myriad: Option<[(&str, f64); 3]> = match locale {
+        "zh-Hans" => Some([("万", 1e4), ("亿", 1e8), ("万亿", 1e12)]),
+        "zh-Hant" => Some([("萬", 1e4), ("億", 1e8), ("兆", 1e12)]),
+        "ja" => Some([("万", 1e4), ("億", 1e8), ("兆", 1e12)]),
+        _ => None,
+    };
+    if let Some(units) = myriad {
+        if n < 10_000 {
+            return integer_in(n, locale);
+        }
+        for (i, (suffix, div)) in units.iter().enumerate() {
+            let v = n as f64 / div;
+            if v < 9_999.5 || i == units.len() - 1 {
+                let s = if v < 9.995 {
+                    decimal_in(v, 0, 2, locale)
+                } else if v < 99.95 {
+                    decimal_in(v, 0, 1, locale)
+                } else {
+                    decimal_in(v, 0, 0, locale)
+                };
+                return format!("{s}{suffix}");
+            }
+        }
+        unreachable!("the last unit always returns")
+    }
+    if n < 1_000 {
+        return integer_in(n, locale);
+    }
+    let units = if locale == "ms" {
+        [("K", 1e3), ("J", 1e6), ("B", 1e9), ("T", 1e12)]
+    } else {
+        [("K", 1e3), ("M", 1e6), ("B", 1e9), ("T", 1e12)]
+    };
+    for (i, (suffix, div)) in units.iter().enumerate() {
+        let v = n as f64 / div;
+        // 999.6K would round to "1000K": move up a unit instead.
+        if v < 999.5 || i == units.len() - 1 {
+            let s = if v < 9.95 {
+                decimal_in(v, 1, 1, locale)
+            } else {
+                decimal_in(v, 0, 0, locale)
+            };
             return format!("{s}{suffix}");
         }
     }
@@ -49,24 +164,46 @@ pub fn duration(ms: u64) -> String {
         .to_string(),
         _ => rust_i18n::t!(
             "format.days_hours",
-            days = s / 86_400,
+            days = integer(s / 86_400),
             hours = format!("{:02}", s % 86_400 / 3_600)
         )
         .to_string(),
     }
 }
 
-/// `$1.23`, `<$0.01`, `$0.00`.
+/// USD currency formatted for the active locale (`$1.23`, `<$0.01`, `US$1.23`, `USD1.23`).
 pub fn cost(usd: f64) -> String {
+    cost_in(usd, &active_locale())
+}
+
+pub fn cost_in(usd: f64, locale: &str) -> String {
     if usd > 0.0 && usd < 0.005 {
-        "<$0.01".into()
+        format!(
+            "<{}",
+            agentpulse_platform_macos::format_usd(0.01, locale, 2, 2)
+        )
     } else {
-        format!("${usd:.2}")
+        agentpulse_platform_macos::format_usd(usd, locale, 2, 2)
     }
 }
 
-/// `512 B`, `9.5 KB`, `1.4 GB` (binary units, as Activity Monitor shows them).
+/// Chart Y-axis USD tick label (`$5`, `$0.05`, `US$5`, `USD5`).
+pub fn axis_cost(v: f32) -> String {
+    axis_cost_in(v, &active_locale())
+}
+
+pub fn axis_cost_in(v: f32, locale: &str) -> String {
+    let decimals = (-(v.log10() + 1e-4).floor()).max(0.) as usize;
+    agentpulse_platform_macos::format_usd(f64::from(v), locale, decimals, decimals)
+}
+
+/// `512 B`, `9.5 KB`, `1.4 GB` (binary units, as Activity Monitor shows them),
+/// with locale-formatted numbers.
 pub fn bytes(n: u64) -> String {
+    bytes_in(n, &active_locale())
+}
+
+pub fn bytes_in(n: u64, locale: &str) -> String {
     let units = ["B", "KB", "MB", "GB", "TB"];
     let (mut v, mut i) = (n as f64, 0);
     while v >= 1024.0 && i < units.len() - 1 {
@@ -74,43 +211,134 @@ pub fn bytes(n: u64) -> String {
         i += 1;
     }
     match i {
-        0 => format!("{n} B"),
-        _ if v < 9.95 => format!("{v:.1} {}", units[i]),
-        _ => format!("{v:.0} {}", units[i]),
+        0 => format!("{} {}", integer_in(n, locale), units[0]),
+        _ if v < 9.95 => format!("{} {}", decimal_in(v, 1, 1, locale), units[i]),
+        _ => format!("{} {}", decimal_in(v, 0, 0, locale), units[i]),
     }
 }
 
-/// Local start time: `14:05` today, `Nov 12 14:05` on another day.
-pub fn start_time(ms: i64, now_ms: i64) -> String {
-    start_time_in(ms, now_ms, &Local)
+fn unix_secs(ms: i64) -> Option<f64> {
+    let t = DateTime::from_timestamp_millis(ms)?;
+    Some(t.timestamp() as f64 + f64::from(t.timestamp_subsec_millis()) / 1000.0)
 }
 
-fn start_time_in<Tz: TimeZone>(ms: i64, now_ms: i64, tz: &Tz) -> String
-where
-    Tz::Offset: Display,
-{
+fn month_day_time(secs: f64, tz_offset_secs: Option<i32>, locale: &str) -> String {
+    let date =
+        agentpulse_platform_macos::format_date_template(secs, tz_offset_secs, "MMMd", locale);
+    let time =
+        agentpulse_platform_macos::format_date_template(secs, tz_offset_secs, "HH:mm", locale);
+    format!("{date} {time}")
+}
+
+/// Local start time: `14:05` today, `Nov 12 14:05` / `11月12日 14:05` / `12 Nov 14:05` on another day.
+pub fn start_time(ms: i64, now_ms: i64) -> String {
+    start_time_in(ms, now_ms, &Local, &active_locale())
+}
+
+pub fn start_time_in<Tz: TimeZone>(ms: i64, now_ms: i64, tz: &Tz, locale: &str) -> String {
     let (Some(t), Some(now)) = (
         DateTime::from_timestamp_millis(ms),
         DateTime::from_timestamp_millis(now_ms),
     ) else {
         return DASH.into();
     };
+    let secs = t.timestamp() as f64 + f64::from(t.timestamp_subsec_millis()) / 1000.0;
+    let offset = tz
+        .offset_from_utc_datetime(&t.naive_utc())
+        .fix()
+        .local_minus_utc();
     let (t, now) = (t.with_timezone(tz), now.with_timezone(tz));
     if t.date_naive() == now.date_naive() {
-        t.format("%H:%M").to_string()
+        agentpulse_platform_macos::format_date_template(secs, Some(offset), "HH:mm", locale)
     } else {
-        t.format(&rust_i18n::t!("format.date")).to_string()
+        month_day_time(secs, Some(offset), locale)
     }
+}
+
+/// Local `HH:mm` time label (Usage timeline lanes and axis).
+pub fn time_hm(ms: i64) -> String {
+    time_hm_in(ms, None, &active_locale())
+}
+
+pub fn time_hm_in(ms: i64, tz_offset_secs: Option<i32>, locale: &str) -> String {
+    let Some(secs) = unix_secs(ms) else {
+        return DASH.into();
+    };
+    agentpulse_platform_macos::format_date_template(secs, tz_offset_secs, "HH:mm", locale)
+}
+
+/// Localized weekday + month + day (`Fri, Nov 13`, `11月13日 周五`, `11月13日(金)`, `Jum, 13 Nov`).
+pub fn date_day(ms: i64) -> String {
+    date_day_in(ms, None, &active_locale())
+}
+
+pub fn date_day_in(ms: i64, tz_offset_secs: Option<i32>, locale: &str) -> String {
+    let Some(secs) = unix_secs(ms) else {
+        return DASH.into();
+    };
+    agentpulse_platform_macos::format_date_template(secs, tz_offset_secs, "EMMMd", locale)
+}
+
+/// Localized short month + day (`Nov 13`, `11月13日`, `13 Nov`).
+pub fn date_short(ms: i64) -> String {
+    date_short_in(ms, None, &active_locale())
+}
+
+pub fn date_short_in(ms: i64, tz_offset_secs: Option<i32>, locale: &str) -> String {
+    let Some(secs) = unix_secs(ms) else {
+        return DASH.into();
+    };
+    agentpulse_platform_macos::format_date_template(secs, tz_offset_secs, "MMMd", locale)
+}
+
+/// Plan-limit reset time: localized weekday + `HH:mm` within a week, month + day + `HH:mm` beyond.
+pub fn reset_label(at_s: i64, now_ms: i64) -> String {
+    reset_label_in(at_s, now_ms, &Local, &active_locale())
+}
+
+pub fn reset_label_in<Tz: TimeZone>(at_s: i64, now_ms: i64, tz: &Tz, locale: &str) -> String {
+    let Some(at) = DateTime::from_timestamp(at_s, 0) else {
+        return DASH.into();
+    };
+    let offset = tz
+        .offset_from_utc_datetime(&at.naive_utc())
+        .fix()
+        .local_minus_utc();
+    let secs = at.timestamp() as f64;
+    if (at_s * 1000 - now_ms).abs() < 6 * 86_400_000 {
+        agentpulse_platform_macos::format_date_template(secs, Some(offset), "E HH:mm", locale)
+    } else {
+        month_day_time(secs, Some(offset), locale)
+    }
+}
+
+/// Formats an ISO `YYYY-MM-DD` date (e.g. a GitHub release date) for the active locale.
+pub fn iso_date(ymd: &str) -> String {
+    iso_date_in(ymd, &active_locale())
+}
+
+pub fn iso_date_in(ymd: &str, locale: &str) -> String {
+    let Ok(date) = NaiveDate::parse_from_str(ymd, "%Y-%m-%d") else {
+        return ymd.to_owned();
+    };
+    let Some(dt) = date.and_hms_opt(12, 0, 0) else {
+        return ymd.to_owned();
+    };
+    agentpulse_platform_macos::format_medium_date(dt.and_utc().timestamp() as f64, Some(0), locale)
 }
 
 /// `≈ $55.55`: costs are estimates from list prices, except that nothing used
 /// costs exactly `$0.00`. None when unpriced.
 pub fn approx_cost(c: Reading<f64>) -> Option<String> {
+    approx_cost_in(c, &active_locale())
+}
+
+pub fn approx_cost_in(c: Reading<f64>, locale: &str) -> Option<String> {
     c.value().map(|&v| {
         if v == 0.0 {
-            cost(v)
+            cost_in(v, locale)
         } else {
-            format!("≈ {}", cost(v))
+            format!("≈ {}", cost_in(v, locale))
         }
     })
 }
@@ -119,11 +347,15 @@ pub fn approx_cost(c: Reading<f64>) -> Option<String> {
 /// some model. Not prefixed with ≈: it is the agent's record, not an estimate.
 /// None when not recorded yet.
 pub fn recorded_cost(c: Reading<RecordedCost>) -> Option<String> {
+    recorded_cost_in(c, &active_locale())
+}
+
+pub fn recorded_cost_in(c: Reading<RecordedCost>, locale: &str) -> Option<String> {
     c.value().map(|c| {
         if c.unknown_models {
-            format!("{} +?", cost(c.usd))
+            format!("{} +?", cost_in(c.usd, locale))
         } else {
-            cost(c.usd)
+            cost_in(c.usd, locale)
         }
     })
 }
@@ -197,15 +429,52 @@ mod tests {
 
     #[test]
     fn token_counts() {
-        assert_eq!(tokens(0), "0");
-        assert_eq!(tokens(999), "999");
-        assert_eq!(tokens(1_000), "1.0K");
-        assert_eq!(tokens(1_234), "1.2K");
-        assert_eq!(tokens(45_600), "46K");
-        assert_eq!(tokens(999_600), "1.0M");
-        assert_eq!(tokens(1_234_567), "1.2M");
-        assert_eq!(tokens(250_000_000), "250M");
-        assert_eq!(tokens(3_000_000_000), "3.0B");
+        assert_eq!(tokens_in(0, "en"), "0");
+        assert_eq!(tokens_in(999, "en"), "999");
+        assert_eq!(tokens_in(1_000, "en"), "1.0K");
+        assert_eq!(tokens_in(1_234, "en"), "1.2K");
+        assert_eq!(tokens_in(45_600, "en"), "46K");
+        assert_eq!(tokens_in(999_600, "en"), "1.0M");
+        assert_eq!(tokens_in(1_234_567, "en"), "1.2M");
+        assert_eq!(tokens_in(250_000_000, "en"), "250M");
+        assert_eq!(tokens_in(3_000_000_000, "en"), "3.0B");
+
+        assert_eq!(tokens_in(1_234, "zh-Hans"), "1,234");
+        assert_eq!(tokens_in(10_000, "zh-Hans"), "1万");
+        assert_eq!(tokens_in(45_600, "zh-Hans"), "4.56万");
+        assert_eq!(tokens_in(1_234_567, "zh-Hans"), "123万");
+        assert_eq!(tokens_in(104_000_000, "zh-Hans"), "1.04亿");
+        assert_eq!(tokens_in(1_500_000_000_000, "zh-Hans"), "1.5万亿");
+
+        assert_eq!(tokens_in(45_600, "zh-Hant"), "4.56萬");
+        assert_eq!(tokens_in(104_000_000, "zh-Hant"), "1.04億");
+        assert_eq!(tokens_in(1_500_000_000_000, "zh-Hant"), "1.5兆");
+
+        assert_eq!(tokens_in(45_600, "ja"), "4.56万");
+        assert_eq!(tokens_in(104_000_000, "ja"), "1.04億");
+        assert_eq!(tokens_in(1_500_000_000_000, "ja"), "1.5兆");
+
+        assert_eq!(tokens_in(1_234, "ms"), "1.2K");
+        assert_eq!(tokens_in(1_234_567, "ms"), "1.2J");
+        assert_eq!(tokens_in(104_000_000, "ms"), "104J");
+        assert_eq!(tokens_in(3_000_000_000, "ms"), "3.0B");
+    }
+
+    #[test]
+    fn wire_formatters_stay_posix() {
+        assert_eq!(wire_tokens(1_234), "1.2K");
+        assert_eq!(wire_tokens(104_000_000), "104M");
+        assert_eq!(wire_cost(0.0), "$0.00");
+        assert_eq!(wire_cost(0.004), "<$0.01");
+        assert_eq!(wire_cost(1234.5), "$1234.50");
+        assert_eq!(
+            wire_approx_cost(Reading::Estimated(55.554)).as_deref(),
+            Some("≈ $55.55")
+        );
+        assert_eq!(
+            wire_approx_cost(Reading::Estimated(0.001)).as_deref(),
+            Some("≈ <$0.01")
+        );
     }
 
     #[test]
@@ -219,43 +488,95 @@ mod tests {
 
     #[test]
     fn costs() {
-        assert_eq!(cost(0.0), "$0.00");
-        assert_eq!(cost(0.004), "<$0.01");
-        assert_eq!(cost(0.005), "$0.01");
-        assert_eq!(cost(1.234), "$1.23");
-        assert_eq!(cost(1234.5), "$1234.50");
+        assert_eq!(cost_in(0.0, "en"), "$0.00");
+        assert_eq!(cost_in(0.004, "en"), "<$0.01");
+        assert_eq!(cost_in(0.005, "en"), "$0.01");
+        assert_eq!(cost_in(1.234, "en"), "$1.23");
+        assert_eq!(cost_in(1234.5, "en"), "$1,234.50");
+        assert_eq!(axis_cost_in(5.0, "en"), "$5");
+        assert_eq!(axis_cost_in(0.05, "en"), "$0.05");
+
+        assert_eq!(cost_in(0.004, "zh-Hans"), "<US$0.01");
+        assert_eq!(cost_in(1234.5, "zh-Hans"), "US$1,234.50");
+        assert_eq!(cost_in(1234.5, "zh-Hant"), "US$1,234.50");
+        assert_eq!(cost_in(1234.5, "ja"), "$1,234.50");
+        assert_eq!(cost_in(0.004, "ms"), "<USD0.01");
+        assert_eq!(cost_in(1234.5, "ms"), "USD1,234.50");
     }
 
     #[test]
     fn recorded_costs() {
-        let rec = |usd, unknown_models| {
-            recorded_cost(Reading::Measured(RecordedCost {
-                usd,
-                as_of_ms: 0,
-                unknown_models,
-            }))
+        let rec = |usd, unknown_models, locale| {
+            recorded_cost_in(
+                Reading::Measured(RecordedCost {
+                    usd,
+                    as_of_ms: 0,
+                    unknown_models,
+                }),
+                locale,
+            )
         };
-        assert_eq!(rec(1.244, false).unwrap(), "$1.24");
-        assert_eq!(rec(0.0, false).unwrap(), "$0.00");
-        assert_eq!(rec(18.1075, true).unwrap(), "$18.11 +?");
+        assert_eq!(rec(1.244, false, "en").unwrap(), "$1.24");
+        assert_eq!(rec(0.0, false, "en").unwrap(), "$0.00");
+        assert_eq!(rec(18.1075, true, "en").unwrap(), "$18.11 +?");
+        assert_eq!(rec(18.1075, true, "ms").unwrap(), "USD18.11 +?");
         assert_eq!(recorded_cost(Reading::Unavailable), None);
     }
 
     #[test]
     fn byte_sizes() {
-        assert_eq!(bytes(512), "512 B");
-        assert_eq!(bytes(9_728), "9.5 KB");
-        assert_eq!(bytes(300 * 1024 * 1024), "300 MB");
-        assert_eq!(bytes(1_503_238_554), "1.4 GB");
+        assert_eq!(bytes_in(512, "en"), "512 B");
+        assert_eq!(bytes_in(9_728, "en"), "9.5 KB");
+        assert_eq!(bytes_in(300 * 1024 * 1024, "en"), "300 MB");
+        assert_eq!(bytes_in(1_503_238_554, "en"), "1.4 GB");
+        assert_eq!(bytes_in(1_000, "ms"), "1,000 B");
     }
 
     #[test]
-    fn start_times() {
+    fn start_times_and_dates() {
         let tz = FixedOffset::east_opt(8 * 3600).unwrap();
         // 2026-11-13 02:00 UTC = 10:00 at +08:00.
         let t = 1_794_535_200_000;
-        assert_eq!(start_time_in(t, t + 3_600_000, &tz), "10:00");
-        assert_eq!(start_time_in(t, t + 86_400_000, &tz), "Nov 13 10:00");
-        assert_eq!(start_time_in(i64::MAX, t, &tz), DASH);
+        assert_eq!(start_time_in(t, t + 3_600_000, &tz, "en"), "10:00");
+        assert_eq!(start_time_in(t, t + 86_400_000, &tz, "en"), "Nov 13 10:00");
+        assert_eq!(
+            start_time_in(t, t + 86_400_000, &tz, "zh-Hans"),
+            "11月13日 10:00"
+        );
+        assert_eq!(
+            start_time_in(t, t + 86_400_000, &tz, "zh-Hant"),
+            "11月13日 10:00"
+        );
+        assert_eq!(
+            start_time_in(t, t + 86_400_000, &tz, "ja"),
+            "11月13日 10:00"
+        );
+        assert_eq!(start_time_in(t, t + 86_400_000, &tz, "ms"), "13 Nov 10:00");
+        assert_eq!(start_time_in(i64::MAX, t, &tz, "en"), DASH);
+
+        let at = 1_794_535_200;
+        assert_eq!(
+            reset_label_in(at, (at - 3_600) * 1000, &tz, "en"),
+            "Fri 10:00"
+        );
+        assert_eq!(
+            reset_label_in(at, (at - 7 * 86_400) * 1000, &tz, "en"),
+            "Nov 13 10:00"
+        );
+        assert_eq!(
+            reset_label_in(at, (at - 3_600) * 1000, &tz, "ms"),
+            "Jum 10:00"
+        );
+        assert_eq!(
+            reset_label_in(at, (at - 3_600) * 1000, &tz, "ja"),
+            "金 10:00"
+        );
+
+        assert_eq!(iso_date_in("2026-11-01", "en"), "Nov 1, 2026");
+        assert_eq!(iso_date_in("2026-11-01", "zh-Hans"), "2026年11月1日");
+        assert_eq!(iso_date_in("2026-11-01", "zh-Hant"), "2026年11月1日");
+        assert_eq!(iso_date_in("2026-11-01", "ja"), "2026/11/01");
+        assert_eq!(iso_date_in("2026-11-01", "ms"), "1 Nov 2026");
+        assert_eq!(iso_date_in("not-a-date", "en"), "not-a-date");
     }
 }

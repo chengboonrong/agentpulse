@@ -228,7 +228,7 @@ fn animation_card(hub: &Hub, entity: &Entity<Hub>, t: Theme) -> Div {
     };
     let speeds = SPEEDS.iter().enumerate().map(|(i, &speed)| {
         let on = shown == Some(speed);
-        let label = format!("{speed}×");
+        let label = format!("{}×", format::decimal(f64::from(speed), 0, 1));
         div()
             .id(("speed", i))
             .role(Role::RadioButton)
@@ -809,7 +809,10 @@ fn qr_code(qr: &Qr, id: &'static str, label: &str) -> Stateful<Div> {
 
 /// A paired or confirming phone; None for one still waiting (the sheet shows it).
 fn phone_row(i: usize, p: &Phone, entity: &Entity<Hub>, t: Theme, now: i64) -> Option<Div> {
-    let name = p.name.clone().unwrap_or_else(|| "iPhone".into());
+    let name = p
+        .name
+        .clone()
+        .unwrap_or_else(|| rust_i18n::t!("phones.unnamed_phone").to_string());
     let row = div().px(px(sp::S)).flex().items_center().gap(px(sp::M));
     let id = p.id.clone();
     if p.state == State::Confirming {
@@ -917,11 +920,12 @@ fn release(r: &Release, t: Theme) -> Div {
                 .font_weight(FontWeight::BOLD)
                 .child(rust_i18n::t!("settings.available", version = r.version).to_string()),
         )
-        .children(
-            r.published
-                .as_ref()
-                .map(|d| secondary(&rust_i18n::t!("settings.released", date = d), t)),
-        )
+        .children(r.published.as_ref().map(|d| {
+            secondary(
+                &rust_i18n::t!("settings.released", date = format::iso_date(d)),
+                t,
+            )
+        }))
         .child(
             div()
                 .p(px(sp::M))

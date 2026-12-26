@@ -14,8 +14,7 @@ use gpui::{
 };
 
 use super::{
-    AppView, CONTENT_PAD, Theme, Tooltip, axis_label, axis_max, card, heading, secondary,
-    section_label, sp, ty,
+    AppView, CONTENT_PAD, Theme, Tooltip, axis_max, card, heading, secondary, section_label, sp, ty,
 };
 use crate::collector::{Day, Key, Snapshot, USAGE_DAYS, UsageCharts};
 use crate::format::{self, DASH};
@@ -27,7 +26,7 @@ fn notes_gap(notes: Vec<Div>) -> impl Iterator<Item = Div> {
 
 const BAR_CHART_H: f32 = 120.;
 const DETAIL_CHART_H: f32 = 140.;
-const AXIS_W: f32 = 48.;
+const AXIS_W: f32 = 64.;
 const LANE_LABEL_W: f32 = 176.;
 const LANE_H: f32 = 22.;
 
@@ -126,7 +125,7 @@ fn y_axis(top: String, h: f32, t: Theme) -> Div {
         .line_height(px(sp::L))
         .text_color(rgb(t.muted))
         .child(top)
-        .child("0")
+        .child(format::integer(0))
 }
 
 /// Labels under a chart, spread from its left edge to its right.
@@ -138,12 +137,6 @@ fn x_axis(labels: Vec<String>, t: Theme) -> Div {
         .text_size(px(ty::LABEL))
         .text_color(rgb(t.muted))
         .children(labels)
-}
-
-fn date_label(ms: i64, fmt: &str) -> String {
-    DateTime::from_timestamp_millis(ms)
-        .map(|t| t.with_timezone(&Local).format(fmt).to_string())
-        .unwrap_or_else(|| DASH.into())
 }
 
 /// One column per day: the bar (or the no-data slot) with its tooltip.
@@ -201,9 +194,8 @@ fn day_columns(
 
 fn day_x_axis(days: &[Day], t: Theme) -> Div {
     let label = |i: usize| {
-        days.get(i).map_or(String::new(), |d| {
-            date_label(d.start_ms, &rust_i18n::t!("usage.date_short"))
-        })
+        days.get(i)
+            .map_or(String::new(), |d| format::date_short(d.start_ms))
     };
     x_axis(
         vec![
@@ -233,7 +225,8 @@ pub(super) fn usage(
                 .gap(px(sp::M))
                 .child(heading(rust_i18n::t!("usage.usage").to_string()))
                 .child(secondary(
-                    rust_i18n::t!("usage.period_note", n = USAGE_DAYS).as_ref(),
+                    rust_i18n::t!("usage.period_note", n = format::integer(USAGE_DAYS as u64))
+                        .as_ref(),
                     t,
                 )),
         )
@@ -371,7 +364,7 @@ fn breakdown_list(title: String, rows: &[UsageGroup], labels: Vec<String>, t: Th
             if row.unpriced_events > 0 {
                 value.push_str(&rust_i18n::t!(
                     "usage.unpriced_suffix",
-                    n = row.unpriced_events
+                    n = format::integer(row.unpriced_events)
                 ));
             }
             div()
@@ -418,7 +411,11 @@ fn today_tokens(s: &Snapshot, t: Theme) -> Div {
         ))
         .children((s.today_unpriced_events > 0).then(|| {
             secondary(
-                rust_i18n::t!("usage.responses_unpriced", n = s.today_unpriced_events).as_ref(),
+                rust_i18n::t!(
+                    "usage.responses_unpriced",
+                    n = format::integer(s.today_unpriced_events)
+                )
+                .as_ref(),
                 t,
             )
         }))
@@ -440,7 +437,7 @@ fn unpriced_note(n: u64) -> String {
         } else {
             "usage.unpriced_many"
         },
-        n = n
+        n = format::integer(n)
     )
     .to_string()
 }
@@ -496,7 +493,11 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
                 .gap_y(px(sp::S))
                 .child(figure(
                     if any_data { approx(total) } else { DASH.into() },
-                    rust_i18n::t!("usage.days_estimate", n = USAGE_DAYS).as_ref(),
+                    rust_i18n::t!(
+                        "usage.days_estimate",
+                        n = format::integer(USAGE_DAYS as u64)
+                    )
+                    .as_ref(),
                     t,
                 ))
                 .children(today_line.map(|l| {
@@ -512,12 +513,12 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
                 .flex()
                 .gap(px(sp::S))
                 .child(y_axis(
-                    max.map_or(String::new(), |m| format!("${}", axis_label(m))),
+                    max.map_or(String::new(), format::axis_cost),
                     BAR_CHART_H,
                     t,
                 ))
                 .child(day_columns("cost-day", &u.days, max, t, |d, scale| {
-                    let date = date_label(d.start_ms, &rust_i18n::t!("usage.date_day"));
+                    let date = format::date_day(d.start_ms);
                     let Some((usd, unpriced)) = day_cost(d) else {
                         return (
                             vec![],
@@ -538,7 +539,9 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
                         .collect();
                     let mut tip = format!("{date} · {} ({})", approx(usd), parts.join(", "));
                     if unpriced > 0 {
-                        tip += rust_i18n::t!("usage.unpriced_suffix", n = unpriced).as_ref();
+                        tip +=
+                            rust_i18n::t!("usage.unpriced_suffix", n = format::integer(unpriced))
+                                .as_ref();
                     }
                     // Drawn bottom up: the first agent sits on the axis.
                     let segs = d
@@ -603,7 +606,11 @@ fn cache(u: &UsageCharts, t: Theme) -> Div {
                 Some(usd) => rust_i18n::t!("usage.net_saved", value = approx(usd)).to_string(),
                 None => rust_i18n::t!("usage.net_saved", value = DASH).to_string(),
             },
-            rust_i18n::t!("usage.cache_estimate", n = USAGE_DAYS).as_ref(),
+            rust_i18n::t!(
+                "usage.cache_estimate",
+                n = format::integer(USAGE_DAYS as u64)
+            )
+            .as_ref(),
             t,
         ))
         .children((u.cache_saved_unpriced > 0).then(|| {
@@ -614,7 +621,7 @@ fn cache(u: &UsageCharts, t: Theme) -> Div {
                     } else {
                         "usage.cache_unpriced_many"
                     },
-                    n = u.cache_saved_unpriced
+                    n = format::integer(u.cache_saved_unpriced)
                 )
                 .as_ref(),
                 t,
@@ -626,14 +633,14 @@ fn cache(u: &UsageCharts, t: Theme) -> Div {
                 .mt(px(sp::S))
                 .flex()
                 .gap(px(sp::S))
-                .child(y_axis("100%".into(), BAR_CHART_H, t))
+                .child(y_axis(format::percent(100.0, 0), BAR_CHART_H, t))
                 .child(day_columns(
                     "cache-day",
                     &u.days,
                     Some(1.),
                     t,
                     |d, scale| {
-                        let date = date_label(d.start_ms, &rust_i18n::t!("usage.date_day"));
+                        let date = format::date_day(d.start_ms);
                         if d.agents.iter().all(|(_, x)| x.is_none()) {
                             return (
                                 vec![],
@@ -646,7 +653,7 @@ fn cache(u: &UsageCharts, t: Theme) -> Div {
                                 rust_i18n::t!(
                                     "usage.cache_share",
                                     date = date,
-                                    percent = format!("{:.0}", share * 100.)
+                                    percent = format::decimal(share * 100.0, 0, 0)
                                 )
                                 .to_string(),
                             ),
@@ -737,7 +744,7 @@ fn timeline(u: &UsageCharts, now: i64, t: Theme) -> Div {
                     .child(
                         div()
                             .flex_none()
-                            .child(format!(" · {}", date_label(lane.runs[0].0, "%H:%M"))),
+                            .child(format!(" · {}", format::time_hm(lane.runs[0].0))),
                     ),
             )
             .child(
@@ -792,7 +799,7 @@ fn timeline(u: &UsageCharts, now: i64, t: Theme) -> Div {
                         .absolute()
                         .left(relative(f))
                         .top(px(2.))
-                        .child(date_label(ms, "%H:%M"))
+                        .child(format::time_hm(ms))
                 }),
         )
         .child(
@@ -816,30 +823,14 @@ pub(super) fn window_name(minutes: Option<u64>) -> String {
         Some(10_080) => rust_i18n::t!("usage.weekly").to_string(),
         Some(1_440) => rust_i18n::t!("usage.daily").to_string(),
         Some(m) if m > 0 && m % 1_440 == 0 => {
-            rust_i18n::t!("usage.window_day", n = m / 1_440).to_string()
+            rust_i18n::t!("usage.window_day", n = format::integer(m / 1_440)).to_string()
         }
         Some(m) if m > 0 && m % 60 == 0 => {
-            rust_i18n::t!("usage.window_hour", n = m / 60).to_string()
+            rust_i18n::t!("usage.window_hour", n = format::integer(m / 60)).to_string()
         }
-        Some(m) => rust_i18n::t!("usage.window_minute", n = m).to_string(),
+        Some(m) => rust_i18n::t!("usage.window_minute", n = format::integer(m)).to_string(),
         None => rust_i18n::t!("usage.plan").to_string(),
     }
-}
-
-/// "Fri 14:00" within a week, "Nov 21 14:00" beyond.
-pub(super) fn reset_label<Tz: TimeZone>(at_s: i64, now_ms: i64, tz: &Tz) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let Some(at) = DateTime::from_timestamp(at_s, 0) else {
-        return DASH.into();
-    };
-    let fmt = if (at_s * 1000 - now_ms).abs() < 6 * 86_400_000 {
-        rust_i18n::t!("usage.reset_week")
-    } else {
-        rust_i18n::t!("usage.reset_date")
-    };
-    at.with_timezone(tz).format(&fmt).to_string()
 }
 
 /// A limit bar's fill: the agent's colour, warning colours as the window
@@ -871,7 +862,7 @@ fn limit_row(p: Provider, w: &RateWindow, l: &RateLimits, now: i64, t: Theme) ->
     let color = limit_color(p, pct, stale, t);
     let mut detail = vec![];
     if let Some(r) = w.resets_at_s {
-        detail.push(rust_i18n::t!("usage.resets", time = reset_label(r, now, &Local)).to_string());
+        detail.push(rust_i18n::t!("usage.resets", time = format::reset_label(r, now)).to_string());
     }
     if let Some(p) = plan {
         detail.push(rust_i18n::t!("usage.plan_name", name = p).to_string());
@@ -889,7 +880,7 @@ fn limit_row(p: Provider, w: &RateWindow, l: &RateLimits, now: i64, t: Theme) ->
                 .child(
                     div()
                         .font_weight(FontWeight::BOLD)
-                        .child(format!("{:.0}%", w.used_percent)),
+                        .child(format::percent(w.used_percent, 0)),
                 )
                 .child(
                     rust_i18n::t!("usage.limit_used", window = window_name(w.window_minutes))
@@ -1025,13 +1016,13 @@ pub(super) fn session_detail(
     let x_labels = vec![
         rust_i18n::t!(
             "usage.request_time",
-            n = 1,
+            n = format::integer(1),
             time = format::start_time(first, s.taken_at_ms)
         )
         .to_string(),
         rust_i18n::t!(
             "usage.request_time",
-            n = n,
+            n = format::integer(n as u64),
             time = format::start_time(last, s.taken_at_ms)
         )
         .to_string(),
@@ -1106,7 +1097,7 @@ pub(super) fn session_detail(
             } else {
                 approx(sum)
             },
-            rust_i18n::t!("usage.requests_estimate", n = n).as_ref(),
+            rust_i18n::t!("usage.requests_estimate", n = format::integer(n as u64)).as_ref(),
             t,
         ))
         .children((unpriced > 0).then(|| secondary(&unpriced_note(unpriced), t)))
@@ -1116,7 +1107,7 @@ pub(super) fn session_detail(
                 .flex()
                 .gap(px(sp::S))
                 .child(y_axis(
-                    max.map_or(String::new(), |m| format!("${}", axis_label(m))),
+                    max.map_or(String::new(), format::axis_cost),
                     DETAIL_CHART_H,
                     t,
                 ))
@@ -1362,9 +1353,12 @@ mod tests {
         let tz = FixedOffset::east_opt(8 * 3600).unwrap();
         // 2026-11-13 02:00 UTC = Fri 10:00 at +08:00.
         let at = 1_794_535_200;
-        assert_eq!(reset_label(at, (at - 3_600) * 1000, &tz), "Fri 10:00");
         assert_eq!(
-            reset_label(at, (at - 7 * 86_400) * 1000, &tz),
+            format::reset_label_in(at, (at - 3_600) * 1000, &tz, "en"),
+            "Fri 10:00"
+        );
+        assert_eq!(
+            format::reset_label_in(at, (at - 7 * 86_400) * 1000, &tz, "en"),
             "Nov 13 10:00"
         );
     }
