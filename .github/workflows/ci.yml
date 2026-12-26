@@ -33,6 +33,21 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)" && swift --version
       - run: swift test --package-path link
 
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - name: Install XcodeGen
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+      - name: Check localization, build AgentPulse and test iPhone and iPad
+        run: scripts/ci-ios.sh
+
   android:
     runs-on: ubuntu-latest
     defaults:
