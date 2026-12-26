@@ -12,6 +12,22 @@ test('portrait shows the first Mac beside an empty session column', async ({ dev
   await expect(screen.getByText('No Session Selected')).toBeVisible();
 });
 
+test('a direct landscape launch shows all three columns', async ({ device, screen }) => {
+  await device.installApp();
+  // Orientation needs an open device session. Restart the app once the iPad is in landscape.
+  const fixture = { relaunch: true, launchArguments: ['-AgentPulseFixture', 'macs'] };
+  await device.openApp(bundleId, fixture);
+  await device.setOrientation('landscape-left');
+  await device.openApp(bundleId, fixture);
+
+  const otherMac = screen.getByText('MacBook Pro');
+  await expect(otherMac).toBeVisible();
+  await expect(screen.getByLabel('Today')).toBeVisible();
+  await expect(screen.getByText('No Session Selected')).toBeVisible();
+  await otherMac.tap();
+  await expect(screen.getByText('No live sessions')).toBeVisible();
+});
+
 test('landscape shows the Macs, the Mac and the chosen session side by side', async ({ device, screen }) => {
   await device.installApp();
   await device.openApp(bundleId, { relaunch: true, launchArguments: ['-AgentPulseFixture', 'macs'] });
