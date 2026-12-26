@@ -81,7 +81,7 @@ iPad), `settings`, `notifications`, `notifications-denied`, `notifications-undet
 
 ## UI tests (iPad and iPhone layouts)
 
-Run `scripts/ci-ios.sh` from the repo root to reproduce CI with Xcode 27, iOS and
+Run `scripts/ci-ios.sh` from the repo root to reproduce CI with Xcode 26.4+, iOS and
 watchOS simulator SDKs, an iOS runtime, XcodeGen, jq and Node 26. It checks localization,
 builds once and runs both suites on fresh simulators, one at a time.
 
