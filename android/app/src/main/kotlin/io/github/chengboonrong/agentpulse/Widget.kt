@@ -43,6 +43,8 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -95,7 +97,7 @@ sealed interface WidgetState {
  * redraws it; never direct.
  */
 class AgentPulseWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Responsive(setOf(SMALL, MEDIUM))
+    override val sizeMode = SizeMode.Responsive(setOf(SMALL, SMALL_TALL, MEDIUM, MEDIUM_TALL, MEDIUM_THREE))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val first = load(context)
@@ -111,8 +113,13 @@ class AgentPulseWidget : GlanceAppWidget() {
     }
 
     companion object {
+        val TALL_HEIGHT = 140.dp
+        val THREE_SESSION_HEIGHT = 160.dp
         private val SMALL = DpSize(110.dp, 110.dp)
+        private val SMALL_TALL = DpSize(110.dp, TALL_HEIGHT)
         val MEDIUM = DpSize(280.dp, 110.dp)
+        private val MEDIUM_TALL = DpSize(280.dp, TALL_HEIGHT)
+        private val MEDIUM_THREE = DpSize(280.dp, THREE_SESSION_HEIGHT)
 
         /** Bumped after every refresh; the widget and the worker share the app's process. */
         val redraws = MutableStateFlow(0)
@@ -184,7 +191,10 @@ private object WidgetColors {
 
 @Composable
 private fun Content(state: WidgetState, cat: Bitmap?, context: Context) {
-    val medium = LocalSize.current.width >= AgentPulseWidget.MEDIUM.width
+    val size = LocalSize.current
+    val medium = size.width >= AgentPulseWidget.MEDIUM.width
+    val tall = size.height >= AgentPulseWidget.TALL_HEIGHT
+    val threeSessions = size.height >= AgentPulseWidget.THREE_SESSION_HEIGHT
     Box(
         GlanceModifier.fillMaxSize().background(WidgetColors.ground).padding(12.dp)
             .clickable(actionStartActivity<MainActivity>()),
@@ -197,12 +207,12 @@ private fun Content(state: WidgetState, cat: Bitmap?, context: Context) {
             is WidgetState.Stale -> Sleeping(context.getString(R.string.no_update, time(context, state.sinceMs)), context.getString(R.string.refresh), medium)
             is WidgetState.Live -> if (medium) {
                 Row(GlanceModifier.fillMaxSize()) {
-                    Summary(state.payload, cat, context, GlanceModifier.defaultWeight().fillMaxHeight())
+                    Summary(state.payload, cat, context, tall, GlanceModifier.defaultWeight().fillMaxHeight())
                     Spacer(GlanceModifier.width(14.dp))
-                    Detail(state.payload, GlanceModifier.defaultWeight().fillMaxHeight())
+                    Detail(state.payload, tall, threeSessions, GlanceModifier.defaultWeight().fillMaxHeight())
                 }
             } else {
-                Summary(state.payload, cat, context, GlanceModifier.fillMaxSize())
+                Summary(state.payload, cat, context, tall, GlanceModifier.fillMaxSize())
             }
         }
     }
@@ -218,7 +228,7 @@ private fun Sleeping(title: String, subtitle: String, medium: Boolean) = Column 
 }
 
 @Composable
-private fun Summary(p: WidgetPayload, cat: Bitmap?, context: Context, modifier: GlanceModifier) = Column(modifier) {
+private fun Summary(p: WidgetPayload, cat: Bitmap?, context: Context, tall: Boolean, modifier: GlanceModifier) = Column(modifier) {
     if (cat != null) {
         Image(
             ImageProvider(cat), p.cat.description(context.resources),
@@ -229,33 +239,56 @@ private fun Summary(p: WidgetPayload, cat: Bitmap?, context: Context, modifier: 
     } else {
         Spacer(GlanceModifier.defaultWeight())
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    if (tall) {
         Text(p.agents.headline(context.resources), style = TextStyle(WidgetColors.primary, 15.sp, FontWeight.Bold), maxLines = 1)
         lead(p.agents)?.let { (status, n) ->
-            Spacer(GlanceModifier.width(6.dp))
+            Spacer(GlanceModifier.height(2.dp))
             Ribbon(status, n)
         }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(p.agents.headline(context.resources), style = TextStyle(WidgetColors.primary, 15.sp, FontWeight.Bold), maxLines = 1)
+            lead(p.agents)?.let { (status, n) ->
+                Spacer(GlanceModifier.width(6.dp))
+                Ribbon(status, n)
+            }
+        }
     }
-    Text(context.getString(R.string.cost_today, p.today.cost), style = TextStyle(WidgetColors.secondary, 13.sp), maxLines = 1)
-    Text(context.getString(R.string.as_of, time(context, p.generatedAtMs)), style = TextStyle(WidgetColors.secondary, 11.sp), maxLines = 1)
+    val formattedCost = LocaleFormat.cost(p.today.cost)
+    val costDescription = if (p.today.cost == "—") context.getString(R.string.cost_today_unavailable)
+    else context.getString(R.string.cost_today_estimate, formattedCost)
+    val maxLines = if (tall) 2 else 1
+    Text(
+        context.getString(R.string.cost_today, formattedCost),
+        GlanceModifier.semantics { contentDescription = costDescription },
+        style = TextStyle(WidgetColors.secondary, 13.sp),
+        maxLines = maxLines,
+    )
+    Text(context.getString(R.string.as_of, time(context, p.generatedAtMs)), style = TextStyle(WidgetColors.secondary, 11.sp), maxLines = maxLines)
 }
 
 @Composable
-private fun Detail(p: WidgetPayload, modifier: GlanceModifier) = Column(modifier) {
+private fun Detail(p: WidgetPayload, tall: Boolean, threeSessions: Boolean, modifier: GlanceModifier) = Column(modifier) {
     val context = LocalContext.current
     if (p.sessions.isEmpty()) {
         Text(context.getString(R.string.no_sessions), style = TextStyle(WidgetColors.secondary, 12.sp))
     } else {
         // A column each: Glance drops a column's children past ten.
-        p.sessions.take(3).forEach { s ->
-            Column(GlanceModifier.padding(bottom = 5.dp)) {
+        val maxSessions = if (threeSessions) 3 else 2
+        val sessionSpacing = if (tall) 5.dp else 3.dp
+        p.sessions.take(maxSessions).forEach { s ->
+            Column(GlanceModifier.padding(bottom = sessionSpacing)) {
                 Ribbon(s.status)
                 Text(s.project, style = TextStyle(WidgetColors.primary, 12.sp, FontWeight.Bold), maxLines = 1)
             }
         }
     }
     Spacer(GlanceModifier.defaultWeight())
-    Text(context.getString(R.string.today_tokens, p.today.tokens), style = TextStyle(WidgetColors.secondary, 12.sp), maxLines = 1)
+    Text(
+        context.getString(R.string.today_tokens, LocaleFormat.tokens(p.today.tokens)),
+        style = TextStyle(WidgetColors.secondary, 12.sp),
+        maxLines = if (tall) 2 else 1,
+    )
 }
 
 /** A state's ribbon, white on its colour; with [count], as beside the headline. */

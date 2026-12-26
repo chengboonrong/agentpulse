@@ -20,6 +20,9 @@
     <string name="limit_weekly">%1$s weekly</string>
     <string name="limit_daily">%1$s daily</string>
     <string name="limit_plan">%1$s plan</string>
+    <string name="limit_days">%1$s %2$dd</string>
+    <string name="limit_hours">%1$s %2$dh</string>
+    <string name="limit_minutes">%1$s %2$dm</string>
     <string name="sessions">Sessions</string>
     <string name="no_sessions">No live sessions</string>
     <string name="tokens">Tokens</string>
@@ -63,6 +66,10 @@
     <string name="no_update">No update since %1$s</string>
     <string name="refresh">Open AgentPulse to refresh</string>
     <string name="cost_today">%1$s today</string>
+    <string name="cost_unavailable">Cost unavailable</string>
+    <string name="cost_estimate">Cost %1$s, estimate</string>
+    <string name="cost_today_unavailable">Cost today unavailable</string>
+    <string name="cost_today_estimate">Cost today %1$s, estimate</string>
     <string name="as_of">As of %1$s</string>
     <string name="as_of_direct">As of %1$s · Connected directly</string>
     <string name="as_of_relay">As of %1$s · Through the relay</string>

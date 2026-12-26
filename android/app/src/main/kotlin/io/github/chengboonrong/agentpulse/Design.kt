@@ -270,13 +270,14 @@ fun StatusPill(dot: Color, label: String?, count: Int?, modifier: Modifier = Mod
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Dot(dot)
-        if (label != null) Text(label, Modifier.padding(start = 6.dp), style = Type.pill, color = t.ink, maxLines = 1)
+        if (label != null) Text(label, Modifier.padding(start = 6.dp), style = Type.pill, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (count != null) {
+            val formatted = LocaleFormat.integer(count)
             if (compact) {
-                Text(count.toString(), Modifier.padding(start = 6.dp), style = Type.pill, color = t.ink)
+                Text(formatted, Modifier.padding(start = 6.dp), style = Type.pill, color = t.ink)
             } else {
                 Text(
-                    count.toString(),
+                    formatted,
                     Modifier
                         .padding(start = 6.dp)
                         .clip(RoundedCornerShape(10.dp))

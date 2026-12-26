@@ -20,6 +20,9 @@
     <string name="limit_weekly">%1$s mingguan</string>
     <string name="limit_daily">%1$s harian</string>
     <string name="limit_plan">Pelan %1$s</string>
+    <string name="limit_days">%1$s %2$dh</string>
+    <string name="limit_hours">%1$s %2$dj</string>
+    <string name="limit_minutes">%1$s %2$dm</string>
     <string name="sessions">Sesi</string>
     <string name="no_sessions">Tiada sesi langsung</string>
     <string name="tokens">Token</string>
@@ -63,6 +66,10 @@
     <string name="no_update">Tiada kemas kini sejak %1$s</string>
     <string name="refresh">Buka AgentPulse untuk memuat semula</string>
     <string name="cost_today">%1$s hari ini</string>
+    <string name="cost_unavailable">Kos tidak tersedia</string>
+    <string name="cost_estimate">Kos %1$s, anggaran</string>
+    <string name="cost_today_unavailable">Kos hari ini tidak tersedia</string>
+    <string name="cost_today_estimate">Kos hari ini %1$s, anggaran</string>
     <string name="as_of">Setakat %1$s</string>
     <string name="as_of_direct">Setakat %1$s · Bersambung terus</string>
     <string name="as_of_relay">Setakat %1$s · Melalui geganti</string>
