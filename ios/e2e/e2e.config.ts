@@ -14,4 +14,5 @@ export default {
     { name: 'iphone', engine: mobile({ platform: 'ios', device: process.env.AGENTPULSE_IPHONE ?? 'iPhone 18 Pro' }), app },
   ],
   workers: 1,
+  timeout: process.env.GITHUB_ACTIONS === 'true' ? 300_000 : 120_000,
 } satisfies E2EConfig;

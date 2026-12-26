@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build once, then run the offline DEBUG fixtures on two fresh simulators.
+# Build once, then run the offline DEBUG fixtures on fresh simulators.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export E2E_TELEMETRY_DISABLED=1 AGENT_DEVICE_NO_UPDATE_NOTIFIER=1
@@ -27,6 +27,9 @@ echo "Selected $runtime, $phone, $pad"
 python3 ios/check-localization.py
 npm ci --prefix ios/e2e --no-audit --no-fund
 xcodegen generate --spec ios/project.yml --project ios
+echo "Building AgentPulse (Debug) for iOS Simulator"
+xcodebuild -quiet -project ios/AgentPulsePhone.xcodeproj -scheme AgentPulse -configuration Debug \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath target/ios -jobs 2 ARCHS="$(uname -m)" build
 
 run_suite() (
     suite=$1
@@ -49,15 +52,23 @@ run_suite() (
     sim=$(xcrun simctl create "AgentPulse $suite" "$3" "$runtime")
     if [[ "$suite" == iphone ]]; then
         export AGENTPULSE_IPHONE="$sim"
-        echo "Building AgentPulse (Debug) for iOS Simulator"
-        xcodebuild -quiet -project ios/AgentPulsePhone.xcodeproj -scheme AgentPulse -configuration Debug \
-            -destination "platform=iOS Simulator,id=$sim" -derivedDataPath target/ios -jobs 2 build
     else
         export AGENTPULSE_IPAD="$sim"
     fi
 
     echo "Running $suite on $sim"
     xcrun simctl bootstatus "$sim" -b | tail -n 5
+    # bootstatus can finish with hundreds of tasks still queued on a hosted
+    # runner (actions/runner-images#15553). Let the boot storm subside before XCTest.
+    if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+        deadline=$((SECONDS + 720))
+        while (( SECONDS < deadline )); do
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            echo "One-minute load after boot: $load"
+            (( load < 40 )) && break
+            sleep 15
+        done
+    fi
     # Cold hosted simulators can take longer than e2e's 5s to read the first screen.
     output=".e2e/ci-$suite"
     npm --prefix ios/e2e run "test:$suite" -- --retries 0 --action-timeout 90000 \
@@ -76,5 +87,9 @@ run_suite() (
         "ios/e2e/$output/report.json"
 )
 
-run_suite iphone 1 "$phone"
-run_suite ipad 3 "$pad"
+case "${1:-both}" in
+    iphone) run_suite iphone 1 "$phone" ;;
+    ipad) run_suite ipad 3 "$pad" ;;
+    both) run_suite iphone 1 "$phone"; run_suite ipad 3 "$pad" ;;
+    *) echo "Usage: $0 [iphone|ipad]" >&2; exit 2 ;;
+esac

@@ -36,6 +36,10 @@ jobs:
   ios:
     runs-on: macos-26
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [iphone, ipad]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -45,8 +49,8 @@ jobs:
           node-version: 26
       - name: Install XcodeGen
         run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
-      - name: Check localization, build AgentPulse and test iPhone and iPad
-        run: scripts/ci-ios.sh
+      - name: Check localization, build AgentPulse and run the UI suite
+        run: scripts/ci-ios.sh ${{ matrix.suite }}
 
   android:
     runs-on: ubuntu-latest

@@ -83,7 +83,8 @@ iPad), `settings`, `notifications`, `notifications-denied`, `notifications-undet
 
 Run `scripts/ci-ios.sh` from the repo root to reproduce CI with Xcode 26.4+, iOS and
 watchOS simulator SDKs, an iOS runtime, XcodeGen, jq and Node 26. It checks localization,
-builds once and runs both suites on fresh simulators, one at a time.
+builds once and runs both suites on fresh simulators, one at a time. Pass `iphone`
+or `ipad` to run just that suite, as the two CI runners do.
 
 `e2e/` is an [e2e](https://github.com/e2e-inc/e2e) project that checks the layouts on
 the fixtures, with locators only (no model, no network). It needs Node 22.22.3+ or 24.8+,
