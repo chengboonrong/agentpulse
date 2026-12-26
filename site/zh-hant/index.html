@@ -256,7 +256,7 @@
     <thead><tr><th scope="col">指標</th><th scope="col">可靠度</th><th scope="col">來源</th></tr></thead>
     <tbody>
       <tr><th scope="row">Token、模型、開始與最後活動時間</th><td><span class="tag measured">實測</span></td><td>代理程式自身的用量紀錄。</td></tr>
-      <tr><th scope="row">工作中、等待你、閒置</th><td><span class="tag measured">實測</span></td><td>代理程式自身的工作階段狀態。Codex CLI、OpenCode、Qwen Code 與 Gemini CLI 不紀錄等待回應狀態，因此其工作階段不會顯示為等待你。</td></tr>
+      <tr><th scope="row">工作中、等待你、閒置</th><td><span class="tag measured">實測</span></td><td>代理程式自身的工作階段狀態。Codex CLI、OpenCode、Qwen Code 與 Gemini CLI 不記錄等待回應狀態，因此其工作階段不會顯示為等待你。</td></tr>
       <tr><th scope="row">各工作階段的 CPU 與記憶體</th><td><span class="tag measured">實測</span></td><td>macOS 程序表。</td></tr>
       <tr><th scope="row">Claude Code 與 Codex CLI 費用</th><td><span class="tag estimated">估算</span></td><td>Token × API 牌價，可自行編輯價格表。不反映訂閱方案。</td></tr>
       <tr><th scope="row">OpenCode 與 Grok CLI 費用</th><td><span class="tag measured">已記錄</span></td><td>優先採用代理程式記錄的每次回覆費用；未記錄時依牌價估算。</td></tr>
@@ -319,7 +319,7 @@
       </details>
       <details>
         <summary>顯示的費用準確嗎？</summary>
-        <p>不完全相同。Claude Code 和 Codex CLI 的費用是依 API 牌價估算，應用程式都會標明；OpenCode 和 Grok CLI 則會記錄各自的費用。</p>
+        <p>不完全準確。Claude Code 和 Codex CLI 的費用是依 API 牌價估算，應用程式都會標明；OpenCode 和 Grok CLI 則會記錄各自的費用。</p>
       </details>
       <details>
         <summary>更新如何運作？</summary>
