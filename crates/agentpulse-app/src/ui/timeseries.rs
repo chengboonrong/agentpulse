@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use super::{FONT_FAMILY, ty};
+use crate::format;
 
 /// Colours as 0xRRGGBB, taken from the theme.
 #[derive(Clone, Copy)]
@@ -80,7 +81,11 @@ fn ago_text(ms: i64) -> String {
     if ms < 1_000 {
         rust_i18n::t!("usage.now").to_string()
     } else {
-        rust_i18n::t!("usage.seconds_ago", n = ms / 1_000).to_string()
+        rust_i18n::t!(
+            "usage.seconds_ago",
+            n = format::integer((ms / 1_000) as u64)
+        )
+        .to_string()
     }
 }
 
@@ -169,7 +174,7 @@ pub(super) fn time_series(
             );
             let text = rust_i18n::t!(
                 "usage.rate_tooltip",
-                value = format!("{v:.1}"),
+                value = format::decimal(f64::from(v), 1, 1),
                 time = ago_text(end_ms - t)
             )
             .to_string();

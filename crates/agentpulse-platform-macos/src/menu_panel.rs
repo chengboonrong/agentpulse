@@ -50,8 +50,9 @@ pub struct PanelChart {
     pub color: MenuColor,
 }
 
-/// At its narrowest; it stretches with the menu.
-pub(crate) const WIDTH: f64 = 360.0;
+/// At its narrowest; it stretches with the menu. Wide enough for Malay and CJK
+/// plan-limit rows (window + reset duration + percent used) without truncation.
+pub(crate) const WIDTH: f64 = 388.0;
 /// The symbol is centred in this column, as wide as the session rows' images.
 const ICON_X: f64 = 14.0;
 const ICON_W: f64 = 40.0;

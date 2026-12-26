@@ -411,8 +411,8 @@ impl Tracker {
                 let body = rust_i18n::t!(
                     "notify.ended_body",
                     name = row.name,
-                    mb = rss >> 20,
-                    hours = hours
+                    mb = format::integer(rss >> 20),
+                    hours = format::integer(hours.max(0) as u64)
                 )
                 .to_string();
                 cleaned.push((body, row.name.clone(), rss, hours));
@@ -427,8 +427,8 @@ impl Tracker {
                 let body = rust_i18n::t!(
                     "notify.ended_many_body",
                     names = names(cleaned.into_iter().map(|c| c.1).collect()),
-                    hours = hours,
-                    mb = rss >> 20
+                    hours = format::integer(hours.max(0) as u64),
+                    mb = format::integer(rss >> 20)
                 )
                 .to_string();
                 host.notify(
@@ -467,7 +467,7 @@ impl Tracker {
                     },
                     provider = label,
                     project = project,
-                    hours = hours
+                    hours = format::integer(hours.max(0) as u64)
                 )
                 .to_string();
                 idle_new.push((
@@ -502,7 +502,7 @@ impl Tracker {
                 let body = rust_i18n::t!(
                     "notify.idle_many_body",
                     names = names(idle_new.into_iter().map(|i| i.1).collect()),
-                    hours = hours
+                    hours = format::integer(hours.max(0) as u64)
                 )
                 .to_string();
                 host.notify(

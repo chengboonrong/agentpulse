@@ -135,9 +135,9 @@ pub fn lines(
         } else {
             let counts = rust_i18n::t!(
                 "menubar.counts",
-                active = active,
-                waiting = waiting,
-                idle = idle
+                active = format::integer(active as u64),
+                waiting = format::integer(waiting as u64),
+                idle = format::integer(idle as u64)
             );
             status("pawprint", counts.to_string())
         });
@@ -187,7 +187,7 @@ pub fn lines(
             title: rust_i18n::t!("menubar.output").to_string(),
             value: rust_i18n::t!(
                 "menubar.output_rate",
-                value = format!("{:.1}", s.output_rate)
+                value = format::decimal(f64::from(s.output_rate), 1, 1)
             )
             .to_string(),
             rows: vec![],
@@ -204,7 +204,7 @@ pub fn lines(
             title: rust_i18n::t!("overview.all_cpu").to_string(),
             value: s
                 .agents_cpu_percent
-                .map_or(DASH.into(), |c| format!("{c:.0}%")),
+                .map_or(DASH.into(), |c| format::percent(f64::from(c), 0)),
             rows: vec![row(
                 rust_i18n::t!("menubar.memory").to_string(),
                 s.agents_rss_bytes.map_or(DASH.into(), format::bytes),
@@ -285,9 +285,19 @@ fn updated(age_ms: i64) -> String {
     let s = age_ms.max(0) / 1000;
     match s {
         _ if age_ms < JUST_NOW_MS => rust_i18n::t!("menubar.updated_now").to_string(),
-        0..60 => rust_i18n::t!("menubar.updated_seconds", n = s).to_string(),
-        60..3_600 => rust_i18n::t!("menubar.updated_minutes", n = s / 60).to_string(),
-        _ => rust_i18n::t!("menubar.updated_hours", n = s / 3_600).to_string(),
+        0..60 => {
+            rust_i18n::t!("menubar.updated_seconds", n = format::integer(s as u64)).to_string()
+        }
+        60..3_600 => rust_i18n::t!(
+            "menubar.updated_minutes",
+            n = format::integer((s / 60) as u64)
+        )
+        .to_string(),
+        _ => rust_i18n::t!(
+            "menubar.updated_hours",
+            n = format::integer((s / 3_600) as u64)
+        )
+        .to_string(),
     }
 }
 
@@ -371,7 +381,7 @@ fn limit_row(p: Provider, w: &RateWindow, now_ms: i64) -> PanelRow {
         value: if stale {
             rust_i18n::t!("menubar.out_of_date").to_string()
         } else {
-            let percent = format!("{:.0}", w.used_percent);
+            let percent = format::decimal(w.used_percent, 0, 0);
             rust_i18n::t!("menubar.limit_used", percent = percent).to_string()
         },
         meter: Some((
@@ -458,12 +468,13 @@ pub fn accessibility_label(s: Option<&Snapshot>, stopped: bool, now_ms: i64) -> 
     .into_iter()
     .map(|(st, word)| (count(s, st), word))
     .filter(|&(n, _)| n > 0)
-    .map(|(n, word)| rust_i18n::t!(word, n = n).to_string())
+    .map(|(n, word)| rust_i18n::t!(word, n = format::integer(n as u64)).to_string())
     .collect();
     if parts.is_empty() {
         rust_i18n::t!("menubar.none_accessibility").to_string()
     } else {
-        rust_i18n::t!("menubar.accessibility", states = parts.join(", ")).to_string()
+        let sep = rust_i18n::t!("common.list_separator");
+        rust_i18n::t!("menubar.accessibility", states = parts.join(sep.as_ref())).to_string()
     }
 }
 

@@ -2,6 +2,7 @@
 
 mod fetch;
 mod gpu;
+mod locale_format;
 mod menu_panel;
 mod notify;
 mod status_item;
@@ -10,6 +11,9 @@ mod touch_bar;
 
 pub use fetch::{Response, fetch, request};
 pub use gpu::gpu_utilization;
+pub use locale_format::{
+    format_date_template, format_decimal, format_medium_date, format_percent, format_usd,
+};
 pub use menu_panel::{MenuColor, MenuPanel, PanelChart, PanelRow};
 pub use notify::notify;
 pub use objc2::MainThreadMarker;

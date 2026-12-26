@@ -203,7 +203,9 @@ pub fn run(
             crate::desktop_strip::sync(cx.global::<Shared>().hub.clone(), cx);
         }
         open_window(options, cx);
-        cx.activate(true);
+        if !screenshot {
+            cx.activate(true);
+        }
     });
 }
 
@@ -266,6 +268,10 @@ fn open_window(options: Options, cx: &mut App) {
     #[cfg(not(feature = "screenshot"))]
     let (w, h) = (1120., 720.);
     let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
+    #[cfg(feature = "screenshot")]
+    let focus = options.screenshot_dir.is_none();
+    #[cfg(not(feature = "screenshot"))]
+    let focus = true;
     let opened = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -275,7 +281,7 @@ fn open_window(options: Options, cx: &mut App) {
                 traffic_light_position: Some(point(px(12.), px(13.))),
             }),
             window_min_size: Some(size(px(880.), px(560.))),
-            focus: true,
+            focus,
             ..Default::default()
         },
         |window, cx| cx.new(|cx| AppView::new(hub, settings, options, window, cx)),
@@ -1060,7 +1066,13 @@ fn phone_fixtures(now: i64) -> [(&'static str, (crate::phones::View, crate::sett
         ..view.clone()
     };
     let error = crate::phones::View {
-        error: Some("Cannot reach the relay: timed out".into()),
+        error: Some(
+            rust_i18n::t!(
+                "phones.reach_error",
+                error = rust_i18n::t!("common.network_timeout")
+            )
+            .to_string(),
+        ),
         ..paired.clone()
     };
     [
@@ -1146,7 +1158,7 @@ const CONTENT_PAD: f32 = sp::XL;
 const CHART_H: f32 = 96.;
 
 /// Roster cells: never narrower than this, `CELL_GAP` apart, at most three across.
-const CELL_MIN: f32 = 340.;
+const CELL_MIN: f32 = 368.;
 const CELL_GAP: f32 = sp::L;
 const MAX_COLUMNS: usize = 3;
 /// Roster stage size and sprite scale.
@@ -1210,7 +1222,7 @@ fn cat_overhang(scale: f32) -> f32 {
 
 /// The Sessions table's cats.
 const TABLE_CAT_SCALE: f32 = 2.;
-const TABLE_GAP: f32 = 10.;
+const TABLE_GAP: f32 = 8.;
 /// A stationary table cat's width, and the ribbon beside it.
 fn table_cat_w() -> f32 {
     32. * TABLE_CAT_SCALE - cat_overhang(TABLE_CAT_SCALE)
@@ -1219,16 +1231,16 @@ fn table_cat_w() -> f32 {
 const SESSION_COLUMNS: [Column; 9] = [
     col("common.status", 152., false),
     col("common.project", 0., false),
-    col("common.model", 104., false),
-    col("common.started", 92., true),
-    col("common.duration", 68., true),
-    col("common.active_est", 80., true),
-    col("common.tokens", 56., true),
-    col("common.est_cost", 72., true),
-    col("common.claude_code", 76., true),
+    col("common.model", 86., false),
+    col("common.started", 66., true),
+    col("common.duration", 74., true),
+    col("common.active_est", 76., true),
+    col("common.tokens", 58., true),
+    col("common.est_cost", 106., true),
+    col("common.claude_code", 110., true),
 ];
 /// The narrowest the project column gets before the table scrolls sideways.
-const PROJECT_MIN: f32 = 116.;
+const PROJECT_MIN: f32 = 104.;
 /// Left out where the whole table does not fit: Model, Started and Claude
 /// Code's own cost record, so the columns shown end on a whole column.
 const NARROW_HIDDEN: [usize; 3] = [2, 3, 8];
@@ -1277,7 +1289,7 @@ fn axis_max(history: &[f32]) -> Option<f32> {
 fn axis_label(v: f32) -> String {
     // The small offset absorbs log10's error at exact powers of ten.
     let decimals = (-(v.log10() + 1e-4).floor()).max(0.) as usize;
-    format!("{v:.decimals$}")
+    format::decimal(f64::from(v), decimals, decimals)
 }
 
 // ------------------------------------------------------------------ render
@@ -1499,9 +1511,9 @@ fn ago(ms: i64) -> String {
 /// "118 tok/s", "4.2 tok/s".
 fn rate_text(r: f32) -> String {
     if r >= 9.95 {
-        rust_i18n::t!("overview.rate", rate = format!("{r:.0}")).to_string()
+        rust_i18n::t!("overview.rate", rate = format::decimal(f64::from(r), 0, 0)).to_string()
     } else {
-        rust_i18n::t!("overview.rate", rate = format!("{r:.1}")).to_string()
+        rust_i18n::t!("overview.rate", rate = format::decimal(f64::from(r), 1, 1)).to_string()
     }
 }
 
@@ -1511,17 +1523,27 @@ fn overview_bubble(path: Option<&str>, need: usize, working: usize, idle: usize)
         let project = format::project_name(path);
         return match (project, need) {
             (DASH, 1) => rust_i18n::t!("overview.one_need"),
-            (DASH, _) => rust_i18n::t!("overview.many_need", count = need),
+            (DASH, _) => rust_i18n::t!("overview.many_need", count = format::integer(need as u64)),
             (_, 1) => rust_i18n::t!("overview.waiting_one", project = project),
-            _ => rust_i18n::t!("overview.waiting_more", project = project, more = need - 1),
+            _ => rust_i18n::t!(
+                "overview.waiting_more",
+                project = project,
+                more = format::integer((need - 1) as u64)
+            ),
         }
         .to_string();
     }
     match working {
         0 if idle > 0 => rust_i18n::t!("overview.quiet"),
         0 => rust_i18n::t!("overview.no_live"),
-        1 => rust_i18n::t!("overview.working_one", count = working),
-        _ => rust_i18n::t!("overview.working_other", count = working),
+        1 => rust_i18n::t!(
+            "overview.working_one",
+            count = format::integer(working as u64)
+        ),
+        _ => rust_i18n::t!(
+            "overview.working_other",
+            count = format::integer(working as u64)
+        ),
     }
     .to_string()
 }
@@ -1552,7 +1574,10 @@ fn note(x: &AgentSession, r: Ribbon, now_ms: i64) -> String {
         Ribbon::Sprinting | Ribbon::Working => {
             let mut line = rate_text(x.output_rate);
             if let Some(c) = x.resources.value().and_then(|r| r.cpu_percent) {
-                line += &rust_i18n::t!("overview.cpu", percent = format!("{c:.0}"));
+                line += &rust_i18n::t!(
+                    "overview.cpu",
+                    percent = format::decimal(f64::from(c), 0, 0)
+                );
             }
             line
         }
@@ -1682,7 +1707,7 @@ impl AppView {
             } else {
                 "overview.live_other"
             },
-            count = live_total
+            count = format::integer(live_total as u64)
         );
         div()
             .id("overview")
@@ -1768,8 +1793,8 @@ impl AppView {
                     .child(secondary(
                         &rust_i18n::t!(
                             "overview.active_count",
-                            active = active_total,
-                            total = live_total
+                            active = format::integer(active_total as u64),
+                            total = format::integer(live_total as u64)
                         ),
                         t,
                     )),
@@ -1807,7 +1832,12 @@ impl AppView {
         let need = r == Ribbon::NeedsYou;
         let name = format::project_name(x.project_path.as_deref()).to_string();
         let line = note(x, r, now_ms);
-        let label = format!("{name}, {}, {}, {line}", x.provider.label(), r.label());
+        let sep = rust_i18n::t!("common.list_separator");
+        let label = format!(
+            "{name}{sep}{}{sep}{}{sep}{line}",
+            x.provider.label(),
+            r.label()
+        );
         let view = view.clone();
         let open = key.clone();
         div()
@@ -2130,11 +2160,11 @@ fn facts(x: &AgentSession, t: Theme) -> Div {
     let figure = |v: String| div().font_weight(FontWeight::BOLD).child(v);
     div()
         .flex()
-        .gap(px(sp::M + 2.))
+        .flex_wrap()
+        .gap_x(px(sp::M + 2.))
+        .gap_y(px(2.))
         .text_size(px(ty::LABEL))
         .text_color(rgb(t.muted))
-        .whitespace_nowrap()
-        .overflow_hidden()
         .child(div().text_color(rgb(t.text)).child(figure(
             format::approx_cost(x.cost_usd).unwrap_or(DASH.into()),
         )))
@@ -2215,7 +2245,7 @@ fn status_count_pill(r: Ribbon, count: usize, t: Theme) -> Div {
                 .text_size(px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(t.text))
-                .child(count.to_string()),
+                .child(format::integer(count as u64)),
         )
 }
 
@@ -2282,7 +2312,7 @@ fn today_figure(s: &Snapshot, t: Theme) -> Div {
             let resets = w.resets_at_s.map(|r| {
                 rust_i18n::t!(
                     "overview.resets",
-                    time = charts::reset_label(r, s.taken_at_ms, &chrono::Local)
+                    time = format::reset_label(r, s.taken_at_ms)
                 )
                 .to_string()
             });
@@ -2310,8 +2340,8 @@ fn today_figure(s: &Snapshot, t: Theme) -> Div {
                 )
                 .child(secondary(
                     &format!(
-                        "{:.0}%{}{as_of}",
-                        w.used_percent,
+                        "{}{}{as_of}",
+                        format::percent(w.used_percent, 0),
                         resets.unwrap_or_default()
                     ),
                     t,
@@ -2411,8 +2441,13 @@ fn machine_line(s: &Snapshot, t: Theme) -> Div {
     let fig = |v: String| div().font_weight(FontWeight::MEDIUM).child(v);
     let word = |v: &str| div().text_color(rgb(t.muted)).child(v.to_string());
     let dot = || word("·");
-    let cpu = s.agents_cpu_percent.map(|c| format!("{c:.1}%"));
-    let gpu = s.system_gpu_percent.value().map(|g| format!("{g}%"));
+    let cpu = s
+        .agents_cpu_percent
+        .map(|c| format::percent(f64::from(c), 1));
+    let gpu = s
+        .system_gpu_percent
+        .value()
+        .map(|g| format::percent(f64::from(*g), 0));
     let has_gpu = gpu.is_some();
     div()
         .flex()
@@ -2498,7 +2533,7 @@ fn rate(
         .collect();
     let max = axis_max(&in_span);
     let move_view = view.clone();
-    let axis_w = px(40.);
+    let axis_w = px(48.);
     div()
         .flex()
         .flex_col()
@@ -2517,7 +2552,7 @@ fn rate(
                             div()
                                 .text_size(px(ty::FIGURE))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("{:.1}", s.output_rate)),
+                                .child(format::decimal(f64::from(s.output_rate), 1, 1)),
                         )
                         .child(secondary(rust_i18n::t!("overview.rate_note").as_ref(), t)),
                 )
@@ -2548,7 +2583,7 @@ fn rate(
                                         .line_height(px(sp::L))
                                         .text_color(rgb(t.muted))
                                         .child(max.map(axis_label).unwrap_or_default())
-                                        .child("0"),
+                                        .child(format::integer(0)),
                                 )
                                 .child(
                                     div()
@@ -2642,7 +2677,7 @@ impl AppView {
                             } else {
                                 "sessions.count_other"
                             },
-                            count = n
+                            count = format::integer(n as u64)
                         )
                         .as_ref(),
                         t,
@@ -2669,11 +2704,12 @@ impl AppView {
                                 let ended = !x.status.is_live();
                                 let (sprite, look) = self.session_sprite(x, &key);
                                 let view = view.clone();
+                                let sep = rust_i18n::t!("common.list_separator");
                                 div()
                                     .id(("session", i))
                                     .role(Role::Button)
                                     .aria_label(format!(
-                                        "{}, {}, {}",
+                                        "{}{sep}{}{sep}{}",
                                         format::project_name(x.project_path.as_deref()),
                                         x.provider.label(),
                                         r.label()
@@ -2733,13 +2769,15 @@ impl AppView {
                                         })
                                     })
                                     .when(show(3), |d| {
-                                        d.child(figures(
-                                            w(3),
-                                            x.started_at_ms
-                                                .map(|ms| format::start_time(ms, s.taken_at_ms)),
-                                            None,
-                                            t,
-                                        ))
+                                        let (top, below) = match x.started_at_ms {
+                                            Some(ms) => {
+                                                let (first, second) =
+                                                    format::start_time_parts(ms, s.taken_at_ms);
+                                                (Some(first), second.map(Some))
+                                            }
+                                            None => (None, None),
+                                        };
+                                        d.child(figures(w(3), top, below, t))
                                     })
                                     .child(figures(
                                         w(4),
@@ -2875,9 +2913,11 @@ fn project_cell(s: &AgentSession, t: Theme) -> Div {
 }
 
 /// A right-aligned figure, with an optional secondary line below; None shows the dash.
+/// Wraps rather than clipping from the left so leading signs (`≈`, currency, first digit)
+/// are never silently amputated if an extreme value exceeds the column width.
 fn figures(width: f32, top: Option<String>, below: Option<Option<String>>, t: Theme) -> Div {
     let value = |text: Option<String>, size: f32, color: u32| {
-        let d = div().text_size(px(size)).whitespace_nowrap();
+        let d = div().w_full().text_right().text_size(px(size));
         match text {
             Some(text) => d.text_color(rgb(color)).child(text),
             None => d.text_color(rgb(t.muted)).child(DASH),
@@ -2889,7 +2929,6 @@ fn figures(width: f32, top: Option<String>, below: Option<Option<String>>, t: Th
         .flex()
         .flex_col()
         .items_end()
-        .overflow_hidden()
         .child(value(top, ty::BODY, t.text))
         .children(below.map(|b| value(b, ty::LABEL, t.muted)))
 }
@@ -3292,6 +3331,13 @@ mod tests {
         assert!(table_width(&narrow) <= room, "{}", table_width(&narrow));
         // The leading column holds the cat and a 96px pill. Longer translations wrap below the cat.
         assert!(table_cat_w() + sp::S + 96. <= SESSION_COLUMNS[0].width);
+        // Cost columns leave room for 4-digit localized USD estimates (`≈ USD1,372.50`) and
+        // recorded costs with unknown-model markers (`USD1,234.50 +?`) on one line.
+        assert!(SESSION_COLUMNS[7].width >= 104.);
+        assert!(SESSION_COLUMNS[8].width >= 108.);
+        // Started splits non-today timestamps onto two lines (`12月25日` over `15:26`), so 66 pt
+        // holds two-digit CJK month/day dates without clipping.
+        assert!(SESSION_COLUMNS[3].width >= 64.);
     }
 
     #[test]

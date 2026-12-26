@@ -321,8 +321,8 @@ fn payload(snap: &Snapshot, stopped: bool, looks: &Looks, animation: Animation) 
             idle: count(SessionStatus::Idle),
         },
         today: Today {
-            tokens: format::tokens(snap.today_tokens.total()),
-            cost: format::approx_cost(snap.today_cost_usd).unwrap_or_else(|| DASH.into()),
+            tokens: format::wire_tokens(snap.today_tokens.total()),
+            cost: format::wire_approx_cost(snap.today_cost_usd).unwrap_or_else(|| DASH.into()),
             cost_note: match snap.today_cost_usd {
                 Reading::Unavailable => "no price for today's models",
                 _ => "estimate, API list prices",
@@ -346,8 +346,8 @@ fn payload(snap: &Snapshot, stopped: bool, looks: &Looks, animation: Animation) 
                 status: s.status.label(),
                 model: s.model.clone().unwrap_or_else(|| DASH.into()),
                 started_at_ms: s.started_at_ms,
-                tokens: format::tokens(s.tokens.total()),
-                cost: format::approx_cost(s.cost_usd).unwrap_or_else(|| DASH.into()),
+                tokens: format::wire_tokens(s.tokens.total()),
+                cost: format::wire_approx_cost(s.cost_usd).unwrap_or_else(|| DASH.into()),
             })
             .collect(),
         limit: crate::menubar::tightest_limit(&snap.limits, snap.taken_at_ms)

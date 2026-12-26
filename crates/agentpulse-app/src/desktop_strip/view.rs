@@ -25,10 +25,10 @@ const LEDGE: f32 = 24.;
 const STUDIO: f32 = 112.;
 const EDGE: f32 = 16.;
 const GAP: f32 = 8.;
-const PILL_W: f32 = 300.;
+const PILL_W: f32 = 348.;
 const PILL_H: f32 = 24.;
-const BOX_W: f32 = 240.;
-const POP_W: f32 = 228.;
+const BOX_W: f32 = 268.;
+const POP_W: f32 = 252.;
 const POP_H: f32 = 70.;
 /// Full mode's server rack, left of the cats.
 const RACK_W: f32 = 28.;
@@ -418,10 +418,11 @@ impl StripView {
         let id = cat.id.clone();
         let (hover_id, click_id) = (id.clone(), id.clone());
         let waiting = cat.pose == Pose::Wait;
+        let sep = rust_i18n::t!("common.list_separator");
         at(b)
             .id(SharedString::from(format!("cat-{id}")))
             .role(Role::Button)
-            .aria_label(format!("{}, {}", cat.name, cat.pose.tag()))
+            .aria_label(format!("{}{sep}{}", cat.name, cat.pose.tag()))
             .cursor_pointer()
             .child(runs_canvas(
                 runs(cat.look, cat.pose, self.frame),
@@ -475,8 +476,8 @@ impl StripView {
         let wait = cats.iter().filter(|c| c.pose == Pose::Wait).count();
         let mut text = format!(
             "{} · {} · {}",
-            rust_i18n::t!("strip.hud_work", count = work),
-            rust_i18n::t!("strip.hud_wait", count = wait),
+            rust_i18n::t!("strip.hud_work", count = format::integer(work as u64)),
+            rust_i18n::t!("strip.hud_wait", count = format::integer(wait as u64)),
             format::tokens(today.tokens)
         );
         if let Some(cost) = &today.cost {
@@ -532,7 +533,7 @@ impl StripView {
                             .text_color(rgb(MUTED))
                             .child(rust_i18n::t!("strip.today").to_string()),
                     )
-                    .child(div().flex_1().px(px(4.)).child(total))
+                    .child(div().flex_1().min_w_0().truncate().px(px(4.)).child(total))
                     .child(
                         button("hud-slim", "[_]", rust_i18n::t!("strip.slim").to_string())
                             .on_click(cx.listener(|v, _, _, cx| {
@@ -585,7 +586,10 @@ impl StripView {
             "strip.cpu_ram",
             cpu = cat
                 .cpu
-                .map_or(format::DASH.to_string(), |c| format!("{c:.0}%")),
+                .map_or(format::DASH.to_string(), |c| format::percent(
+                    f64::from(c),
+                    0
+                )),
             ram = cat.rss.map_or(format::DASH.to_string(), format::bytes)
         )
         .to_string();

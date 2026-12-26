@@ -1,6 +1,6 @@
 //! System language selection and translation catalog checks.
 
-const LOCALES: [&str; 5] = ["en", "zh-Hans", "zh-Hant", "ja", "ms"];
+pub const LOCALES: [&str; 5] = ["en", "zh-Hans", "zh-Hant", "ja", "ms"];
 
 pub fn initialize() {
     let locale = std::env::var("AGENTPULSE_LOCALE")
@@ -8,6 +8,16 @@ pub fn initialize() {
         .filter(|value| LOCALES.contains(&value.as_str()))
         .unwrap_or_else(agentpulse_platform_macos::preferred_locale);
     rust_i18n::set_locale(&locale);
+}
+
+/// Active app locale identifier, normalized to a shipped locale (`"en"` fallback).
+pub fn active_locale() -> String {
+    let current = rust_i18n::locale();
+    if LOCALES.contains(&current.as_ref()) {
+        current.to_owned()
+    } else {
+        "en".into()
+    }
 }
 
 /// Present the platform transport's diagnostic codes in the app's language.
@@ -35,29 +45,84 @@ mod tests {
     // Each catalog uses grouped dotted keys and JSON-quoted YAML scalar values.
     // Parse this deliberately small YAML subset without another dependency.
     fn catalog(source: &str) -> BTreeMap<String, String> {
-        source
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-            .map(|line| {
-                let (key, value) = line.split_once(": ").expect("key: value");
-                (
-                    key.to_string(),
-                    serde_json::from_str(value).expect("quoted YAML scalar"),
-                )
-            })
-            .collect()
+        let mut map = BTreeMap::new();
+        for line in source.lines().filter(|line| !line.trim().is_empty()) {
+            let (key, value) = line.split_once(": ").expect("key: value");
+            let prev = map.insert(
+                key.to_string(),
+                serde_json::from_str(value).expect("quoted YAML scalar"),
+            );
+            assert!(prev.is_none(), "duplicate key: {key}");
+        }
+        map
     }
 
     #[test]
-    fn catalogs_have_matching_keys_and_placeholders() {
-        let catalogs = [
-            include_str!("../locales/en.yml"),
-            include_str!("../locales/zh-Hans.yml"),
-            include_str!("../locales/zh-Hant.yml"),
-            include_str!("../locales/ja.yml"),
-            include_str!("../locales/ms.yml"),
-        ]
-        .map(catalog);
+    fn catalogs_have_matching_keys_placeholders_and_translations() {
+        let named = [
+            ("en", include_str!("../locales/en.yml")),
+            ("zh-Hans", include_str!("../locales/zh-Hans.yml")),
+            ("zh-Hant", include_str!("../locales/zh-Hant.yml")),
+            ("ja", include_str!("../locales/ja.yml")),
+            ("ms", include_str!("../locales/ms.yml")),
+        ];
+        let catalogs: Vec<(&str, BTreeMap<String, String>)> = named
+            .into_iter()
+            .map(|(loc, src)| (loc, catalog(src)))
+            .collect();
+        let english = &catalogs[0].1;
+
+        // Every cat coat, sprint runner, and runner colour must exist in the catalog.
+        for coat in agentpulse_animation::COATS {
+            let key = format!("cats.coat_{}", coat.id.replace('-', "_"));
+            assert!(english.contains_key(&key), "missing coat key: {key}");
+        }
+        for runner in agentpulse_animation::SprintRunner::ALL {
+            let key = format!("settings.runner_{}", runner.id());
+            assert!(english.contains_key(&key), "missing runner key: {key}");
+            for colour in runner.colours() {
+                let ckey = format!("appearance.colour_{}", colour.id);
+                assert!(
+                    english.contains_key(&ckey),
+                    "missing runner colour key: {ckey}"
+                );
+            }
+        }
+
+        // Keys intentionally identical to English in specific locales (brand names,
+        // technical abbreviations, shared Malay loanwords, or placeholder-only templates).
+        let allowed_same = |loc: &str, key: &str| -> bool {
+            if matches!(
+                key,
+                "common.claude_code" | "overview.cpu" | "overview.gpu" | "cleanup.action_name"
+            ) {
+                return true;
+            }
+            match loc {
+                "ja" => key == "strip.tag_sleep",
+                "ms" => matches!(
+                    key,
+                    "cleanup.minutes"
+                        | "cleanup.pressure_normal"
+                        | "common.list_separator"
+                        | "common.model"
+                        | "common.status"
+                        | "format.minutes"
+                        | "format.minutes_seconds"
+                        | "format.seconds"
+                        | "menubar.accessibility"
+                        | "menubar.minutes"
+                        | "menubar.output"
+                        | "overview.ram"
+                        | "strip.cpu_ram"
+                        | "strip.tag_sleep"
+                        | "usage.input"
+                        | "usage.output"
+                ),
+                _ => false,
+            }
+        };
+
         fn arguments(text: &str) -> Vec<&str> {
             let mut args: Vec<_> = text
                 .split("%{")
@@ -67,21 +132,26 @@ mod tests {
             args.sort_unstable();
             args
         }
-        for translated in &catalogs[1..] {
+        for (loc, translated) in &catalogs[1..] {
             assert_eq!(
-                catalogs[0].keys().collect::<Vec<_>>(),
-                translated.keys().collect::<Vec<_>>()
+                english.keys().collect::<Vec<_>>(),
+                translated.keys().collect::<Vec<_>>(),
+                "keys mismatch in {loc}"
             );
-            for (key, english) in &catalogs[0] {
-                assert!(
-                    !translated[key].trim().is_empty(),
-                    "empty translation: {key}"
-                );
+            for (key, en_val) in english {
+                let val = &translated[key];
+                assert!(!val.trim().is_empty(), "empty translation in {loc}: {key}");
                 assert_eq!(
-                    arguments(english),
-                    arguments(&translated[key]),
-                    "arguments: {key}"
+                    arguments(en_val),
+                    arguments(val),
+                    "arguments mismatch in {loc}: {key}"
                 );
+                if val == en_val {
+                    assert!(
+                        allowed_same(loc, key),
+                        "untranslated English copy in {loc}: {key} = {val:?}"
+                    );
+                }
             }
         }
     }
@@ -115,29 +185,150 @@ mod tests {
             }
         }
         let _restore = Restore;
+
+        // Build a representative snapshot to verify both localized Mac UI formatting
+        // and the strictly POSIX v1 widget.json wire contract across every shipped locale.
+        let mut limits = std::collections::BTreeMap::new();
+        limits.insert(
+            agentpulse_core::Provider::ClaudeCode,
+            agentpulse_core::RateLimits {
+                ts_ms: 1_794_535_200_000,
+                plan_type: Some("pro".into()),
+                primary: Some(agentpulse_core::RateWindow {
+                    used_percent: 62.0,
+                    window_minutes: Some(300),
+                    resets_at_s: Some(1_794_540_000),
+                }),
+                secondary: None,
+            },
+        );
+        let snap = crate::collector::Snapshot {
+            taken_at_ms: 1_794_535_200_000,
+            sessions: vec![agentpulse_core::AgentSession {
+                provider: agentpulse_core::Provider::ClaudeCode,
+                session_id: "s1".into(),
+                project_path: Some("/work/demo".into()),
+                model: Some("claude-sonnet-4-5".into()),
+                status: agentpulse_core::SessionStatus::Active,
+                started_at_ms: Some(1_794_534_000_000),
+                last_activity_at_ms: Some(1_794_535_100_000),
+                ended_at_ms: None,
+                active_ms: 60_000,
+                tokens: agentpulse_core::TokenUsage {
+                    output: 1_500,
+                    ..Default::default()
+                },
+                cost_usd: agentpulse_core::Reading::Estimated(1.234),
+                unpriced_events: 0,
+                output_rate: 28.8,
+                process: None,
+                resources: agentpulse_core::Reading::Unavailable,
+                recorded_cost: agentpulse_core::Reading::Unavailable,
+            }],
+            today_tokens: agentpulse_core::TokenUsage {
+                input: 104_000_000,
+                ..Default::default()
+            },
+            today_cost_usd: agentpulse_core::Reading::Estimated(55.554),
+            today_unpriced_events: 0,
+            output_rate: 28.84,
+            rate_history: vec![],
+            agents_cpu_percent: Some(42.0),
+            agents_rss_bytes: Some(1_503_238_554),
+            system_gpu_percent: agentpulse_core::Reading::Unavailable,
+            indexing: false,
+            errors: vec![],
+            usage: None,
+            limits,
+            detail: None,
+            cleanup: Default::default(),
+        };
+
+        let tz = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+        let t_ms = 1_794_535_200_000;
+        let next_day_ms = t_ms + 86_400_000;
+
+        for locale in super::LOCALES {
+            rust_i18n::set_locale(locale);
+            assert_eq!(super::active_locale(), locale);
+
+            // CRITICAL INVARIANT: widget.json / phone wire payload stays strictly v1 POSIX
+            // regardless of active Mac app locale.
+            let wire = crate::widget_export::phone_payload(
+                &snap,
+                &crate::settings::Looks::default(),
+                crate::settings::Animation::default(),
+            );
+            assert_eq!(wire.today.tokens, "104M", "wire tokens in {locale}");
+            assert_eq!(wire.today.cost, "≈ $55.55", "wire cost in {locale}");
+            assert_eq!(
+                wire.today.cost_note, "estimate, API list prices",
+                "wire cost_note in {locale}"
+            );
+            assert_eq!(wire.output_rate, "28.8 tok/s", "wire rate in {locale}");
+            assert_eq!(
+                wire.sessions[0].tokens, "1.5K",
+                "wire session tokens in {locale}"
+            );
+            assert_eq!(
+                wire.sessions[0].cost, "≈ $1.23",
+                "wire session cost in {locale}"
+            );
+            assert_eq!(wire.sessions[0].status, "Active", "wire status in {locale}");
+            assert_eq!(
+                wire.limit.as_ref().unwrap().label,
+                "Claude Code 5h",
+                "wire limit label in {locale}"
+            );
+            assert_eq!(
+                wire.limits[0].label, "Claude Code 5h",
+                "wire limits label in {locale}"
+            );
+            assert_eq!(crate::menubar::short_window(Some(10_080)), "weekly");
+            assert_eq!(crate::menubar::short_window(Some(300)), "5h");
+        }
+
+        // Locale-specific UI display formatting checks.
         rust_i18n::set_locale("ja");
         assert_eq!(crate::format::duration(725_000), "12分05秒");
-        assert_eq!(crate::menubar::short_window(Some(10_080)), "weekly");
-        assert_eq!(crate::menubar::short_window(Some(300)), "5h");
+        assert_eq!(crate::format::tokens(104_000_000), "1.04億");
+        assert_eq!(crate::format::cost(1234.5), "$1,234.50");
+        assert_eq!(
+            crate::format::start_time_in(t_ms, next_day_ms, &tz, "ja"),
+            "11月13日 10:00"
+        );
+        assert_eq!(crate::format::iso_date("2026-11-01"), "2026/11/01");
         assert_eq!(
             super::network_error("network error: timed out".into()),
             "ネットワークエラー：タイムアウトしました"
         );
         assert_eq!(rust_i18n::t!("overview.title"), "概要");
-        let date = chrono::DateTime::from_timestamp(1_794_535_200, 0).unwrap();
-        assert_eq!(
-            date.format(&rust_i18n::t!("format.date")).to_string(),
-            "11月13日 02:00"
-        );
-        assert_eq!(
-            crate::format::start_time(1_794_535_200_000, 1_794_621_600_000),
-            date.with_timezone(&chrono::Local)
-                .format("%-m月%-d日 %H:%M")
-                .to_string()
-        );
+
+        rust_i18n::set_locale("zh-Hans");
+        assert_eq!(crate::format::tokens(104_000_000), "1.04亿");
+        assert_eq!(crate::format::cost(55.554), "US$55.55");
+        assert_eq!(crate::format::iso_date("2026-11-01"), "2026年11月1日");
+        assert_eq!(rust_i18n::t!("overview.title"), "概览");
+
+        rust_i18n::set_locale("zh-Hant");
+        assert_eq!(crate::format::tokens(104_000_000), "1.04億");
+        assert_eq!(crate::format::cost(55.554), "US$55.55");
+        assert_eq!(crate::format::iso_date("2026-11-01"), "2026年11月1日");
+        assert_eq!(rust_i18n::t!("overview.title"), "總覽");
+
         rust_i18n::set_locale("ms");
+        assert_eq!(crate::format::tokens(104_000_000), "104J");
+        assert_eq!(crate::format::cost(55.554), "USD55.55");
+        assert_eq!(
+            crate::format::start_time_in(t_ms, next_day_ms, &tz, "ms"),
+            "13 Nov 10:00"
+        );
+        assert_eq!(crate::format::iso_date("2026-11-01"), "1 Nov 2026");
         assert_eq!(rust_i18n::t!("overview.title"), "Ringkasan");
+
         rust_i18n::set_locale("unavailable-language");
+        assert_eq!(super::active_locale(), "en");
+        assert_eq!(crate::format::cost(55.554), "$55.55");
         assert_eq!(rust_i18n::t!("overview.title"), "Overview");
     }
 }
