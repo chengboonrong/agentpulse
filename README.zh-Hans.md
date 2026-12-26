@@ -7,7 +7,7 @@
 
 # AgentPulse
 
-[English](README.md) · 简体中文 · [AgentPulse 中文官网](https://agentpulse.snitco.com/zh/)
+[English](README.md) · 简体中文 · [繁體中文](README.zh-Hant.md) · [日本語](README.ja.md) · [Bahasa Melayu](README.ms.md) · [AgentPulse 中文官网](https://agentpulse.snitco.com/zh/)
 
 AgentPulse 是一款原生 macOS 应用，让你一眼看出 Mac 上的 AI 编程助手正在做什么。
 每个会话都有一只像素猫，动作随助手的工作状态变化。你还可以查看 Token 用量、预估费用、运行时长以及 CPU 和内存占用。

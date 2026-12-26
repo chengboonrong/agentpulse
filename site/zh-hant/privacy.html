@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentPulse 隱私權政策</title>
+<meta name="description" content="了解 Mac、iPhone、iPad、Apple Watch 與 Android 版 AgentPulse 讀取哪些資料，以及資料的存放與傳輸方式。">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://agentpulse.snitco.com/zh-hant/privacy.html">
+<link rel="alternate" hreflang="en" href="https://agentpulse.snitco.com/privacy.html">
+<link rel="alternate" hreflang="zh-Hans" href="https://agentpulse.snitco.com/zh/privacy.html">
+<link rel="alternate" hreflang="zh-Hant" href="https://agentpulse.snitco.com/zh-hant/privacy.html">
+<link rel="alternate" hreflang="ja" href="https://agentpulse.snitco.com/ja/privacy.html">
+<link rel="alternate" hreflang="ms" href="https://agentpulse.snitco.com/ms/privacy.html">
+<link rel="alternate" hreflang="x-default" href="https://agentpulse.snitco.com/privacy.html">
+<link rel="icon" href="../img/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<main>
+<section class="policy-intro" aria-labelledby="privacy-h">
+  <nav class="language" aria-label="語言">
+    <a href="../privacy.html" hreflang="en" lang="en">English</a>
+    <a href="../zh/privacy.html" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+    <span aria-current="page">繁體中文</span>
+    <a href="../ja/privacy.html" hreflang="ja" lang="ja">日本語</a>
+    <a href="../ms/privacy.html" hreflang="ms" lang="ms">Bahasa Melayu</a>
+  </nav>
+  <h1 id="privacy-h">隱私權政策</h1>
+  <p>最後更新於 2026 年 12 月 1 日。本政策涵蓋 Mac、iPhone、iPad、Apple Watch 以及 Android 手機與平板電腦上的 AgentPulse。</p>
+  <p>AgentPulse 不收集任何個人資料。不需要帳號，沒有數據分析、沒有廣告、沒有追蹤，也不會回報當機紀錄。開發者不會收到來自你裝置的任何資料。</p>
+</section>
+
+<section aria-labelledby="mac-h">
+  <h2 id="mac-h">在你的 Mac 上</h2>
+  <p>Mac 版應用程式會讀取本機上 AI 程式設計代理程式的工作階段檔案與系統程序表，以顯示狀態、Token 數量、預估費用、CPU 與記憶體用量。它僅讀取中繼資料，絕不讀取你的提示詞、程式碼或回覆。讀取到的資料皆保留在你的 Mac 上。</p>
+  <p>它唯一會自動發起的網路請求是更新檢查，向 GitHub 查詢公開的 AgentPulse 版本清單。你可以在「設定」中將其關閉。此請求適用 GitHub 的<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">隱私權聲明</a>。</p>
+</section>
+
+<section aria-labelledby="phone-h">
+  <h2 id="phone-h">手機、平板電腦與中繼</h2>
+  <p>在你用手機掃描 Mac 版應用程式顯示的 QR 碼完成配對前，沒有任何資料會離開你的 Mac 傳往手機。配對後，Mac 會向手機傳送精簡摘要：執行中的工作階段（最多五個，僅含各專案的資料夾名稱，不含路徑）、今日 Token 與預估費用，以及哪些代理程式正在等你。</p>
+  <p>這份摘要會透過 AgentPulse 中繼（relay.snitco.com，執行於 Cloudflare Workers）傳輸，或當兩台裝置位於同一區域網路時直接傳輸。所有內容皆使用在你的裝置上建立並保管的金鑰進行端對端加密：Apple 裝置保存在鑰匙圈中，Android 則以存放於 Android Keystore 的金鑰加密後保存；中繼無法讀取其內容。針對每組配對，中繼僅儲存以下資訊：</p>
+  <ul>
+    <li>隨機產生的配對 ID，以及兩台裝置中繼權杖的雜湊值；</li>
+    <li>來自 Mac 的最新一則加密訊息，以及來自手機的少量加密訊息；</li>
+    <li>配對的建立時間與最後使用時間。</li>
+  </ul>
+  <p>在任一裝置上移除配對會立即將其從中繼刪除。連續 30 天未使用的配對會自動刪除。Cloudflare 可能會依其<a href="https://www.cloudflare.com/privacypolicy/">隱私權政策</a>保留包含 IP 位址等資訊的標準請求紀錄。</p>
+  <p>iPhone、iPad 與 Android 版應用程式僅在掃描配對 QR 碼時使用相機，不會儲存或傳送相機拍攝的任何內容。</p>
+  <p>你也可以自行架設中繼：中繼是開放原始碼的，其位址可在設定中更改。</p>
+  <p>如果你在 Apple Watch 上使用 AgentPulse，iPhone 會透過 Apple 的 Watch Connectivity 將第一台已配對 Mac 的名稱與最新狀態摘要傳送給手錶。手錶會儲存最新摘要供應用程式與小工具使用。中繼請求由 iPhone 處理，配對金鑰也保存在 iPhone 上。</p>
+</section>
+
+<section aria-labelledby="contact-h">
+  <h2 id="contact-h">變更與聯絡方式</h2>
+  <p>本政策若有變更，將會在此頁面以新日期公布。AgentPulse 為開放原始碼軟體，你可以直接檢視其<a href="https://github.com/chengboonrong/agentpulse">原始碼</a>確認實際行為。如有疑問，歡迎<a href="https://github.com/chengboonrong/agentpulse/issues">在 GitHub 開立 Issue</a>。</p>
+</section>
+</main>
+
+<footer>
+  <nav aria-label="專案連結">
+    <a href="./">AgentPulse</a>
+    <a href="https://github.com/chengboonrong/agentpulse">原始碼</a>
+    <a href="https://github.com/chengboonrong/agentpulse/issues">問題回報</a>
+  </nav>
+</footer>
+</body>
+</html>

@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentPulse | Mac 上的 AI 程式設計代理程式監控工具</title>
+<meta name="description" content="使用 AgentPulse 在 Mac 上即時查看 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的工作階段狀態、Token 用量和預估費用。免費開源，在本機執行。">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://agentpulse.snitco.com/zh-hant/">
+<link rel="alternate" hreflang="en" href="https://agentpulse.snitco.com/">
+<link rel="alternate" hreflang="zh-Hans" href="https://agentpulse.snitco.com/zh/">
+<link rel="alternate" hreflang="zh-Hant" href="https://agentpulse.snitco.com/zh-hant/">
+<link rel="alternate" hreflang="ja" href="https://agentpulse.snitco.com/ja/">
+<link rel="alternate" hreflang="ms" href="https://agentpulse.snitco.com/ms/">
+<link rel="alternate" hreflang="x-default" href="https://agentpulse.snitco.com/">
+<link rel="icon" href="../img/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
+<link rel="stylesheet" href="../style.css">
+<script defer src="../install.js"></script>
+<meta property="og:type" content="website">
+<meta property="og:title" content="AgentPulse | Mac 上的 AI 程式設計代理程式監控工具">
+<meta property="og:description" content="使用 AgentPulse 在 Mac 上即時查看 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的工作階段狀態、Token 用量和預估費用。免費開源，在本機執行。">
+<meta property="og:url" content="https://agentpulse.snitco.com/zh-hant/">
+<meta property="og:image" content="https://agentpulse.snitco.com/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="AgentPulse 應用程式圖示、奔跑中的像素貓，以及「Watch your agents work」標語">
+<meta name="twitter:card" content="summary_large_image">
+<script defer src="../demo.js"></script>
+</head>
+<body>
+<header class="hero">
+  <nav class="language" aria-label="語言">
+    <a href="../" hreflang="en" lang="en">English</a>
+    <a href="../zh/" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+    <span aria-current="page">繁體中文</span>
+    <a href="../ja/" hreflang="ja" lang="ja">日本語</a>
+    <a href="../ms/" hreflang="ms" lang="ms">Bahasa Melayu</a>
+  </nav>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../img/icon-dark.png">
+    <img class="icon" src="../img/icon-light.png" width="96" height="96" alt="AgentPulse 圖示，一隻從下方探出頭的像素貓">
+  </picture>
+  <h1>在 Mac 上即時查看 AI 程式設計代理程式</h1>
+  <p class="lede">AgentPulse 為每個工作階段配了一隻像素貓。誰在忙碌，誰在等你，一眼就能看出來。還能查看 Token 用量、預估費用，以及可取得的 CPU 和記憶體用量。支援 <strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>OpenCode</strong>、<strong>Grok CLI</strong>、<strong>Qwen Code</strong> 和 <strong>Gemini CLI</strong>。</p>
+  <div class="install-command" role="group" aria-label="在終端機中安裝">
+    <pre><code id="install-command">curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &amp;&amp;
+  sh install-agentpulse.sh</code></pre>
+    <button id="copy-install" type="button" hidden>複製</button>
+  </div>
+  <p id="install-copy-status" class="visually-hidden" role="status"></p>
+  <div class="install-options">
+    <a class="download" href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">下載 Mac 版</a>
+    <a class="watch" href="../video/agentpulse-en.mp4" aria-haspopup="dialog">觀看示範（24 秒，英文）</a>
+    <a href="https://github.com/chengboonrong/agentpulse#homebrew">Homebrew</a>
+    <a href="https://github.com/chengboonrong/agentpulse#build-from-source">從原始碼建置</a>
+  </div>
+  <p class="fine">免費開源 · 適用於搭載 Apple 晶片的 Mac · macOS 14 或以上版本 · 已簽署並通過 Apple 公證</p>
+  <p class="honest">無需帳號或 API 金鑰。僅讀取中繼資料，絕不讀取提示詞、程式碼或回覆。</p>
+
+  <div class="window">
+    <div class="track">
+      <picture class="runner">
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-still.png">
+        <img class="sprite" src="../img/cat-running.png" width="256" height="128" alt="一隻橘色像素貓沿著視窗頂部奔跑">
+      </picture>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/dark-overview.webp 1x, ../img/dark-overview@2x.webp 2x">
+      <img class="shot" src="../img/light-overview.webp" srcset="../img/light-overview.webp 1x, ../img/light-overview@2x.webp 2x" width="1120" height="720" alt="總覽中，agentpulse 專案正在等你，另有兩個代理程式在工作，一個閒置。下方顯示今日用量與工作階段卡片。">
+    </picture>
+  </div>
+</header>
+
+<dialog id="demo" aria-labelledby="demo-title" aria-describedby="demo-summary">
+  <form method="dialog">
+    <strong id="demo-title">Mac 版 AgentPulse</strong>
+    <button type="submit" autofocus>關閉</button>
+  </form>
+  <video controls playsinline preload="none" width="1920" height="1080"
+         src="../video/agentpulse-en.mp4" poster="../video/agentpulse-en.png" aria-labelledby="demo-title"></video>
+  <p class="visually-hidden" id="demo-summary">當 Claude Code 等待你回應時，像素貓停下腳步。影片以範例資料展示工作階段的 Token 用量、預估費用與近 30 天的費用總計。僅有配樂和音效，沒有旁白。</p>
+</dialog>
+
+<main>
+<section id="cats" aria-labelledby="cats-h">
+  <h2 id="cats-h">一個工作階段，一隻貓</h2>
+  <p class="intro">貓咪的動作跟著代理程式的實際狀態變化。看一眼，就知道它正在做什麼。</p>
+  <ul class="tiles">
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-windup-still.png">
+        <img class="sprite" src="../img/cat-windup.png" width="256" height="128" loading="lazy" alt="一隻橘色像素貓蹲下準備起跑">
+      </picture>
+      <strong>蓄力</strong> 即將加速
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-still.png">
+        <img class="sprite" src="../img/cat-running.png" width="256" height="128" loading="lazy" alt="一隻橘色像素貓正在奔跑">
+      </picture>
+      <strong>跑步</strong> 工作中
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-sprinting-still.png">
+        <img class="sprite" src="../img/cat-sprinting.png" width="256" height="128" loading="lazy" alt="一隻橘色像素貓全速衝刺">
+      </picture>
+      <strong>衝刺</strong> 大量輸出
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-skid-still.png">
+        <img class="sprite" src="../img/cat-skid.png" width="256" height="128" loading="lazy" alt="一隻橘色像素貓煞車停下">
+      </picture>
+      <strong>急停</strong> 剛剛停下
+    </li>
+  </ul>
+  <h3>衝刺角色</h3>
+  <ul class="tiles">
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/dog-sprinting-still.png">
+        <img class="sprite" src="../img/dog-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>狗</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/rabbit-sprinting-still.png">
+        <img class="sprite" src="../img/rabbit-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>兔子</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/bicycle-sprinting-still.png">
+        <img class="sprite" src="../img/bicycle-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>自行車</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/motorbike-sprinting-still.png">
+        <img class="sprite" src="../img/motorbike-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>摩托車</strong>
+    </li>
+  </ul>
+  <figure>
+    <img class="shot" src="../img/dark-cats.webp" srcset="../img/dark-cats.webp 1x, ../img/dark-cats@2x.webp 2x" width="1120" height="720" loading="lazy" alt="深色模式下的外觀設定，展示衝刺角色選項，以及在夜空下坐著與奔跑的橘色虎斑貓。">
+    <figcaption><strong>外觀。</strong>挑選衝刺角色，並從 47 種毛色與 7 種眼睛顏色中自由搭配，讓每個代理程式都有專屬造型。貓咪閒置時坐著，等你時四處張望，工作時奔跑，大量輸出時衝刺。</figcaption>
+  </figure>
+</section>
+
+<section id="answers" aria-labelledby="answers-h">
+  <h2 id="answers-h" class="visually-hidden">三個常見問題</h2>
+  <div class="row">
+    <div>
+      <h3>有哪個專案卡住了嗎？</h3>
+      <p><strong>代理程式清單。</strong>對話氣泡會顯示等待你回應的專案名稱，該工作階段卡片會移到最前面並加上金色邊框。每張卡片都列出工作階段狀態、Token 用量與費用。≈ 符號代表預估值。</p>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/dark-overview.webp 1x, ../img/dark-overview@2x.webp 2x">
+      <img class="shot" src="../img/light-overview.webp" srcset="../img/light-overview.webp 1x, ../img/light-overview@2x.webp 2x" width="1120" height="720" loading="lazy" alt="第一張工作階段卡片以金色標示「等待你」，下一張以綠點標示「工作中」。">
+    </picture>
+  </div>
+  <div class="row">
+    <div>
+      <h3>費用花在哪裡？</h3>
+      <p><strong>用量。</strong>依代理程式查看近 30 天的每日預估費用、快取節省的費用，以及今天的工作階段時間軸。沒有已儲存資料的日期會顯示為空缺，絕不記為零。</p>
+    </div>
+    <img class="shot" src="../img/light-usage.webp" srcset="../img/light-usage.webp 1x, ../img/light-usage@2x.webp 2x" width="1120" height="720" loading="lazy" alt="用量畫面：近 30 天的每日預估費用依 Claude Code 和 Codex 分色長條呈現，無已儲存資料的日期以虛線留空，下方為快取效率卡片。">
+  </div>
+  <div class="row">
+    <div>
+      <h3>它跑得有多吃力？</h3>
+      <p><strong>工作階段詳情。</strong>開啟任意工作階段，即可查看每次請求的上下文大小、累計預估費用，以及 CPU 和記憶體用量。</p>
+    </div>
+    <img class="shot" src="../img/light-detail.webp" srcset="../img/light-detail.webp 1x, ../img/light-detail@2x.webp 2x" width="1120" height="720" loading="lazy" alt="agentpulse 工作階段顯示 40 次請求的上下文大小，累計預估費用為 $4.10。">
+  </div>
+  <p class="note">以上畫面由 Mac 版的截圖模式產生，使用 Claude Code 與 Codex 的範例工作階段。</p>
+</section>
+
+<section id="menubar" aria-labelledby="menubar-h">
+  <h2 id="menubar-h">關閉視窗，貓咪仍留在選單列</h2>
+  <ul class="menubar">
+    <li><img src="../img/menubar-sleeping.png" width="72" height="80" loading="lazy" alt="淺色與深色選單列中熟睡的貓咪"></li>
+    <li><img src="../img/menubar-lookingaround.png" width="72" height="80" loading="lazy" alt="選單列中四處張望的貓咪"></li>
+    <li><img src="../img/menubar-running.png" width="72" height="80" loading="lazy" alt="選單列中奔跑的貓咪"></li>
+  </ul>
+  <p class="intro">選單列會顯示活躍代理程式數量，旁邊的貓咪反映整體活動狀態。桌面小工具也會顯示今日數據。</p>
+  <div class="widgets">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/widget-small-dark.webp">
+      <img src="../img/widget-small-light.webp" width="170" height="170" loading="lazy" alt="顯示今日數據的小型桌面小工具">
+    </picture>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/widget-medium-dark.webp">
+      <img src="../img/widget-medium-light.webp" width="364" height="170" loading="lazy" alt="顯示今日數據的中型桌面小工具">
+    </picture>
+  </div>
+</section>
+
+<section id="strip" aria-labelledby="strip-h">
+  <h2 id="strip-h">或讓牠們直接在桌面上工作</h2>
+  <p class="intro">開啟 8 位元像素風桌面條，每個執行中的代理程式都會在 Dock 上方擁有一張書桌：工作時打字、大量輸出時衝刺、等你時提醒，或閒置時睡覺。將游標移到貓咪上即可查看專案、模型、Token 與費用。點按空白天空處會穿透到下方視窗。</p>
+  <img class="strip-shot" src="../img/strip-full.webp" srcset="../img/strip-full.webp 1x, ../img/strip-full@2x.webp 2x" width="640" height="176" loading="lazy" alt="完整版桌面條：四隻像素貓坐在磚牆書桌前，分別在打字、衝刺、冒出粉紅驚嘆號等待與睡覺，第一隻貓上方彈出專案、模型、412K Token 與預估 $1.84 的資訊。">
+</section>
+
+<section id="iphone" aria-labelledby="iphone-h">
+  <h2 id="iphone-h">離開座位，手機依然掌握進度</h2>
+  <p class="intro">使用 iPhone 或 iPad 掃描 Mac 版顯示的 QR 碼即可完成配對，隨時查看哪個代理程式正在等你、哪些仍在工作，以及今日預估費用。</p>
+  <ul class="facts">
+    <li><strong>需要你回應的優先顯示</strong> 等待你答覆的工作階段會置頂標示。</li>
+    <li><strong>連接多台 Mac</strong> 可依需求配對多台 Mac 並隨時切換。主畫面小工具會顯示最新狀態。</li>
+    <li><strong>端對端加密</strong> 在同一網路下手機會直接連線到 Mac；外出時則透過只看得到密文的中繼轉送。</li>
+  </ul>
+  <div class="devices">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/iphone-mac-dark.webp">
+      <img class="device" src="../img/iphone-mac-light.webp" width="220" height="478" loading="lazy" alt="iPhone 上的 AgentPulse：顯示名為 Studio 的 Mac 與其貓咪、各狀態代理程式數量，以及每個工作階段的 Token 與預估費用。">
+    </picture>
+    <img class="device" src="../img/iphone-macs.webp" width="220" height="478" loading="lazy" alt="iPhone 上的 AgentPulse：已配對 Mac 清單，列出各自的代理程式數量與上次更新時間。">
+    <picture class="ipad">
+      <source media="(prefers-color-scheme: dark)" srcset="../img/ipad-session-dark.webp">
+      <img class="device" src="../img/ipad-session-light.webp" width="360" height="480" loading="lazy" alt="iPad 上的 AgentPulse：並排顯示工作階段清單與單一工作階段詳情，包含狀態、模型、執行時間、Token 與預估費用。">
+    </picture>
+  </div>
+  <p class="store">
+    <a class="appstore" href="https://apps.apple.com/app/agentpulse/id6835137307">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="../img/app-store-badge-white.svg">
+        <img src="../img/app-store-badge-black.svg" width="144" height="48" alt="在 App Store 下載">
+      </picture>
+    </a>
+    <span>需搭配 Mac 版 AgentPulse 使用。無需帳號，也不需登入。</span>
+  </p>
+</section>
+
+<section id="private" aria-labelledby="private-h">
+  <h2 id="private-h">你的提示詞絕不離開 Mac，AgentPulse 也從不讀取</h2>
+  <ul class="facts">
+    <li><strong>無需帳號或 API 金鑰</strong> 安裝後開啟即可使用，不需要登入。</li>
+    <li><strong>僅讀取中繼資料</strong> 絕不讀取、儲存或顯示提示詞、程式碼與回覆。</li>
+    <li><strong>僅有一項自動網路請求</strong> 自動檢查更新會向 GitHub 查詢公開的版本清單，可在設定中關閉。</li>
+    <li><strong>低於單一 CPU 核心的 2%</strong> 實測同時執行三個代理程式時，收集器僅佔用單核心的 1.05% 與 13 MB 記憶體；啟用 Codex 轉接器時為 1.56%。</li>
+    <li><strong>數字經過核對</strong> 在每一場抽查的工作階段中，Token 總數皆與獨立計算結果完全一致。</li>
+    <li><strong>開放原始碼</strong> 採用 MIT 或 Apache 2.0 授權。<a href="https://github.com/chengboonrong/agentpulse">在 GitHub 檢視每一行程式碼</a>。</li>
+  </ul>
+
+  <h3 id="reads">它讀取什麼，以及每項數字有多準確</h3>
+  <p>AgentPulse 在 Mac 上讀取各代理程式自身的紀錄檔與系統程序表。每項數據都會標註是實測還是估算，任何無法取得的數據皆顯示為無法取得，絕不記為零。</p>
+  <div class="table">
+  <table>
+    <thead><tr><th scope="col">指標</th><th scope="col">可靠度</th><th scope="col">來源</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Token、模型、開始與最後活動時間</th><td><span class="tag measured">實測</span></td><td>代理程式自身的用量紀錄。</td></tr>
+      <tr><th scope="row">工作中、等待你、閒置</th><td><span class="tag measured">實測</span></td><td>代理程式自身的工作階段狀態。Codex CLI、OpenCode、Qwen Code 與 Gemini CLI 不記錄等待回應狀態，因此其工作階段不會顯示為等待你。</td></tr>
+      <tr><th scope="row">各工作階段的 CPU 與記憶體</th><td><span class="tag measured">實測</span></td><td>macOS 程序表。</td></tr>
+      <tr><th scope="row">Claude Code 與 Codex CLI 費用</th><td><span class="tag estimated">估算</span></td><td>Token × API 牌價，可自行編輯價格表。不反映訂閱方案。</td></tr>
+      <tr><th scope="row">OpenCode 與 Grok CLI 費用</th><td><span class="tag measured">已記錄</span></td><td>優先採用代理程式記錄的每次回覆費用；未記錄時依牌價估算。</td></tr>
+      <tr><th scope="row">方案用量上限</th><td><span class="tag measured">Codex 與 Claude Code</span></td><td>Codex 使用自身紀錄。Claude Code 需依 README 自行新增狀態列命令才會提供上限資料。</td></tr>
+      <tr><th scope="row">活躍時間</th><td><span class="tag estimated">估算</span></td><td>計算相鄰紀錄之間不超過 60 秒的區間。</td></tr>
+      <tr><th scope="row">單一代理程式的 GPU 用量</th><td><span class="tag unavailable">無法取得</span></td><td>macOS 沒有公開的量測方式，因此改為顯示整台 Mac 的 GPU 用量。</td></tr>
+      <tr><th scope="row">提示詞、程式碼、回覆</th><td><span class="tag unavailable">從不讀取</span></td><td>僅保留上表所列中繼資料欄位，絕不儲存或顯示內容。</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="more">各代理程式的完整方法說明見<a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/telemetry-spec.md">遙測規格（英文）</a>。</p>
+
+  <h3 id="privacy">隱私權</h3>
+  <p>AgentPulse 讀取的所有資料都留在你的 Mac 上，絕不讀取或儲存提示詞、回覆或檔案內容。</p>
+  <p>在未配對手機時，它自行發起的網路請求僅有更新檢查：每 2 小時向 GitHub 查詢一次公開的 AgentPulse 版本清單。此請求不附帶 Cookie、識別碼或任何關於你與代理程式的資訊；與一般連線一樣，GitHub 會看到你的 IP 位址。你可在「設定」中關閉自動檢查更新。</p>
+  <p>與 iPhone 和 iPad 版 AgentPulse 配對完全由你決定。配對前，不會傳送任何資料。</p>
+  <p>本頁面不設定 Cookie，也不從外部載入任何資源。</p>
+</section>
+
+<section id="agents" aria-labelledby="agents-h">
+  <h2 id="agents-h">支援你正在使用的代理程式</h2>
+  <ul class="pills">
+    <li>Claude Code</li>
+    <li>Codex CLI</li>
+    <li>OpenCode</li>
+    <li>Grok CLI</li>
+    <li>Qwen Code</li>
+    <li>Gemini CLI</li>
+  </ul>
+  <p class="intro">包含子代理程式。無需在各代理程式中額外安裝或設定任何項目。</p>
+</section>
+
+<section id="download" aria-labelledby="download-h">
+  <div class="cta">
+    <h2 id="download-h">一分鐘即可開始體驗</h2>
+    <a class="download" href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">下載 AgentPulse</a>
+    <p class="fine">已由 Apple 簽署與公證 · 搭載 Apple 晶片的 Mac · macOS 14 或以上版本 · <a href="https://github.com/chengboonrong/agentpulse/releases/latest">版本說明</a> · <a href="https://github.com/chengboonrong/agentpulse/releases">所有版本</a></p>
+  </div>
+  <div class="cols">
+    <div>
+      <h3 id="install">安裝方式</h3>
+      <ol>
+        <li><a href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">下載 DMG</a>，開啟後將 AgentPulse 拖移到「應用程式」資料夾。</li>
+        <li>開啟 AgentPulse，選單列會出現一隻貓；關閉視窗後，它仍會在選單列持續執行。</li>
+        <li>更新方式：它會向 GitHub 檢查新版本並顯示通知。在你按下「安裝更新」前不會安裝任何內容，且僅在簽章驗證通過時才會安裝。</li>
+      </ol>
+      <p><a href="https://github.com/chengboonrong/agentpulse#install">使用終端機或 Homebrew 安裝</a>，或<a href="https://github.com/chengboonrong/agentpulse#build-from-source">從原始碼建置</a>。</p>
+      <p>Mac 版刻意未上架 App Store：App Store 沙盒會阻止它讀取其他應用程式的工作階段檔案與系統程序表。</p>
+      <h3 id="requirements">系統需求</h3>
+      <ul>
+        <li>搭載 Apple 晶片的 Mac，執行 macOS 14 或以上版本。</li>
+        <li>同一台 Mac 上至少安裝 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 或 Gemini CLI 其中之一。</li>
+      </ul>
+    </div>
+    <div class="faq">
+      <h3 id="faq">常見問題</h3>
+      <details>
+        <summary>支援 Intel 處理器的 Mac 嗎？</summary>
+        <p>目前尚未支援，需要搭載 Apple 晶片的 Mac。</p>
+      </details>
+      <details>
+        <summary>顯示的費用準確嗎？</summary>
+        <p>不完全準確。Claude Code 和 Codex CLI 的費用是依 API 牌價估算，應用程式都會標明；OpenCode 和 Grok CLI 則會記錄各自的費用。</p>
+      </details>
+      <details>
+        <summary>更新如何運作？</summary>
+        <p>它會向 GitHub 檢查新版本並顯示通知。在你按下「安裝更新」前不會安裝任何內容，且僅在簽章驗證通過時才會安裝。</p>
+      </details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <nav aria-label="專案連結">
+    <a href="https://github.com/chengboonrong/agentpulse">原始碼</a>
+    <a href="https://github.com/chengboonrong/agentpulse/releases">發行版本</a>
+    <a href="https://github.com/chengboonrong/agentpulse/issues">問題回報</a>
+    <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/roadmap.md">開發路線圖</a>
+    <a href="privacy.html">隱私權政策</a>
+  </nav>
+  <p>依 <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> 或 <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a> 授權釋出。與 Anthropic、OpenAI、OpenCode、xAI 或 Google 無關聯。</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dasar privasi AgentPulse</title>
+<meta name="description" content="Perkara yang dikumpulkan oleh AgentPulse untuk Mac, iPhone, iPad, Apple Watch dan Android, serta ke mana ia dihantar.">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://agentpulse.snitco.com/ms/privacy.html">
+<link rel="alternate" hreflang="en" href="https://agentpulse.snitco.com/privacy.html">
+<link rel="alternate" hreflang="zh-Hans" href="https://agentpulse.snitco.com/zh/privacy.html">
+<link rel="alternate" hreflang="zh-Hant" href="https://agentpulse.snitco.com/zh-hant/privacy.html">
+<link rel="alternate" hreflang="ja" href="https://agentpulse.snitco.com/ja/privacy.html">
+<link rel="alternate" hreflang="ms" href="https://agentpulse.snitco.com/ms/privacy.html">
+<link rel="alternate" hreflang="x-default" href="https://agentpulse.snitco.com/privacy.html">
+<link rel="icon" href="../img/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<main>
+<section class="policy-intro" aria-labelledby="privacy-h">
+  <nav class="language" aria-label="Bahasa">
+    <a href="../privacy.html" hreflang="en" lang="en">English</a>
+    <a href="../zh/privacy.html" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+    <a href="../zh-hant/privacy.html" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+    <a href="../ja/privacy.html" hreflang="ja" lang="ja">日本語</a>
+    <span aria-current="page">Bahasa Melayu</span>
+  </nav>
+  <h1 id="privacy-h">Dasar privasi</h1>
+  <p>Dikemas kini terakhir pada 1 Disember 2026. Dasar ini meliputi AgentPulse untuk Mac, iPhone, iPad, Apple Watch serta telefon dan tablet Android.</p>
+  <p>AgentPulse tidak mengumpul sebarang data peribadi. Tiada akaun, tiada analitik, tiada pengiklanan, tiada penjejakan dan tiada pelaporan ranap. Pembangun tidak menerima apa-apa daripada peranti anda.</p>
+</section>
+
+<section aria-labelledby="mac-h">
+  <h2 id="mac-h">Pada Mac anda</h2>
+  <p>Aplikasi Mac membaca fail sesi ejen pengekodan AI dan jadual proses sistem pada Mac anda untuk memaparkan status, kiraan token, anggaran kos, CPU dan memori. Ia hanya membaca metadata: bukan prom, kod atau respons anda. Semua yang dibaca kekal pada Mac anda.</p>
+  <p>Satu-satunya permintaan rangkaian automatiknya ialah semakan kemas kini yang meminta senarai keluaran awam AgentPulse daripada GitHub. Anda boleh mematikannya dalam Tetapan. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">Pernyataan privasi GitHub</a> terpakai bagi permintaan tersebut.</p>
+</section>
+
+<section aria-labelledby="phone-h">
+  <h2 id="phone-h">Telefon, tablet dan geganti</h2>
+  <p>Tiada apa-apa meninggalkan Mac anda ke telefon sehinggalah anda memasangkannya dengan mengimbas kod QR yang dipaparkan oleh aplikasi Mac. Selepas itu, Mac menghantar ringkasan kecil kepada telefon: sesi langsung (paling banyak lima, hanya nama folder setiap projek tanpa laluan), token dan anggaran kos hari ini, serta ejen yang sedang menunggu anda.</p>
+  <p>Ringkasan tersebut melalui geganti AgentPulse (relay.snitco.com, Cloudflare Worker) atau dihantar terus melalui rangkaian setempat apabila kedua-dua peranti berada pada rangkaian yang sama. Semuanya disulitkan hujung ke hujung dengan kunci yang dijana dan disimpan pada peranti anda: dalam Keychain pada peranti Apple, dan pada Android disulitkan dengan kunci dalam Android Keystore; geganti tidak dapat membacanya. Bagi setiap pasangan, geganti hanya menyimpan:</p>
+  <ul>
+    <li>ID pasangan rawak dan cincangan token geganti kedua-dua peranti;</li>
+    <li>mesej tersulit terkini daripada Mac dan beberapa mesej tersulit daripada telefon;</li>
+    <li>masa pasangan dicipta dan kali terakhir digunakan.</li>
+  </ul>
+  <p>Mengalih keluar pasangan pada mana-mana peranti akan memadamkannya daripada geganti serta-merta. Pasangan yang tidak digunakan selama 30 hari dipadamkan secara automatik. Cloudflare mungkin menyimpan log permintaan piawai seperti alamat IP, seperti yang diterangkan dalam <a href="https://www.cloudflare.com/privacypolicy/">dasar privasinya</a>.</p>
+  <p>Aplikasi iPhone, iPad dan Android hanya menggunakan kamera untuk mengimbas kod QR berpasangan. Tiada apa-apa daripada kamera yang disimpan atau dihantar.</p>
+  <p>Anda juga boleh menjalankan geganti anda sendiri: ia sumber terbuka dan alamatnya boleh ditetapkan dalam Tetapan.</p>
+  <p>Jika anda menggunakan AgentPulse pada Apple Watch, iPhone menghantar nama Mac berpasangan pertama dan ringkasan status terkini ke jam tangan melalui Watch Connectivity Apple. Jam tangan menyimpan ringkasan terkini untuk aplikasi dan widget. iPhone mengendalikan permintaan geganti dan menyimpan kunci pasangan.</p>
+</section>
+
+<section aria-labelledby="contact-h">
+  <h2 id="contact-h">Perubahan dan hubungan</h2>
+  <p>Perubahan pada dasar ini dipaparkan pada halaman ini dengan tarikh baharu. AgentPulse ialah sumber terbuka, jadi anda boleh menyemak tindakan sebenarnya dalam <a href="https://github.com/chengboonrong/agentpulse">kod sumbernya</a>. Sebarang soalan: <a href="https://github.com/chengboonrong/agentpulse/issues">buka isu di GitHub</a>.</p>
+</section>
+</main>
+
+<footer>
+  <nav aria-label="Pautan projek">
+    <a href="./">AgentPulse</a>
+    <a href="https://github.com/chengboonrong/agentpulse">Sumber</a>
+    <a href="https://github.com/chengboonrong/agentpulse/issues">Isu</a>
+  </nav>
+</footer>
+</body>
+</html>

@@ -9,11 +9,25 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 SITE = Path(__file__).resolve().parent.parent / "site"
+ORIGIN = "https://agentpulse.snitco.com"
 DMG = "https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg"
 EXPECTED = ["cats", "answers", "menubar", "iphone", "private", "agents", "download"]
 # Fill in when Apple approves the iPhone app; until then test_app_store_link fails on purpose.
 APP_STORE = re.compile(r"^https://apps\.apple\.com/app/(?:[a-z0-9-]+/)?id\d+$")
 REDUCED = "(prefers-reduced-motion: reduce)"
+LOCALES = {
+    "en": SITE,
+    "zh-Hans": SITE / "zh",
+    "zh-Hant": SITE / "zh-hant",
+    "ja": SITE / "ja",
+    "ms": SITE / "ms",
+}
+
+
+def locale_url(directory, filename=""):
+    rel = directory.relative_to(SITE)
+    prefix = "" if rel == Path(".") else f"{rel.as_posix()}/"
+    return f"{ORIGIN}/{prefix}{filename}"
 
 
 class Page(HTMLParser):
@@ -26,13 +40,26 @@ class Page(HTMLParser):
         self.section_ids = []
         self.sprites = []     # (img src, [reduced-motion source srcsets] of its picture)
         self.text = []
+        self.html_lang = None
+        self.canonical = None
+        self.alternates = {}
+        self.language_links = {}
+        self.language_current = []
         self._picture = None
+        self._in_language_nav = False
+        self._in_language_current = False
         self._skip = 0
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
+        if tag == "html" and a.get("lang"):
+            self.html_lang = a["lang"]
         if tag in ("script", "style", "title"):
             self._skip += 1
+        if tag == "nav" and "language" in (a.get("class") or "").split():
+            self._in_language_nav = True
+        if self._in_language_nav and a.get("aria-current") == "page":
+            self._in_language_current = True
         if tag == "script" and a.get("src"):
             self.loads.append(a["src"])
             self.refs.append(a["src"])
@@ -60,9 +87,15 @@ class Page(HTMLParser):
             rels = set((a.get("rel") or "").split())
             if rels & {"stylesheet", "icon", "apple-touch-icon", "preload"}:
                 self.loads.append(a["href"])
+            if "canonical" in rels:
+                self.canonical = a["href"]
+            if "alternate" in rels and a.get("hreflang"):
+                self.alternates[a["hreflang"]] = a["href"]
         if tag == "a" and a.get("href"):
             self.anchors.append((a["href"], (a.get("class") or "").split()))
             self.refs.append(a["href"])
+            if self._in_language_nav and a.get("hreflang"):
+                self.language_links[a["hreflang"]] = a["href"]
         if tag == "section" and a.get("id"):
             self.section_ids.append(a["id"])
 
@@ -71,8 +104,14 @@ class Page(HTMLParser):
             self._skip -= 1
         if tag == "picture":
             self._picture = None
+        if tag == "nav" and self._in_language_nav:
+            self._in_language_nav = False
+        if self._in_language_current and tag in ("span", "a"):
+            self._in_language_current = False
 
     def handle_data(self, data):
+        if self._in_language_current:
+            self.language_current.append(data)
         if not self._skip:
             self.text.append(data)
 
@@ -116,6 +155,8 @@ def token_blocks(css):
 
 class SiteRules(unittest.TestCase):
     directory = SITE
+    lang = "en"
+    demo_lang = "en"
 
     @classmethod
     def setUpClass(cls):
@@ -124,6 +165,9 @@ class SiteRules(unittest.TestCase):
         cls.page.feed(cls.html)
         cls.visible_text = re.sub(r"\s+", " ", " ".join(cls.page.text))
         cls.css = (SITE / "style.css").read_text()
+        cls.privacy_html = (cls.directory / "privacy.html").read_text()
+        cls.privacy_page = Page()
+        cls.privacy_page.feed(cls.privacy_html)
 
     def test_local_references_exist(self):
         missing = sorted({u for u in self.page.refs if is_local(u)
@@ -134,11 +178,49 @@ class SiteRules(unittest.TestCase):
         external = [u for u in self.page.loads if not is_local(u)]
         self.assertEqual(external, [])
 
+    def test_html_lang_and_alternates(self):
+        self.assertEqual(self.page.html_lang, self.lang)
+        self.assertEqual(self.page.canonical, locale_url(self.directory))
+        expected_alternates = {code: locale_url(d) for code, d in LOCALES.items()}
+        expected_alternates["x-default"] = locale_url(SITE)
+        self.assertEqual(self.page.alternates, expected_alternates)
+
+    def test_language_switcher_links_all_locales(self):
+        self.assertTrue("".join(self.page.language_current).strip())
+        expected_others = {code: d for code, d in LOCALES.items() if code != self.lang}
+        self.assertEqual(set(self.page.language_links), set(expected_others))
+        for code, target_dir in expected_others.items():
+            resolved = (self.directory / self.page.language_links[code]).resolve()
+            self.assertEqual(resolved, target_dir.resolve())
+            self.assertTrue((resolved / "index.html").is_file())
+
+    def test_privacy_page_links_and_rules(self):
+        self.assertIn("privacy.html", [h for h, _ in self.page.anchors])
+        self.assertEqual(self.privacy_page.html_lang, self.lang)
+        self.assertEqual(self.privacy_page.canonical, locale_url(self.directory, "privacy.html"))
+        expected_alternates = {code: locale_url(d, "privacy.html") for code, d in LOCALES.items()}
+        expected_alternates["x-default"] = locale_url(SITE, "privacy.html")
+        self.assertEqual(self.privacy_page.alternates, expected_alternates)
+
+        missing = sorted({u for u in self.privacy_page.refs if is_local(u)
+                          and not (self.directory / u.split("#")[0].split("?")[0]).exists()})
+        self.assertEqual(missing, [])
+        external = [u for u in self.privacy_page.loads if not is_local(u)]
+        self.assertEqual(external, [])
+
+        self.assertTrue("".join(self.privacy_page.language_current).strip())
+        expected_others = {code: d for code, d in LOCALES.items() if code != self.lang}
+        self.assertEqual(set(self.privacy_page.language_links), set(expected_others))
+        for code, target_dir in expected_others.items():
+            resolved = (self.directory / self.privacy_page.language_links[code]).resolve()
+            self.assertEqual(resolved, (target_dir / "privacy.html").resolve())
+            self.assertTrue(resolved.is_file())
+        self.assertIn("./", [h for h, _ in self.privacy_page.anchors])
+
     def test_demo_matches_language_and_loads_on_demand(self):
-        lang = "en" if self.directory == SITE else "zh"
         video, = self.page.videos
         for key, extension in (("src", "mp4"), ("poster", "png")):
-            self.assertEqual(Path(video[key]).name, f"agentpulse-{lang}.{extension}")
+            self.assertEqual(Path(video[key]).name, f"agentpulse-{self.demo_lang}.{extension}")
         self.assertIn((video["src"], ["watch"]), self.page.anchors)
         self.assertEqual(video["preload"], "none")
         self.assertNotIn("autoplay", video)
@@ -205,6 +287,26 @@ class SiteRules(unittest.TestCase):
 
 class ChineseSiteRules(SiteRules):
     directory = SITE / "zh"
+    lang = "zh-Hans"
+    demo_lang = "zh"
+
+
+class TraditionalChineseSiteRules(SiteRules):
+    directory = SITE / "zh-hant"
+    lang = "zh-Hant"
+    demo_lang = "en"
+
+
+class JapaneseSiteRules(SiteRules):
+    directory = SITE / "ja"
+    lang = "ja"
+    demo_lang = "en"
+
+
+class MalaySiteRules(SiteRules):
+    directory = SITE / "ms"
+    lang = "ms"
+    demo_lang = "en"
 
 
 if __name__ == "__main__":

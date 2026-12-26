@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentPulse プライバシーポリシー</title>
+<meta name="description" content="Mac、iPhone、iPad、Apple Watch、Android 版 AgentPulse が読み取る情報と、その保存・送信先について。">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://agentpulse.snitco.com/ja/privacy.html">
+<link rel="alternate" hreflang="en" href="https://agentpulse.snitco.com/privacy.html">
+<link rel="alternate" hreflang="zh-Hans" href="https://agentpulse.snitco.com/zh/privacy.html">
+<link rel="alternate" hreflang="zh-Hant" href="https://agentpulse.snitco.com/zh-hant/privacy.html">
+<link rel="alternate" hreflang="ja" href="https://agentpulse.snitco.com/ja/privacy.html">
+<link rel="alternate" hreflang="ms" href="https://agentpulse.snitco.com/ms/privacy.html">
+<link rel="alternate" hreflang="x-default" href="https://agentpulse.snitco.com/privacy.html">
+<link rel="icon" href="../img/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<main>
+<section class="policy-intro" aria-labelledby="privacy-h">
+  <nav class="language" aria-label="言語">
+    <a href="../privacy.html" hreflang="en" lang="en">English</a>
+    <a href="../zh/privacy.html" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+    <a href="../zh-hant/privacy.html" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+    <span aria-current="page">日本語</span>
+    <a href="../ms/privacy.html" hreflang="ms" lang="ms">Bahasa Melayu</a>
+  </nav>
+  <h1 id="privacy-h">プライバシーポリシー</h1>
+  <p>最終更新日：2026 年 12 月 1 日。本ポリシーは Mac、iPhone、iPad、Apple Watch、および Android スマートフォン・タブレット向け AgentPulse に適用されます。</p>
+  <p>AgentPulse は個人データを一切収集しません。アカウント、アナリティクス、広告、トラッキング、クラッシュレポートはありません。開発者があなたのデバイスからデータを受け取ることはありません。</p>
+</section>
+
+<section aria-labelledby="mac-h">
+  <h2 id="mac-h">Mac 上での動作</h2>
+  <p>Mac アプリは、状態、トークン数、推定コスト、CPU、メモリを表示するために、Mac 上にある AI コーディングエージェント自身のセッションファイルとシステムのプロセステーブルを読み取ります。読み取るのはメタデータのみで、プロンプト、コード、応答は一切読み取りません。読み取ったデータはあなたの Mac 内にとどまります。</p>
+  <p>アプリが自動で行うネットワーク通信はアップデート確認の 1 種類のみで、GitHub に AgentPulse の公開リリース一覧を問い合わせます。設定でオフにできます。この通信には GitHub の<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">プライバシーステートメント</a>が適用されます。</p>
+</section>
+
+<section aria-labelledby="phone-h">
+  <h2 id="phone-h">スマートフォン・タブレットとリレー</h2>
+  <p>Mac アプリに表示される QR コードをスマートフォンでスキャンしてペアリングするまで、Mac からスマートフォンへデータが出ることはありません。ペアリング後、Mac はスマートフォンに小さなサマリー（実行中のセッション最大 5 件・パスを含まないプロジェクトのフォルダ名、今日のトークン数と推定コスト、対応待ちのエージェント）を送信します。</p>
+  <p>このサマリーは AgentPulse リレー（relay.snitco.com、Cloudflare Workers 上で動作）経由、または両デバイスが同じローカルネットワーク上にある場合は直接送信されます。すべての通信はあなたのデバイス上で生成・保管される鍵（Apple デバイスではキーチェーン、Android では Android Keystore の鍵で暗号化して保存）でエンドツーエンド暗号化されており、リレーは内容を読めません。ペアリングごとにリレーが保存するのは以下のみです。</p>
+  <ul>
+    <li>ランダムなペアリング ID と、両デバイスのリレートークンのハッシュ値。</li>
+    <li>Mac からの最新の暗号化メッセージ 1 件と、スマートフォンからの少数の暗号化メッセージ。</li>
+    <li>ペアリングの作成日時と最終使用日時。</li>
+  </ul>
+  <p>どちらかのデバイスでペアリングを削除すると、リレーからも直ちに削除されます。30 日間使用されていないペアリングは自動的に削除されます。Cloudflare はその<a href="https://www.cloudflare.com/privacypolicy/">プライバシーポリシー</a>に従い、IP アドレスなどの標準的なリクエストログを保持する場合があります。</p>
+  <p>iPhone、iPad、Android アプリがカメラを使用するのはペアリング用 QR コードの読み取り時のみで、カメラ映像を保存・送信することはありません。</p>
+  <p>リレーはオープンソースのため独自に運用することもでき、リレーのアドレスは設定で変更できます。</p>
+  <p>Apple Watch で AgentPulse を使用する場合、iPhone は最初にペアリングされた Mac の名前と最新の状態サマリーを Apple の Watch Connectivity 経由で Watch に送信します。Watch はアプリとウィジェット用に最新のサマリーを保存します。リレー通信の処理とペアリング鍵の保管は iPhone が担います。</p>
+</section>
+
+<section aria-labelledby="contact-h">
+  <h2 id="contact-h">変更と問い合わせ</h2>
+  <p>本ポリシーの変更は新しい日付とともにこのページに掲載されます。AgentPulse はオープンソースなので、正確な動作は<a href="https://github.com/chengboonrong/agentpulse">ソースコード</a>で確認できます。ご質問は <a href="https://github.com/chengboonrong/agentpulse/issues">GitHub で Issue を作成</a>してください。</p>
+</section>
+</main>
+
+<footer>
+  <nav aria-label="プロジェクトリンク">
+    <a href="./">AgentPulse</a>
+    <a href="https://github.com/chengboonrong/agentpulse">ソースコード</a>
+    <a href="https://github.com/chengboonrong/agentpulse/issues">Issue</a>
+  </nav>
+</footer>
+</body>
+</html>
