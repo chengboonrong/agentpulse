@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentPulse | macOS 向け AI コーディングエージェントモニター</title>
+<meta name="description" content="Mac 上の Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI をリアルタイム監視。セッション状態、トークン使用量、推定コストを表示する無料のローカルモニター。">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://agentpulse.snitco.com/ja/">
+<link rel="alternate" hreflang="en" href="https://agentpulse.snitco.com/">
+<link rel="alternate" hreflang="zh-Hans" href="https://agentpulse.snitco.com/zh/">
+<link rel="alternate" hreflang="zh-Hant" href="https://agentpulse.snitco.com/zh-hant/">
+<link rel="alternate" hreflang="ja" href="https://agentpulse.snitco.com/ja/">
+<link rel="alternate" hreflang="ms" href="https://agentpulse.snitco.com/ms/">
+<link rel="alternate" hreflang="x-default" href="https://agentpulse.snitco.com/">
+<link rel="icon" href="../img/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
+<link rel="stylesheet" href="../style.css">
+<script defer src="../install.js"></script>
+<meta property="og:type" content="website">
+<meta property="og:title" content="AgentPulse | macOS 向け AI コーディングエージェントモニター">
+<meta property="og:description" content="Mac 上の Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI をリアルタイム監視。セッション状態、トークン使用量、推定コストを表示する無料のローカルモニター。">
+<meta property="og:url" content="https://agentpulse.snitco.com/ja/">
+<meta property="og:image" content="https://agentpulse.snitco.com/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="AgentPulse アプリアイコン、走るドット絵のネコ、「Watch your agents work」のキャッチコピー">
+<meta name="twitter:card" content="summary_large_image">
+<script defer src="../demo.js"></script>
+</head>
+<body>
+<header class="hero">
+  <nav class="language" aria-label="言語">
+    <a href="../" hreflang="en" lang="en">English</a>
+    <a href="../zh/" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+    <a href="../zh-hant/" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+    <span aria-current="page">日本語</span>
+    <a href="../ms/" hreflang="ms" lang="ms">Bahasa Melayu</a>
+  </nav>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../img/icon-dark.png">
+    <img class="icon" src="../img/icon-light.png" width="96" height="96" alt="AgentPulse のアイコン：下端から顔をのぞかせるドット絵のネコ">
+  </picture>
+  <h1><span>Mac 上の</span> <span>AI コーディング</span><span>エージェントを</span><span>見守る</span></h1>
+  <p class="lede">AgentPulse は、<strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>OpenCode</strong>、<strong>Grok CLI</strong>、<strong>Qwen Code</strong>、<strong>Gemini CLI</strong> の動作状況をリアルタイムに表示します。セッションごとに 1 匹のドット絵のネコが動き、状態・トークン使用量・推定コスト・取得可能なリソース指標を確認できます。</p>
+  <div class="install-command" role="group" aria-label="ターミナルからインストール">
+    <pre><code id="install-command">curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &amp;&amp;
+  sh install-agentpulse.sh</code></pre>
+    <button id="copy-install" type="button" hidden>コピー</button>
+  </div>
+  <p id="install-copy-status" class="visually-hidden" role="status"></p>
+  <div class="install-options">
+    <a class="download" href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">Mac 版をダウンロード</a>
+    <a class="watch" href="../video/agentpulse-en.mp4" aria-haspopup="dialog">デモを見る（24秒・英語）</a>
+    <a href="https://github.com/chengboonrong/agentpulse#homebrew">Homebrew</a>
+    <a href="https://github.com/chengboonrong/agentpulse#build-from-source">ソースからビルド</a>
+  </div>
+  <p class="fine">無料・オープンソース · Apple シリコン搭載 Mac（macOS 14 以降） · 署名・Apple 公証済み</p>
+  <p class="honest">アカウント不要、API キー不要。読み取るのはメタデータのみで、プロンプト・コード・応答は一切読み取りません。</p>
+
+  <div class="window">
+    <div class="track">
+      <picture class="runner">
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-still.png">
+        <img class="sprite" src="../img/cat-running.png" width="256" height="128" alt="ウィンドウの上端を走る茶トラのドット絵ネコ">
+      </picture>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/dark-overview.webp 1x, ../img/dark-overview@2x.webp 2x">
+      <img class="shot" src="../img/light-overview.webp" srcset="../img/light-overview.webp 1x, ../img/light-overview@2x.webp 2x" width="1120" height="720" alt="概要画面のネコが agentpulse があなたを待っていることを表示。ほかに 2 件のエージェントが作業中、1 件がアイドル。下に今日の合計とセッションカードが並ぶ。">
+    </picture>
+  </div>
+</header>
+
+<dialog id="demo" aria-labelledby="demo-title" aria-describedby="demo-summary">
+  <form method="dialog">
+    <strong id="demo-title">AgentPulse for Mac</strong>
+    <button type="submit" autofocus>閉じる</button>
+  </form>
+  <video controls playsinline preload="none" width="1920" height="1080"
+         src="../video/agentpulse-en.mp4" poster="../video/agentpulse-en.png" aria-labelledby="demo-title"></video>
+  <p class="visually-hidden" id="demo-summary">Claude Code が返答を待つとドット絵のネコが立ち止まります。サンプルデータでセッションのトークン数、推定コスト、30 日間の合計を表示する動画です。音楽と効果音のみで音声解説はありません。</p>
+</dialog>
+
+<main>
+<section id="cats" aria-labelledby="cats-h">
+  <h2 id="cats-h">エージェントごとに 1 匹のネコ。ダッシュボードではなく動きで把握。</h2>
+  <p class="intro">セッションごとに専用のネコが表示され、エージェントの実際の動きに合わせてアクションします。</p>
+  <ul class="tiles">
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-windup-still.png">
+        <img class="sprite" src="../img/cat-windup.png" width="256" height="128" loading="lazy" alt="駆け出す前に身をかがめる茶トラのドット絵ネコ">
+      </picture>
+      <strong>助走</strong> バースト開始前
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-still.png">
+        <img class="sprite" src="../img/cat-running.png" width="256" height="128" loading="lazy" alt="走る茶トラのドット絵ネコ">
+      </picture>
+      <strong>走行</strong> 作業中
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-sprinting-still.png">
+        <img class="sprite" src="../img/cat-sprinting.png" width="256" height="128" loading="lazy" alt="全力疾走する茶トラのドット絵ネコ">
+      </picture>
+      <strong>スプリント</strong> 大量出力中
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-skid-still.png">
+        <img class="sprite" src="../img/cat-skid.png" width="256" height="128" loading="lazy" alt="急ブレーキで止まる茶トラのドット絵ネコ">
+      </picture>
+      <strong>急停止</strong> 停止直後
+    </li>
+  </ul>
+  <h3>スプリントの表示</h3>
+  <ul class="tiles">
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/dog-sprinting-still.png">
+        <img class="sprite" src="../img/dog-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>イヌ</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/rabbit-sprinting-still.png">
+        <img class="sprite" src="../img/rabbit-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>ウサギ</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/bicycle-sprinting-still.png">
+        <img class="sprite" src="../img/bicycle-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>自転車</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/motorbike-sprinting-still.png">
+        <img class="sprite" src="../img/motorbike-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>バイク</strong>
+    </li>
+  </ul>
+  <figure>
+    <img class="shot" src="../img/dark-cats.webp" srcset="../img/dark-cats.webp 1x, ../img/dark-cats@2x.webp 2x" width="1120" height="720" loading="lazy" alt="ダークモードの外観画面。スプリントの表示オプションと、夜空の下で座る・走る茶トラネコを表示。">
+    <figcaption><strong>外観。</strong>スプリントの表示を選び、47 種類の毛色と 7 種類の目の色からエージェントごとの見た目を設定できます。ネコはアイドル時に座り、対応待ちで見回し、作業中に走り、大量出力時にスプリントします。</figcaption>
+  </figure>
+</section>
+
+<section id="answers" aria-labelledby="answers-h">
+  <h2 id="answers-h" class="visually-hidden">すぐわかる 3 つの疑問</h2>
+  <div class="row">
+    <div>
+      <h3>止まっている作業はある？</h3>
+      <p><strong>エージェント一覧。</strong>吹き出しにあなたを待っているプロジェクト名が表示され、該当カードが金色の枠で先頭に移動します。各カードには状態、トークン数、コストが表示され、≈ は推定値を示します。</p>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/dark-overview.webp 1x, ../img/dark-overview@2x.webp 2x">
+      <img class="shot" src="../img/light-overview.webp" srcset="../img/light-overview.webp 1x, ../img/light-overview@2x.webp 2x" width="1120" height="720" loading="lazy" alt="先頭のセッションカードに金色の「対応待ち」ラベル、次のカードに緑のドットと「作業中」ラベルを表示。">
+    </picture>
+  </div>
+  <div class="row">
+    <div>
+      <h3>コストはいくらかかっている？</h3>
+      <p><strong>使用量。</strong>過去 30 日間のエージェント別・日別推定コスト、キャッシュによる節約額、今日のセッションタイムラインを確認できます。保存データがない日はゼロではなく空白として描画されます。</p>
+    </div>
+    <img class="shot" src="../img/light-usage.webp" srcset="../img/light-usage.webp 1x, ../img/light-usage@2x.webp 2x" width="1120" height="720" loading="lazy" alt="使用量画面：過去 30 日間の日別推定コストを Claude Code と Codex で色分けした棒グラフ。データのない日は点線の空白で表示され、下にキャッシュ効率カードが並ぶ。">
+  </div>
+  <div class="row">
+    <div>
+      <h3>どれくらい負荷がかかっている？</h3>
+      <p><strong>セッション詳細。</strong>任意のセッションを開くと、リクエストごとのコンテキストサイズ、累積推定コスト、CPU・メモリ使用量を確認できます。</p>
+    </div>
+    <img class="shot" src="../img/light-detail.webp" srcset="../img/light-detail.webp 1x, ../img/light-detail@2x.webp 2x" width="1120" height="720" loading="lazy" alt="agentpulse セッションの 40 件のリクエストにわたるコンテキストサイズと、累積推定コスト $4.10 を表示。">
+  </div>
+  <p class="note">これらの画面は Mac アプリのスクリーンショットモードにより、Claude Code と Codex のサンプルセッションで描画されています。</p>
+</section>
+
+<section id="menubar" aria-labelledby="menubar-h">
+  <h2 id="menubar-h">ウィンドウを閉じても、ネコはメニューバーに残ります。</h2>
+  <ul class="menubar">
+    <li><img src="../img/menubar-sleeping.png" width="72" height="80" loading="lazy" alt="ライトとダークのメニューバーで眠るネコ"></li>
+    <li><img src="../img/menubar-lookingaround.png" width="72" height="80" loading="lazy" alt="メニューバーで見回すネコ"></li>
+    <li><img src="../img/menubar-running.png" width="72" height="80" loading="lazy" alt="メニューバーで走るネコ"></li>
+  </ul>
+  <p class="intro">稼働中のエージェント数の隣で、ネコが全体の動作状況を表現します。デスクトップウィジェットでは今日の数値を確認できます。</p>
+  <div class="widgets">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/widget-small-dark.webp">
+      <img src="../img/widget-small-light.webp" width="170" height="170" loading="lazy" alt="今日の数値を表示する小サイズのデスクトップウィジェット">
+    </picture>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/widget-medium-dark.webp">
+      <img src="../img/widget-medium-light.webp" width="364" height="170" loading="lazy" alt="今日の数値を表示する中サイズのデスクトップウィジェット">
+    </picture>
+  </div>
+</section>
+
+<section id="strip" aria-labelledby="strip-h">
+  <h2 id="strip-h">デスクトップ上で働かせることもできます。</h2>
+  <p class="intro">8 ビット風のデスクトップストリップを有効にすると、稼働中の各エージェントに Dock の上のデスクが用意されます。ネコはタイピング、スプリント、対応待ち、居眠りを切り替え、カーソルを合わせるとプロジェクト・モデル・トークン・コストを表示します。空の部分のクリックは下のウインドウに届きます。</p>
+  <img class="strip-shot" src="../img/strip-full.webp" srcset="../img/strip-full.webp 1x, ../img/strip-full@2x.webp 2x" width="640" height="176" loading="lazy" alt="フル表示のデスクトップストリップ：レンガ壁のデスクに 4 匹のドット絵ネコが並び、入力・全力疾走・ピンクの感嘆符で待機・居眠りを表示。先頭のネコの上にプロジェクト、モデル、412K トークン、推定 $1.84 のポップオーバー。">
+</section>
+
+<section id="iphone" aria-labelledby="iphone-h">
+  <h2 id="iphone-h">席を離れても、スマートフォンですぐ確認。</h2>
+  <p class="intro">iPhone・iPad 版 AgentPulse は、Mac のどのエージェントが対応待ちか、どれが作業中か、今日の推定コストがいくらかを表示します。Mac アプリの QR コードをスキャンするだけでペアリングできます。</p>
+  <ul class="facts">
+    <li><strong>対応待ちを最優先で表示</strong> あなたの返答を待っているセッションを先頭にマークします。</li>
+    <li><strong>複数台の Mac に対応</strong> 必要なだけ Mac をペアリングして切り替え可能。ホーム画面ウィジェットでも最新状態を確認できます。</li>
+    <li><strong>エンドツーエンド暗号化</strong> 同じネットワーク上では Mac と直接接続し、外出先では暗号文しか読めないリレー経由で同期します。</li>
+  </ul>
+  <div class="devices">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/iphone-mac-dark.webp">
+      <img class="device" src="../img/iphone-mac-light.webp" width="220" height="478" loading="lazy" alt="iPhone 版 AgentPulse：Studio という名前の Mac、ネコ、対応待ち・作業中・アイドルの件数、各セッションのトークンと推定コストを表示。">
+    </picture>
+    <img class="device" src="../img/iphone-macs.webp" width="220" height="478" loading="lazy" alt="iPhone 版 AgentPulse：ペアリング済み Mac の一覧と、それぞれのエージェント数・最終更新時刻。">
+    <picture class="ipad">
+      <source media="(prefers-color-scheme: dark)" srcset="../img/ipad-session-dark.webp">
+      <img class="device" src="../img/ipad-session-light.webp" width="360" height="480" loading="lazy" alt="iPad 版 AgentPulse：Mac のセッション一覧と、選択中セッションの状態・モデル・稼働時間・トークン・推定コストを並べて表示。">
+    </picture>
+  </div>
+  <p class="store">
+    <a class="appstore" href="https://apps.apple.com/app/agentpulse/id6835137307">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="../img/app-store-badge-white.svg">
+        <img src="../img/app-store-badge-black.svg" width="144" height="48" alt="App Store からダウンロード">
+      </picture>
+    </a>
+    <span>Mac 版 AgentPulse が必要です。アカウント登録・サインインは不要です。</span>
+  </p>
+</section>
+
+<section id="private" aria-labelledby="private-h">
+  <h2 id="private-h">プロンプトは Mac の外に出ません。AgentPulse は読み取りすらしません。</h2>
+  <ul class="facts">
+    <li><strong>アカウント・API キー不要</strong> インストールして開くだけ。サインインは必要ありません。</li>
+    <li><strong>メタデータのみ</strong> プロンプト、コード、応答は一切読み取らず、保存も表示もしません。</li>
+    <li><strong>自動通信はアップデート確認のみ</strong> GitHub の公開リリース一覧を取得するだけです。設定でオフにできます。</li>
+    <li><strong>CPU 1 コアの 2% 未満</strong> 3 件のライブエージェント実行時の実測で、コレクターは 1.05%・13 MB。Codex アダプタ有効時でも 1.56% です。</li>
+    <li><strong>集計値を検証済み</strong> 検証したすべてのセッションで、トークン合計が独立集計と完全に一致しました。</li>
+    <li><strong>オープンソース</strong> MIT または Apache 2.0 ライセンス。<a href="https://github.com/chengboonrong/agentpulse">GitHub ですべてのコードを確認できます</a>。</li>
+  </ul>
+
+  <h3 id="reads">読み取る情報と、各数値の確度</h3>
+  <p>AgentPulse は Mac 上にある各エージェントのファイルとシステムのプロセステーブルを読み取ります。すべての数値に実測か推定かを明記し、取得できない値はゼロではなく利用不可として表示します。</p>
+  <div class="table">
+  <table>
+    <thead><tr><th scope="col">指標</th><th scope="col">種別</th><th scope="col">取得元</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">トークン、モデル、開始・最終活動時刻</th><td><span class="tag measured">実測</span></td><td>各エージェント自身の使用量レコード。</td></tr>
+      <tr><th scope="row">作業中、対応待ち、アイドル</th><td><span class="tag measured">実測</span></td><td>各エージェント自身のセッション状態。Codex CLI、OpenCode、Qwen Code、Gemini CLI は対応待ち状態を記録しないため、対応待ちは表示されません。</td></tr>
+      <tr><th scope="row">セッションごとの CPU・メモリ</th><td><span class="tag measured">実測</span></td><td>macOS プロセステーブル。</td></tr>
+      <tr><th scope="row">Claude Code と Codex CLI のコスト</th><td><span class="tag estimated">推定</span></td><td>トークン数 × API 公開価格（編集可能な価格表を使用）。サブスクリプションプランは反映されません。</td></tr>
+      <tr><th scope="row">OpenCode と Grok CLI のコスト</th><td><span class="tag measured">記録値</span></td><td>各応答に対するエージェント自身の記録額。記録がない場合は公開価格で推定します。</td></tr>
+      <tr><th scope="row">プランの上限</th><td><span class="tag measured">Codex と Claude Code</span></td><td>Codex は自身の記録を使用。Claude Code はステータスラインコマンド経由でのみ共有されるため、README を参考に手動で設定します。</td></tr>
+      <tr><th scope="row">稼働時間</th><td><span class="tag estimated">推定</span></td><td>レコード間の間隔が 60 秒以内の区間を集計。</td></tr>
+      <tr><th scope="row">エージェントごとの GPU</th><td><span class="tag unavailable">利用不可</span></td><td>macOS に公式な計測手段がないため、代わりに Mac 全体の GPU 使用率を表示します。</td></tr>
+      <tr><th scope="row">プロンプト、コード、応答</th><td><span class="tag unavailable">非読み取り</span></td><td>上記のメタデータ項目のみを保持し、本文は保存・表示しません。</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="more">エージェントごとの詳細な計測方法は <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/telemetry-spec.md">テレメトリ仕様（英語）</a> をご覧ください。</p>
+
+  <h3 id="privacy">プライバシー</h3>
+  <p>AgentPulse が読み取るデータはすべてあなたの Mac 内にとどまります。プロンプト、応答、ファイル本文を読み取ったり保存したりすることはありません。</p>
+  <p>アプリが自動で行うネットワーク通信はアップデート確認の 1 種類のみで、2 時間ごとに GitHub から AgentPulse の公開リリース一覧を取得します。Cookie、識別子、あなたやエージェントに関する情報は送信しません（一般的な接続と同様、IP アドレスは GitHub 側に通知されます）。自動確認は設定でオフにできます。</p>
+  <p>iPhone・iPad 版 AgentPulse とのペアリングはオプトインです。スマートフォンをペアリングするまで何も送信しません。</p>
+  <p>このページは Cookie を設定せず、外部リソースも一切読み込みません。</p>
+</section>
+
+<section id="agents" aria-labelledby="agents-h">
+  <h2 id="agents-h">今使っているエージェントにそのまま対応</h2>
+  <ul class="pills">
+    <li>Claude Code</li>
+    <li>Codex CLI</li>
+    <li>OpenCode</li>
+    <li>Grok CLI</li>
+    <li>Qwen Code</li>
+    <li>Gemini CLI</li>
+  </ul>
+  <p class="intro">サブエージェントにも対応。各エージェント側での追加インストールや設定は不要です。</p>
+</section>
+
+<section id="download" aria-labelledby="download-h">
+  <div class="cta">
+    <h2 id="download-h">1 分で試せます。</h2>
+    <a class="download" href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">AgentPulse をダウンロード</a>
+    <p class="fine">Apple 署名・公証済み · Apple シリコン搭載 Mac（macOS 14 以降） · <a href="https://github.com/chengboonrong/agentpulse/releases/latest">リリースノート</a> · <a href="https://github.com/chengboonrong/agentpulse/releases">すべてのリリース</a></p>
+  </div>
+  <div class="cols">
+    <div>
+      <h3 id="install">インストール</h3>
+      <ol>
+        <li><a href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">DMG をダウンロード</a>して開き、AgentPulse を「アプリケーション」フォルダにドラッグします。</li>
+        <li>AgentPulse を開くとメニューバーにネコが現れます。ウィンドウを閉じてもバックグラウンドで動作し続けます。</li>
+        <li>アップデート：GitHub で新しいリリースを確認して通知します。「アップデートをインストール」をクリックするまでインストールされず、署名が検証できた場合のみ適用されます。</li>
+      </ol>
+      <p><a href="https://github.com/chengboonrong/agentpulse#install">シェルまたは Homebrew でインストール</a>、または<a href="https://github.com/chengboonrong/agentpulse#build-from-source">ソースからビルド</a>できます。</p>
+      <p>Mac 版を App Store で配布していないのは意図的です。App Store のサンドボックスでは他アプリのセッションファイルやプロセステーブルを読み取れないためです。</p>
+      <h3 id="requirements">動作環境</h3>
+      <ul>
+        <li>Apple シリコン搭載 Mac、macOS 14 以降。</li>
+        <li>同じ Mac 上に Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI のいずれか 1 つ以上があること。</li>
+      </ul>
+    </div>
+    <div class="faq">
+      <h3 id="faq">よくある質問</h3>
+      <details>
+        <summary>Intel Mac でも動作しますか？</summary>
+        <p>まだ対応していません。Apple シリコン搭載 Mac が必要です。</p>
+      </details>
+      <details>
+        <summary>コスト表示は正確ですか？</summary>
+        <p>いいえ。Claude Code と Codex CLI のコストは API 公開価格による推定値であり、アプリ内でも常にその旨を表示します。OpenCode と Grok CLI はエージェント自身が記録した金額を使用します。</p>
+      </details>
+      <details>
+        <summary>アップデートはどのように行われますか？</summary>
+        <p>GitHub で新しいリリースを確認して通知します。「アップデートをインストール」をクリックするまで何もインストールされず、署名が検証できた場合のみ適用されます。</p>
+      </details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <nav aria-label="プロジェクトリンク">
+    <a href="https://github.com/chengboonrong/agentpulse">ソースコード</a>
+    <a href="https://github.com/chengboonrong/agentpulse/releases">リリース</a>
+    <a href="https://github.com/chengboonrong/agentpulse/issues">Issue</a>
+    <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/roadmap.md">ロードマップ</a>
+    <a href="privacy.html">プライバシー</a>
+  </nav>
+  <p><a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> または <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a> ライセンス。Anthropic、OpenAI、OpenCode、xAI、Google とは無関係です。</p>
+</footer>
+</body>
+</html>

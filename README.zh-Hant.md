@@ -1,0 +1,201 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/icon-dark.png">
+    <img src="assets/logo/icon-light.png" width="128" height="128" alt="AgentPulse 圖示：一隻從底邊探出頭的像素貓">
+  </picture>
+</p>
+
+# AgentPulse
+
+[English](README.md) · [简体中文](README.zh-Hans.md) · 繁體中文 · [日本語](README.ja.md) · [Bahasa Melayu](README.ms.md) · [AgentPulse 繁體中文官網](https://agentpulse.snitco.com/zh-hant/)
+
+隨時掌握代理程式的工作動態。AgentPulse 是一款原生 macOS 應用程式，即時呈現這台 Mac 上
+AI 程式設計代理程式的狀態：Token、預估費用、執行時間、CPU 與記憶體，並為每個代理程式配上一隻
+像素貓，其動作會反映代理程式的實際活動。
+
+<p align="center">
+  <a href="https://agentpulse.snitco.com/video/agentpulse-en.mp4">
+    <img src="site/video/agentpulse-en.png" width="640" alt="三隻像素貓分別表示工作階段正在工作、等待你回應或處於閒置狀態"><br>
+    <strong>▶ 觀看 24 秒 AgentPulse 示範影片（英文）</strong>
+  </a>
+</p>
+
+此為早期版本，支援 **Claude Code**、**Codex CLI**、**OpenCode**、**Grok CLI**、
+**Qwen Code** 與 **Gemini CLI** 工作階段，包含五個畫面（總覽、工作階段及個別工作階段詳情、
+用量、清理、外觀）、選單列貓咪、位於 Dock 上方的 8 位元桌面條，以及桌面小工具。
+已完成與規劃中的功能請見 [docs/roadmap.md](docs/roadmap.md)。
+
+![深色模式下的總覽](docs/screenshots/dark/overview.png)
+
+## 截圖
+
+應用程式的截圖模式會以 Claude Code 與 Codex 的範例工作階段繪製這些 Mac 視窗。小工具同樣使用範例資料。
+
+### 視窗
+
+| 淺色模式下的總覽 | 工作階段 |
+|---|---|
+| ![淺色模式下的總覽](docs/screenshots/light/overview.png) | ![工作階段](docs/screenshots/dark/sessions.png) |
+| **最小視窗尺寸 880 × 560。** 減少欄數，無需橫向捲動。 | **沒有執行中的代理程式。** 空狀態畫面。 |
+| ![最小視窗尺寸下的總覽](docs/screenshots/light/overview-min.png) | ![空狀態總覽](docs/screenshots/light/overview-empty.png) |
+| **用量。** 每日預估費用、快取效率、今日時間軸。 | **工作階段詳情。** 每次請求的上下文大小與累計費用。 |
+| ![用量](docs/screenshots/light/usage.png) | ![工作階段詳情](docs/screenshots/light/session-detail.png) |
+| **外觀。** 選擇衝刺角色、毛色與眼睛顏色。 | |
+| ![外觀](docs/screenshots/dark/cats.png) | |
+
+### 選單列
+
+選單列會顯示活躍代理程式數量，旁邊的一隻貓咪會反映整體活動狀態。每張預覽圖分別展示淺色與深色選單列上的範本圖示（放大 8 倍）。
+
+| 睡覺 | 坐著 | 四處張望 | 跑步 | 蓄力 | 衝刺 | 急停 |
+|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| ![睡覺](docs/screenshots/menubar/sleeping.png) | ![坐著](docs/screenshots/menubar/sitting.png) | ![四處張望](docs/screenshots/menubar/lookingaround.png) | ![跑步](docs/screenshots/menubar/running.png) | ![蓄力](docs/screenshots/menubar/windup.png) | ![衝刺](docs/screenshots/menubar/sprinting.png) | ![急停](docs/screenshots/menubar/skid.png) |
+| 沒有代理程式 | 閒置 | 等待你 | 工作中 | 衝刺前 | 大量輸出 | 煞車停止 |
+
+### 桌面條
+
+可選擇啟用停駐在 Dock 上方的 8 位元桌面條，每個執行中的代理程式都會有一隻像素貓坐在書桌前：
+工作時打字、大量輸出時衝刺、等待你時冒出「!」、閒置時睡覺。提供精簡（76 pt）與完整（176 pt，附磚牆與伺服器機架）兩種模式；右側 HUD 顯示今日數據。將游標移到貓咪上或點按牠，即可查看專案、模型、Token 與費用。
+
+![精簡版桌面條，已展開貓咪資訊彈出視窗](docs/screenshots/strip/slim.png)
+![完整版桌面條，已展開貓咪資訊彈出視窗](docs/screenshots/strip/full.png)
+
+### 小工具
+
+<p>
+  <img src="docs/screenshots/widgets/data-small-light.png" alt="淺色小型小工具" height="170">
+  <img src="docs/screenshots/widgets/data-small-dark.png" alt="深色小型小工具" height="170">
+  <img src="docs/screenshots/widgets/data-small-accented.png" alt="著色樣式小型小工具" height="170">
+</p>
+<p>
+  <img src="docs/screenshots/widgets/data-medium-light.png" alt="淺色中型小工具" height="170">
+  <img src="docs/screenshots/widgets/data-medium-dark.png" alt="深色中型小工具" height="170">
+</p>
+<p>
+  <img src="docs/screenshots/widgets/stale-medium-light.png" alt="資料過期的中型小工具" height="170">
+  <img src="docs/screenshots/widgets/not-running-medium-light.png" alt="AgentPulse 未執行時的中型小工具" height="170">
+</p>
+
+小型與中型小工具的淺色、深色與著色樣式，最後一列分別為資料過期狀態（75 分鐘無新資料）與應用程式未執行狀態。
+
+### 貓咪動態
+
+以下動態精靈按真實影格時序循環播放，背景為半淺半深。衝刺只會在大量輸出時出現，開始前有蓄力，結束時有急停。
+
+開啟**外觀 → 衝刺角色**即可預覽貓、狗、兔子、自行車或摩托車。每個替代角色都有三種儲存的配色選項。所選角色會在衝刺時於 Mac、已配對的手機和 Apple Watch 上播放動畫，小工具則顯示靜止畫面。[Apple Watch 設定說明](ios/README.md#apple-watch)
+
+| 跑步 | 蓄力 | 衝刺 | 急停 |
+|:-:|:-:|:-:|:-:|
+| <img src="assets/cats/anim-running.png" alt="跑步循環" width="128"> | <img src="assets/cats/anim-windup.png" alt="蓄力" width="128"> | <img src="assets/cats/anim-sprinting.png" alt="衝刺" width="128"> | <img src="assets/cats/anim-skid.png" alt="急停" width="128"> |
+
+## 功能
+
+- 自動尋找 Claude Code、Codex、OpenCode、Grok CLI、Qwen Code 與 Gemini CLI 的工作階段（包含子代理程式），並即時追蹤其紀錄檔（OpenCode 則從其 SQLite 資料庫讀取）。每一列都會標示對應的代理程式。
+- 每次 API 回應僅計算一次 Token（即使 Claude Code 會多次寫入同一筆回應）。針對 Codex 的 rollout 檔案，只會讀取中繼資料紀錄，直接略過訊息、工具呼叫與推理行而不加以解析。
+- 依可編輯的價格表估算費用，並始終將費用標示為預估值。
+- 依 PID 與啟動時間將每個執行中的工作階段對應至其程序（Codex 則比對開啟該 rollout 檔案的程序），並量測整個程序樹的 CPU 與常駐記憶體。若單一 Codex 程序同時承載多個工作階段，會顯示為無法取得，而不會平分。
+- 依代理程式自身狀態顯示工作中、等待你、閒置、已完成或失敗（Codex 執行期間只會回報工作中與閒置）。
+- 在本機 SQLite 資料庫中保留歷史紀錄。
+- 用量畫面：依代理程式顯示近 30 天的每日預估費用、快取效率與快取節省費用、今日工作階段時間軸，以及各代理程式的方案用量上限（Claude Code 需先設定 [Claude Code 方案用量上限](#claude-code-方案用量上限) 的狀態列命令）。點選工作階段可查看每次請求的上下文大小與累計預估費用。沒有已儲存資料的日期會以空缺呈現，絕不記為零。
+- 自由裝扮每個代理程式的貓咪：在**外觀 → 代理貓咪**中提供 47 種毛色（虎斑、三花、重點色、星系等）與 7 種眼睛顏色。小工具也會採用所選貓咪外觀。
+- 為每個執行中的代理程式繪製動畫貓咪：閒置時坐著、等待你時四處張望、工作時奔跑，大量輸出時則呈現卡通風格的衝刺（飛轉的腿、速度線與揚塵）。
+- 可選配停駐在 Dock 上方的桌面條（從選單列或**設定 → 桌面條**切換關閉、精簡或完整，並可設定置於視窗上方或視窗下方）。它會在每個桌面空間顯示，跟隨 Dock 移動或隱藏，且點按空白天空處會穿透到下方視窗。
+- 常駐選單列：一隻反映整體活動狀態的貓咪、活躍代理程式數量，以及包含工作階段、今日數據與方案用量上限的選單。關閉視窗（⌘W）後仍會在背景繼續收集資料並與已配對手機同步；可從選單列或 Dock 重新開啟視窗。結束應用程式（⌘Q）則會停止收集與同步。
+- 小型與中型桌面小工具（見 [macos/README.md](macos/README.md)）。小工具中的貓咪會穿上它所追蹤代理程式的毛色，因此在預設設定下，追蹤 Codex 的小工具顯示的是 Codex 的深色貓，而非橘貓。
+
+除非你選擇配對手機（見下文），所有資料皆保留在這台 Mac 上。AgentPulse 絕不讀取或儲存提示詞、回覆或檔案內容。在未配對手機時，它唯一會自行發起的網路請求是更新檢查：透過 HTTPS 發出
+`GET https://api.github.com/repos/chengboonrong/agentpulse/releases?per_page=10`，
+標頭為 `User-Agent: AgentPulse/<version>`、`Accept: application/vnd.github+json`、`Accept-Language: en`，以及 macOS 自動附加的標準 `Accept-Encoding`。請求不帶任何 Cookie、識別碼或與你及代理程式有關的資訊；與一般連線一樣，GitHub 會看到你的 IP 位址。GitHub 會回傳公開的 AgentPulse 版本清單，供 AgentPulse 讀取各版本號碼、日期、更新說明與頁面連結。預設每 2 小時檢查一次，你可在設定中關閉「自動檢查更新」，無論開啟與否皆可使用「立即檢查」。有新版本時會在應用程式內顯示通知，並在系統允許時觸發一次 macOS 通知。只有按下通知或設定中的「安裝更新」，或選單中的「有可用更新」時，才會啟動 [Sparkle](https://sparkle-project.org) 安裝程式；Sparkle 會向 GitHub 請求
+`https://github.com/chengboonrong/agentpulse/releases/latest/download/appcast.xml`，
+待你在其視窗中確認後再下載該版本的 `AgentPulse-<version>.zip`（GitHub 會將兩者重新導向至 `release-assets.githubusercontent.com`）。這些請求只帶 `User-Agent: AgentPulse/<version>`、`Accept-Language: en`、`Accept` 與標準 `Accept-Encoding`，不帶 Cookie 或系統概況。預先發行版本不會交由 Sparkle 安裝，按下按鈕會開啟對應的 GitHub 發行頁面。Sparkle 僅在簽章驗證通過時安裝更新，否則保留目前執行中的版本。AgentPulse 無法量測的數值一律顯示為無法取得，絕不顯示為零。
+
+「手機」功能位於側邊欄，採完全自願啟用（見 [docs/mobile.md](docs/mobile.md)），在開始配對或已有配對手機前不會發出任何請求。除非自行指定中繼位址，否則配對會透過位於 `relay.snitco.com` 的 AgentPulse 中繼進行。已配對手機會收到小工具的中繼資料（執行中工作階段及其專案資料夾名稱、今日 Token 與費用、輸出速率、貓咪資訊）以及各回報方案時段的用量與重設時間，並針對該手機進行端對端加密。完整路徑、提示詞與程式碼一律留在 Mac 上。中繼僅儲存密文並轉送手機的加密回覆，無法讀取任何一方的內容。預設開啟的「直接連線」也會在同一網路下將資料直接傳送給手機：有手機配對時，Mac 會透過 Bonjour 廣播 `_agentpulse._tcp`，連線同樣以配對金鑰加密。
+
+## 安裝
+
+AgentPulse 需要搭載 Apple 晶片的 Mac，並執行 macOS 14 或以上版本。選擇下列任一方式安裝已公證的發行版本，再從「應用程式」開啟 AgentPulse。
+
+### Shell
+
+```sh
+curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &&
+  sh install-agentpulse.sh
+```
+
+此指令碼會驗證發行版本並安裝到 `/Applications`。若只想為目前使用者帳號安裝，請改執行
+`sh install-agentpulse.sh "$HOME/Applications"`。若所選目錄中已存在 AgentPulse，安裝程式會停止。透過 Shell 安裝的版本請使用應用程式內建的更新功能升級。
+
+### Homebrew
+
+```sh
+brew tap chengboonrong/agentpulse https://github.com/chengboonrong/agentpulse.git
+brew install --cask chengboonrong/agentpulse/agentpulse
+```
+
+若以 Homebrew 管理，請執行 `brew upgrade --cask chengboonrong/agentpulse/agentpulse` 進行更新。
+
+## 從原始碼建置
+
+請安裝 [穩定版 Rust](https://rustup.rs/)、[Xcode 26 或以上版本](https://developer.apple.com/xcode/) 與 XcodeGen，選取完整的 Xcode 安裝路徑並完成首次啟動設定。若缺少 [Metal 工具鏈](https://developer.apple.com/documentation/Xcode/downloading-and-installing-additional-xcode-components)，請於 Xcode 設定的 Components 頁面安裝。
+
+```sh
+brew install xcodegen
+git clone https://github.com/chengboonrong/agentpulse.git
+cd agentpulse
+scripts/bundle.sh --local
+open target/bundle/AgentPulse.app
+```
+
+上述命令會建置包含小工具與 Swift 橋接元件的應用程式套件，並以 ad hoc 簽章供你在本機使用。以憑證簽署的開發建置與公證發行版本請參閱 [macos/README.md](macos/README.md)。
+
+首次建置會從 Zed 儲存庫的固定提交擷取 GPUI，需要幾分鐘時間。
+
+開發時也可直接執行 Rust 應用程式，不載入套件中的 Swift 元件。
+
+```sh
+cargo run --release -p agentpulse-app             # 應用程式視窗
+cargo run --release -p agentpulse-app -- --dump    # 以 JSON 輸出單次快照
+cargo run --release -p agentpulse-app -- --bench   # 量測收集器 20 秒內的開銷
+cargo test --workspace
+```
+
+## 設定
+
+| 設定項目 | 設定方式 |
+|---|---|
+| 資料目錄 | `AGENTPULSE_DATA_DIR`（預設 `~/Library/Application Support/AgentPulse`） |
+| Claude Code 目錄 | `CLAUDE_CONFIG_DIR`（預設 `~/.claude`） |
+| Codex 目錄 | `CODEX_HOME`（預設 `~/.codex`） |
+| OpenCode 資料庫 | `XDG_DATA_HOME`（預設 `~/.local/share`）下的 `opencode/opencode.db` |
+| Grok CLI 目錄 | `GROK_HOME`（預設 `~/.grok`） |
+| Qwen Code 目錄 | `QWEN_RUNTIME_DIR`（預設 `~/.qwen`） |
+| Gemini CLI 目錄 | `GEMINI_CLI_HOME` 下的 `.gemini`（預設 `~/.gemini`） |
+| 價格表 | 將 `pricing.toml` 放入資料目錄即可取代內建價格表。格式見 [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
+| 動畫開關 | 在「設定」畫面中調整。`AGENTPULSE_ANIMATION=on` 或 `off` 可覆寫；若 macOS 開啟「減少動態效果」則一律停止動畫 |
+| 動畫速度 | 在「設定」畫面中調整。`AGENTPULSE_ANIMATION_SPEED=1.5`（範圍 0.25 至 3）可覆寫 |
+| 紀錄層級 | `AGENTPULSE_LOG=debug` |
+| 貓咪毛色 | 在**外觀 → 代理貓咪**選擇代理程式、毛色與眼睛顏色。設定會儲存到 `settings.json` |
+
+### Claude Code 方案用量上限
+
+Claude Code 不會將每 5 小時與每週的方案用量寫入磁碟，僅在 Pro、Max 與 Ultra 方案中透過[狀態列命令](https://code.claude.com/docs/en/statusline)傳遞。AgentPulse 不會修改你的 Claude Code 設定。若要顯示這些上限，請自行在 Claude Code 的 `settings.json`（位於 `~/.claude`，除非設定了 `CLAUDE_CONFIG_DIR`）中設定 `statusLine`：
+
+```json
+"statusLine": {
+  "type": "command",
+  "command": "p=$(cat); case $p in *'\"rate_limits\"'*) f=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/agentpulse-rate-limits.json\"; printf %s \"$p\" > \"$f.$$\" && mv \"$f.$$\" \"$f\";; esac; printf %s \"$p\" | { YOUR_STATUS_LINE; }"
+}
+```
+
+將 `YOUR_STATUS_LINE` 替換為你目前的 `statusLine.command` 值，請照 `settings.json` 中的內容原樣貼上。若原本沒有設定，請刪除 `; printf %s \"$p\" | { YOUR_STATUS_LINE; }`。此命令會把 Claude Code 的狀態列資料儲存到 `agentpulse-rate-limits.json`，再原封不動傳給下一個命令。這些資料是模型、工作目錄、費用等工作階段中繼資料，不含提示詞或回覆。AgentPulse 僅解析其中的 `rate_limits`。讀數的新舊程度取決於 Claude Code 上一次更新狀態列的時間。若要停用，請還原原本的 `statusLine`、刪除該檔案並重新開啟 AgentPulse。
+
+## 文件
+
+- [docs/repository-audit.md](docs/repository-audit.md)：從相關專案與 GPUI 汲取的經驗。
+- [docs/architecture.md](docs/architecture.md)：各 crate、資料流與架構決策。
+- [docs/telemetry-spec.md](docs/telemetry-spec.md)：讀取哪些資料、各項數字如何推導及其可靠度。
+- [docs/roadmap.md](docs/roadmap.md)：目前狀態與下一步計畫。
+
+## 授權條款
+
+依你選擇，本專案採用 [Apache License, Version 2.0](LICENSE-APACHE) 或 [MIT license](LICENSE-MIT) 授權。

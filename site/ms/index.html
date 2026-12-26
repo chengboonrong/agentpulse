@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentPulse | Pemantau Ejen Pengekodan AI untuk macOS</title>
+<meta name="description" content="Pantau Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code dan Gemini CLI pada Mac anda. Lihat status sesi langsung, penggunaan token dan anggaran kos dengan AgentPulse, pemantau setempat percuma.">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://agentpulse.snitco.com/ms/">
+<link rel="alternate" hreflang="en" href="https://agentpulse.snitco.com/">
+<link rel="alternate" hreflang="zh-Hans" href="https://agentpulse.snitco.com/zh/">
+<link rel="alternate" hreflang="zh-Hant" href="https://agentpulse.snitco.com/zh-hant/">
+<link rel="alternate" hreflang="ja" href="https://agentpulse.snitco.com/ja/">
+<link rel="alternate" hreflang="ms" href="https://agentpulse.snitco.com/ms/">
+<link rel="alternate" hreflang="x-default" href="https://agentpulse.snitco.com/">
+<link rel="icon" href="../img/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
+<link rel="stylesheet" href="../style.css">
+<script defer src="../install.js"></script>
+<meta property="og:type" content="website">
+<meta property="og:title" content="AgentPulse | Pemantau Ejen Pengekodan AI untuk macOS">
+<meta property="og:description" content="Pantau Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code dan Gemini CLI pada Mac anda. Lihat status sesi langsung, penggunaan token dan anggaran kos dengan AgentPulse, pemantau setempat percuma.">
+<meta property="og:url" content="https://agentpulse.snitco.com/ms/">
+<meta property="og:image" content="https://agentpulse.snitco.com/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="AgentPulse: ikon aplikasi, kucing piksel sedang berlari dan slogan Watch your agents work">
+<meta name="twitter:card" content="summary_large_image">
+<script defer src="../demo.js"></script>
+</head>
+<body>
+<header class="hero">
+  <nav class="language" aria-label="Bahasa">
+    <a href="../" hreflang="en" lang="en">English</a>
+    <a href="../zh/" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+    <a href="../zh-hant/" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+    <a href="../ja/" hreflang="ja" lang="ja">日本語</a>
+    <span aria-current="page">Bahasa Melayu</span>
+  </nav>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../img/icon-dark.png">
+    <img class="icon" src="../img/icon-light.png" width="96" height="96" alt="Ikon AgentPulse: wajah kucing piksel mengintai dari bahagian bawah">
+  </picture>
+  <h1>Pantau ejen pengekodan AI pada Mac anda</h1>
+  <p class="lede">AgentPulse memaparkan aktiviti langsung bagi <strong>Claude Code</strong>, <strong>Codex CLI</strong>, <strong>OpenCode</strong>, <strong>Grok CLI</strong>, <strong>Qwen Code</strong> dan <strong>Gemini CLI</strong>. Lihat status, penggunaan token, anggaran kos dan metrik sumber apabila tersedia, dengan seekor kucing piksel bagi setiap sesi.</p>
+  <div class="install-command" role="group" aria-label="Pasang daripada Terminal">
+    <pre><code id="install-command">curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &amp;&amp;
+  sh install-agentpulse.sh</code></pre>
+    <button id="copy-install" type="button" hidden>Salin</button>
+  </div>
+  <p id="install-copy-status" class="visually-hidden" role="status"></p>
+  <div class="install-options">
+    <a class="download" href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">Muat turun untuk Mac</a>
+    <a class="watch" href="../video/agentpulse-en.mp4" aria-haspopup="dialog">Tonton demo (24s, Inggeris)</a>
+    <a href="https://github.com/chengboonrong/agentpulse#homebrew">Homebrew</a>
+    <a href="https://github.com/chengboonrong/agentpulse#build-from-source">Bina daripada sumber</a>
+  </div>
+  <p class="fine">Percuma dan sumber terbuka · macOS 14 atau lebih baharu pada Apple Silicon · ditandatangani dan disahkan oleh Apple</p>
+  <p class="honest">Tiada akaun, tiada kunci API. Ia hanya membaca metadata: bukan prom, kod atau respons anda.</p>
+
+  <div class="window">
+    <div class="track">
+      <picture class="runner">
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-still.png">
+        <img class="sprite" src="../img/cat-running.png" width="256" height="128" alt="Seekor kucing piksel oren berlari di sepanjang bahagian atas tetingkap">
+      </picture>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/dark-overview.webp 1x, ../img/dark-overview@2x.webp 2x">
+      <img class="shot" src="../img/light-overview.webp" srcset="../img/light-overview.webp 1x, ../img/light-overview@2x.webp 2x" width="1120" height="720" alt="Kucing pada Ringkasan menunjukkan agentpulse sedang menunggu anda. Dua ejen lain sedang bekerja dan satu sedang melahu. Jumlah hari ini dan kad sesi dipaparkan di bawah.">
+    </picture>
+  </div>
+</header>
+
+<dialog id="demo" aria-labelledby="demo-title" aria-describedby="demo-summary">
+  <form method="dialog">
+    <strong id="demo-title">AgentPulse untuk Mac</strong>
+    <button type="submit" autofocus>Tutup</button>
+  </form>
+  <video controls playsinline preload="none" width="1920" height="1080"
+         src="../video/agentpulse-en.mp4" poster="../video/agentpulse-en.png" aria-labelledby="demo-title"></video>
+  <p class="visually-hidden" id="demo-summary">Seekor kucing piksel berhenti berlari apabila Claude Code memerlukan balasan anda. AgentPulse memaparkan token sesi, anggaran kos dan jumlah 30 hari menggunakan data sampel. Muzik dan kesan bunyi sahaja.</p>
+</dialog>
+
+<main>
+<section id="cats" aria-labelledby="cats-h">
+  <h2 id="cats-h">Seekor kucing bagi setiap ejen. Baca gerak-gerinya, bukan papan pemuka.</h2>
+  <p class="intro">Setiap sesi mempunyai kucing tersendiri yang bergerak mengikut aktiviti sebenar ejennya.</p>
+  <ul class="tiles">
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-windup-still.png">
+        <img class="sprite" src="../img/cat-windup.png" width="256" height="128" loading="lazy" alt="Seekor kucing piksel oren membongkok, bersedia untuk berlari">
+      </picture>
+      <strong>Ancang-ancang</strong> lonjakan bermula
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-still.png">
+        <img class="sprite" src="../img/cat-running.png" width="256" height="128" loading="lazy" alt="Seekor kucing piksel oren sedang berlari">
+      </picture>
+      <strong>Berlari</strong> sedang bekerja
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-sprinting-still.png">
+        <img class="sprite" src="../img/cat-sprinting.png" width="256" height="128" loading="lazy" alt="Seekor kucing piksel oren memecut laju">
+      </picture>
+      <strong>Memecut</strong> output tinggi
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/cat-skid-still.png">
+        <img class="sprite" src="../img/cat-skid.png" width="256" height="128" loading="lazy" alt="Seekor kucing piksel oren membrek untuk berhenti">
+      </picture>
+      <strong>Tergelincir</strong> baru berhenti
+    </li>
+  </ul>
+  <h3>Pilihan pecut</h3>
+  <ul class="tiles">
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/dog-sprinting-still.png">
+        <img class="sprite" src="../img/dog-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>Anjing</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/rabbit-sprinting-still.png">
+        <img class="sprite" src="../img/rabbit-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>Arnab</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/bicycle-sprinting-still.png">
+        <img class="sprite" src="../img/bicycle-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>Basikal</strong>
+    </li>
+    <li>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="../img/motorbike-sprinting-still.png">
+        <img class="sprite" src="../img/motorbike-sprinting.png" width="256" height="128" loading="lazy" alt="">
+      </picture>
+      <strong>Motosikal</strong>
+    </li>
+  </ul>
+  <figure>
+    <img class="shot" src="../img/dark-cats.webp" srcset="../img/dark-cats.webp 1x, ../img/dark-cats@2x.webp 2x" width="1120" height="720" loading="lazy" alt="Skrin Penampilan dalam mod gelap memaparkan pilihan pecut dan seekor kucing tabby oren duduk serta berlari di bawah langit malam.">
+    <figcaption><strong>Penampilan.</strong> Pilih pelari pecut dan gayakan setiap ejen dengan 47 corak bulu dan 7 warna mata. Kucing duduk apabila melahu, memandang sekeliling ketika menunggu anda, berlari ketika bekerja, dan memecut ketika output tinggi.</figcaption>
+  </figure>
+</section>
+
+<section id="answers" aria-labelledby="answers-h">
+  <h2 id="answers-h" class="visually-hidden">Tiga soalan yang dijawab</h2>
+  <div class="row">
+    <div>
+      <h3>Ada sesi yang tersekat?</h3>
+      <p><strong>Senarai ejen.</strong> Gelembung ucapan menamakan projek yang sedang menunggu anda. Kadnya naik ke hadapan dengan garis luar emas. Setiap kad memaparkan status sesi, token dan kos. Simbol ≈ menandakan anggaran.</p>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/dark-overview.webp 1x, ../img/dark-overview@2x.webp 2x">
+      <img class="shot" src="../img/light-overview.webp" srcset="../img/light-overview.webp 1x, ../img/light-overview@2x.webp 2x" width="1120" height="720" loading="lazy" alt="Kad sesi pertama bertanda menunggu anda dalam warna emas. Kad seterusnya memaparkan titik hijau dan label sedang bekerja.">
+    </picture>
+  </div>
+  <div class="row">
+    <div>
+      <h3>Berapa kosnya?</h3>
+      <p><strong>Penggunaan.</strong> Ke mana perbelanjaan pergi: anggaran kos harian selama 30 hari mengikut ejen, penjimatan daripada cache, dan garis masa sesi hari ini. Hari tanpa data disimpan dilukis sebagai ruang kosong, bukan sifar.</p>
+    </div>
+    <img class="shot" src="../img/light-usage.webp" srcset="../img/light-usage.webp 1x, ../img/light-usage@2x.webp 2x" width="1120" height="720" loading="lazy" alt="Skrin Penggunaan: anggaran kos harian selama 30 hari dalam bentuk bar yang dibahagikan kepada Claude Code dan Codex, dengan hari tanpa data ditunjukkan sebagai ruang bertitik, diikuti kad kecekapan cache di bawahnya.">
+  </div>
+  <div class="row">
+    <div>
+      <h3>Seberapa berat kerjanya?</h3>
+      <p><strong>Butiran sesi.</strong> Buka mana-mana sesi untuk melihat saiz konteks setiap permintaan, anggaran kos terkumpul, CPU dan memori.</p>
+    </div>
+    <img class="shot" src="../img/light-detail.webp" srcset="../img/light-detail.webp 1x, ../img/light-detail@2x.webp 2x" width="1120" height="720" loading="lazy" alt="Sesi agentpulse memaparkan saiz konteks bagi 40 permintaan dan anggaran kos terkumpul sebanyak $4.10.">
+  </div>
+  <p class="note">Mod tangkapan skrin aplikasi Mac memaparkan tetingkap ini menggunakan sesi sampel Claude Code dan Codex.</p>
+</section>
+
+<section id="menubar" aria-labelledby="menubar-h">
+  <h2 id="menubar-h">Tutup tetingkap. Kucing kekal di bar menu anda.</h2>
+  <ul class="menubar">
+    <li><img src="../img/menubar-sleeping.png" width="72" height="80" loading="lazy" alt="Kucing bar menu sedang tidur pada bar menu cerah dan gelap"></li>
+    <li><img src="../img/menubar-lookingaround.png" width="72" height="80" loading="lazy" alt="Kucing bar menu memandang sekeliling"></li>
+    <li><img src="../img/menubar-running.png" width="72" height="80" loading="lazy" alt="Kucing bar menu sedang berlari"></li>
+  </ul>
+  <p class="intro">Seekor kucing mengikuti aktiviti keseluruhan di sebelah bilangan ejen aktif. Widget desktop memaparkan angka hari ini.</p>
+  <div class="widgets">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/widget-small-dark.webp">
+      <img src="../img/widget-small-light.webp" width="170" height="170" loading="lazy" alt="Widget desktop kecil dengan angka hari ini">
+    </picture>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/widget-medium-dark.webp">
+      <img src="../img/widget-medium-light.webp" width="364" height="170" loading="lazy" alt="Widget desktop sederhana dengan angka hari ini">
+    </picture>
+  </div>
+</section>
+
+<section id="strip" aria-labelledby="strip-h">
+  <h2 id="strip-h">Atau biarkan mereka bekerja pada desktop anda.</h2>
+  <p class="intro">Hidupkan jalur desktop 8-bit dan setiap ejen aktif mendapat seekor kucing di mejanya di atas Dock: menaip, memecut, menunggu anda atau tidur. Layangkan penuding pada kucing untuk melihat projek, model, token dan kosnya. Klik pada langit kosongnya terus ke tetingkap di bawah.</p>
+  <img class="strip-shot" src="../img/strip-full.webp" srcset="../img/strip-full.webp 1x, ../img/strip-full@2x.webp 2x" width="640" height="176" loading="lazy" alt="Jalur desktop Penuh: empat kucing piksel di meja atas dinding bata, satu menaip, satu memecut, satu dengan tanda seru merah jambu menunggu anda, dan satu sedang tidur, dengan popover di atas kucing pertama memaparkan projek, model, 412K token dan anggaran $1.84.">
+</section>
+
+<section id="iphone" aria-labelledby="iphone-h">
+  <h2 id="iphone-h">Jauh dari meja anda. Telefon anda masih tahu.</h2>
+  <p class="intro">AgentPulse untuk iPhone dan iPad menunjukkan ejen Mac mana yang menunggu anda, mana yang sedang bekerja dan anggaran kos hari ini. Pasangkannya dengan aplikasi Mac melalui imbasan kod QR.</p>
+  <ul class="facts">
+    <li><strong>Yang menunggu anda, diutamakan</strong> Sesi yang menunggu jawapan anda ditandakan di bahagian atas.</li>
+    <li><strong>Berbilang Mac</strong> Pasangkan seberapa banyak yang anda mahu dan tukar antara semuanya. Widget Skrin Utama memaparkan status terkini.</li>
+    <li><strong>Disulitkan hujung ke hujung</strong> Pada rangkaian yang sama telefon berhubung terus dengan Mac; di luar rangkaian, melalui geganti yang hanya melihat teks tersulit.</li>
+  </ul>
+  <div class="devices">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../img/iphone-mac-dark.webp">
+      <img class="device" src="../img/iphone-mac-light.webp" width="220" height="478" loading="lazy" alt="AgentPulse pada iPhone: Mac bernama Studio bersama kucingnya, bilangan ejen menunggu anda, sedang bekerja atau melahu, serta sesi dengan token dan anggaran kos.">
+    </picture>
+    <img class="device" src="../img/iphone-macs.webp" width="220" height="478" loading="lazy" alt="AgentPulse pada iPhone: senarai Mac berpasangan, masing-masing dengan bilangan ejen dan masa kemas kini terakhir.">
+    <picture class="ipad">
+      <source media="(prefers-color-scheme: dark)" srcset="../img/ipad-session-dark.webp">
+      <img class="device" src="../img/ipad-session-light.webp" width="360" height="480" loading="lazy" alt="AgentPulse pada iPad: senarai sesi Mac di sebelah butiran satu sesi, status, model, tempoh, token dan anggaran kos.">
+    </picture>
+  </div>
+  <p class="store">
+    <a class="appstore" href="https://apps.apple.com/app/agentpulse/id6835137307">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="../img/app-store-badge-white.svg">
+        <img src="../img/app-store-badge-black.svg" width="144" height="48" alt="Muat turun di App Store">
+      </picture>
+    </a>
+    <span>Memerlukan AgentPulse untuk Mac. Tiada akaun, tiada log masuk.</span>
+  </p>
+</section>
+
+<section id="private" aria-labelledby="private-h">
+  <h2 id="private-h">Prom anda tidak pernah meninggalkan Mac. AgentPulse tidak pernah membacanya.</h2>
+  <ul class="facts">
+    <li><strong>Tiada akaun, tiada kunci API</strong> Pasang dan buka sahaja. Tiada log masuk diperlukan.</li>
+    <li><strong>Metadata sahaja</strong> Prom, kod dan respons tidak pernah dibaca, disimpan atau dipaparkan.</li>
+    <li><strong>Satu permintaan rangkaian automatik</strong> Semakan kemas kini yang meminta senarai keluaran awam daripada GitHub. Anda boleh mematikannya.</li>
+    <li><strong>Di bawah 2% daripada satu teras CPU</strong> Pengumpul mencatat 1.05% dan 13 MB dengan tiga ejen langsung, serta 1.56% apabila penyesuai Codex dihidupkan.</li>
+    <li><strong>Kiraan disemak</strong> Jumlah token sepadan tepat dengan kiraan bebas dalam setiap sesi yang disemak.</li>
+    <li><strong>Sumber terbuka</strong> Lesen MIT atau Apache 2.0. <a href="https://github.com/chengboonrong/agentpulse">Baca setiap baris di GitHub.</a></li>
+  </ul>
+
+  <h3 id="reads">Apa yang dibaca, dan tahap kepastian setiap angka</h3>
+  <p>AgentPulse membaca fail ejen pada Mac anda dan jadual proses sistem. Setiap angka menyatakan sama ada ia diukur atau dianggarkan, dan sebarang nilai yang tidak dapat diketahui dipaparkan sebagai tidak tersedia, bukan sifar.</p>
+  <div class="table">
+  <table>
+    <thead><tr><th scope="col">Angka</th><th scope="col">Kepastian</th><th scope="col">Sumber</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Token, model, masa mula dan aktiviti terakhir</th><td><span class="tag measured">diukur</span></td><td>Rekod penggunaan ejen itu sendiri.</td></tr>
+      <tr><th scope="row">Sedang bekerja, menunggu anda, melahu</th><td><span class="tag measured">diukur</span></td><td>Status sesi ejen sendiri. Codex CLI, OpenCode, Qwen Code dan Gemini CLI tidak merekodkan status menunggu anda, jadi sesinya tidak pernah dipaparkan sebagai menunggu.</td></tr>
+      <tr><th scope="row">CPU dan memori bagi setiap sesi</th><td><span class="tag measured">diukur</span></td><td>Jadual proses macOS.</td></tr>
+      <tr><th scope="row">Kos Claude Code dan Codex CLI</th><td><span class="tag estimated">anggaran</span></td><td>Token × harga senarai API daripada jadual harga yang boleh disunting. Pelan langganan tidak dicerminkan.</td></tr>
+      <tr><th scope="row">Kos OpenCode dan Grok CLI</th><td><span class="tag measured">direkodkan</span></td><td>Caj yang direkodkan ejen bagi setiap respons; harga senarai digunakan jika tiada rekod.</td></tr>
+      <tr><th scope="row">Had pelan</th><td><span class="tag measured">Codex dan Claude Code</span></td><td>Rekod Codex sendiri. Claude Code hanya berkongsi had melalui perintah baris status yang anda tambah sendiri (lihat README).</td></tr>
+      <tr><th scope="row">Masa aktif</th><td><span class="tag estimated">anggaran</span></td><td>Jurang sehingga 60 saat antara rekod.</td></tr>
+      <tr><th scope="row">GPU bagi setiap ejen</th><td><span class="tag unavailable">tidak tersedia</span></td><td>macOS tidak menyediakan cara terdokumentasi untuk mengukurnya. Penggunaan GPU seluruh Mac dipaparkan sebagai ganti.</td></tr>
+      <tr><th scope="row">Prom, kod, respons</th><td><span class="tag unavailable">tidak dibaca</span></td><td>Hanya medan metadata di atas yang disimpan; kandungan tidak pernah disimpan atau dipaparkan.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="more">Kaedah penuh bagi setiap ejen: <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/telemetry-spec.md">spesifikasi telemetri (Inggeris)</a>.</p>
+
+  <h3 id="privacy">Privasi</h3>
+  <p>Semua yang dibaca oleh AgentPulse kekal pada Mac anda. Ia tidak pernah membaca atau menyimpan prom, respons atau kandungan fail.</p>
+  <p>Secara automatik, ia hanya membuat satu jenis permintaan rangkaian: semakan kemas kini yang meminta senarai keluaran awam AgentPulse daripada GitHub setiap 2 jam. Tiada kuki, pengecam atau maklumat tentang anda mahupun ejen anda dihantar; seperti sambungan biasa, GitHub melihat alamat IP anda. Anda boleh mematikan semakan automatik dalam Tetapan.</p>
+  <p>Pemasangan dengan AgentPulse untuk iPhone dan iPad adalah pilihan. Sebelum anda memasangkan telefon, tiada apa-apa yang dihantar.</p>
+  <p>Halaman ini tidak menetapkan kuki dan tidak memuatkan sebarang sumber pihak ketiga.</p>
+</section>
+
+<section id="agents" aria-labelledby="agents-h">
+  <h2 id="agents-h">Berfungsi dengan ejen yang sudah anda jalankan</h2>
+  <ul class="pills">
+    <li>Claude Code</li>
+    <li>Codex CLI</li>
+    <li>OpenCode</li>
+    <li>Grok CLI</li>
+    <li>Qwen Code</li>
+    <li>Gemini CLI</li>
+  </ul>
+  <p class="intro">Termasuk sub-ejen. Tiada apa-apa untuk dipasang atau dikonfigurasi dalam ejen tersebut.</p>
+</section>
+
+<section id="download" aria-labelledby="download-h">
+  <div class="cta">
+    <h2 id="download-h">Cuba dalam seminit.</h2>
+    <a class="download" href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">Muat turun AgentPulse</a>
+    <p class="fine">Ditandatangani dan disahkan oleh Apple · macOS 14 atau lebih baharu pada Apple Silicon · <a href="https://github.com/chengboonrong/agentpulse/releases/latest">Nota keluaran</a> · <a href="https://github.com/chengboonrong/agentpulse/releases">Semua keluaran</a></p>
+  </div>
+  <div class="cols">
+    <div>
+      <h3 id="install">Pemasangan</h3>
+      <ol>
+        <li><a href="https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg">Muat turun DMG</a>, bukanya dan seret AgentPulse ke folder Applications.</li>
+        <li>Buka AgentPulse. Seekor kucing muncul di bar menu; menutup tetingkap membiarkannya terus berjalan di situ.</li>
+        <li>Kemas kini: ia menyemak GitHub untuk keluaran baharu dan memaparkan notis. Tiada apa-apa dipasang sehingga anda mengklik Pasang Kemas Kini, dan kemas kini hanya dipasang jika tandatangannya sah.</li>
+      </ol>
+      <p><a href="https://github.com/chengboonrong/agentpulse#install">Pasang melalui shell atau Homebrew</a> atau <a href="https://github.com/chengboonrong/agentpulse#build-from-source">bina daripada sumber</a>.</p>
+      <p>Aplikasi Mac sengaja tidak ditawarkan di App Store: kotak pasir App Store akan menghalangnya daripada membaca fail sesi aplikasi lain dan jadual proses.</p>
+      <h3 id="requirements">Keperluan</h3>
+      <ul>
+        <li>macOS 14 atau lebih baharu pada Mac Apple Silicon.</li>
+        <li>Sekurang-kurangnya satu daripada Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code atau Gemini CLI pada Mac yang sama.</li>
+      </ul>
+    </div>
+    <div class="faq">
+      <h3 id="faq">Soalan lazim</h3>
+      <details>
+        <summary>Adakah ia berfungsi pada Mac Intel?</summary>
+        <p>Belum lagi. Ia memerlukan Mac Apple Silicon.</p>
+      </details>
+      <details>
+        <summary>Adakah kos yang dipaparkan tepat?</summary>
+        <p>Tidak semestinya. Bagi Claude Code dan Codex CLI, ia merupakan anggaran mengikut harga senarai API dan aplikasi sentiasa menyatakannya; OpenCode dan Grok CLI merekodkan caj mereka sendiri.</p>
+      </details>
+      <details>
+        <summary>Bagaimanakah kemas kini berfungsi?</summary>
+        <p>Ia menyemak GitHub untuk keluaran baharu dan memaparkan notis. Tiada apa-apa dipasang sehingga anda mengklik Pasang Kemas Kini, dan kemas kini hanya dipasang jika tandatangannya sah.</p>
+      </details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <nav aria-label="Pautan projek">
+    <a href="https://github.com/chengboonrong/agentpulse">Sumber</a>
+    <a href="https://github.com/chengboonrong/agentpulse/releases">Keluaran</a>
+    <a href="https://github.com/chengboonrong/agentpulse/issues">Isu</a>
+    <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/roadmap.md">Pelan hala tuju</a>
+    <a href="privacy.html">Privasi</a>
+  </nav>
+  <p>Dilesenkan di bawah <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> atau <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a>. Tidak bergabung dengan Anthropic, OpenAI, OpenCode, xAI atau Google.</p>
+</footer>
+</body>
+</html>
