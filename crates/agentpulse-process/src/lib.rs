@@ -718,6 +718,43 @@ mod tests {
     }
 
     struct Child(std::process::Child);
+
+    impl Child {
+        fn busy() -> Self {
+            Self(
+                std::process::Command::new("/usr/bin/yes")
+                    .stdout(std::process::Stdio::piped())
+                    .spawn()
+                    .unwrap(),
+            )
+        }
+
+        fn wait_for_work(&mut self) {
+            use std::io::Read;
+            use std::time::Duration;
+
+            // Drain more than a pipe buffer so yes must run. Keep the reader
+            // open through the next sample so yes stays alive.
+            let mut stdout = self.0.stdout.take().unwrap();
+            std::thread::scope(|scope| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let reader = &mut stdout;
+                scope.spawn(move || {
+                    let _ = tx.send(reader.read_exact(&mut vec![0; 1024 * 1024]));
+                });
+                match rx.recv_timeout(Duration::from_secs(5)) {
+                    Ok(result) => result.expect("read yes output"),
+                    Err(err) => {
+                        // Close the only writer before the scope joins the reader.
+                        let _ = self.0.kill();
+                        panic!("waiting for yes output: {err}");
+                    }
+                }
+            });
+            self.0.stdout = Some(stdout);
+        }
+    }
+
     impl Drop for Child {
         fn drop(&mut self) {
             let _ = self.0.kill();
@@ -727,6 +764,36 @@ mod tests {
 
     fn cpu_of(t: &ProcTable, c: &Child) -> f32 {
         t.procs[&c.0.id()].cpu_percent
+    }
+
+    #[test]
+    fn sampler_converts_mach_ticks_to_process_cpu_time() {
+        fn cpu_us() -> u64 {
+            // SAFETY: rusage is plain data and getrusage writes into it.
+            let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+            assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) }, 0);
+            let us = |t: libc::timeval| t.tv_sec as u64 * 1_000_000 + t.tv_usec as u64;
+            us(ru.ru_utime) + us(ru.ru_stime)
+        }
+
+        let s = Sampler::new();
+        // Accrue at least 10 ms of CPU so 100 µs of tolerance is at most 1%.
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        let mut before = cpu_us();
+        while before < 10_000 {
+            assert!(Instant::now() < deadline, "only {before} µs of process CPU");
+            before = cpu_us();
+        }
+
+        // Bracket the Mach reading because other tests share this process.
+        let (ticks, _) = rusage(std::process::id()).unwrap();
+        let after = cpu_us();
+        let (ns, _) = s.cpu_usage(ticks, None, None);
+        let us = ns / 1_000;
+        assert!(
+            (before - 100..=after + 100).contains(&us),
+            "sampler read {us} µs, getrusage reported {before} to {after} µs"
+        );
     }
 
     #[test]
@@ -742,20 +809,10 @@ mod tests {
 
     #[test]
     fn busy_child_accumulates_cpu_between_samples() {
-        use std::io::Read;
-
-        let mut c = Child(
-            std::process::Command::new("/usr/bin/yes")
-                .stdout(std::process::Stdio::piped())
-                .spawn()
-                .unwrap(),
-        );
+        let mut c = Child::busy();
         let mut s = Sampler::new();
         assert_eq!(cpu_of(&s.sample(), &c), 0.0);
-        // Drain more than a pipe buffer so yes must run between samples,
-        // regardless of how much of a core the scheduler gives it.
-        let stdout = c.0.stdout.as_mut().unwrap();
-        stdout.read_exact(&mut vec![0; 1024 * 1024]).unwrap();
+        c.wait_for_work();
         let cpu = cpu_of(&s.sample(), &c);
         assert!(cpu > 0.0 && cpu <= 140.0, "yes read {cpu}%");
     }
@@ -764,15 +821,10 @@ mod tests {
     fn child_started_between_samples_counts_its_cpu() {
         let mut s = Sampler::new();
         s.sample();
-        let c = Child(
-            std::process::Command::new("/usr/bin/yes")
-                .stdout(std::process::Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        std::thread::sleep(std::time::Duration::from_millis(400));
+        let mut c = Child::busy();
+        c.wait_for_work();
         let cpu = cpu_of(&s.sample(), &c);
-        assert!(cpu > 20.0, "new yes read {cpu}%");
+        assert!(cpu > 0.0 && cpu <= 140.0, "new yes read {cpu}%");
     }
 
     #[test]
