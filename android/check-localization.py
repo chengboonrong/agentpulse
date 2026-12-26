@@ -40,15 +40,15 @@ FORMAT_SPEC_RE = re.compile(
 # Wire fields from widget_export.rs that must pass through LocaleFormat or localizedLabel.
 RAW_WIRE_PATTERNS = (
     (
-        re.compile(r"(?<!LocaleFormat\.cost\()(?<!LocaleFormat\.tokens\()\b\w+\.today\.(?:cost|tokens)\b"),
+        re.compile(r"\b\w+\.today\.(?:cost|tokens)\b"),
         "raw today.cost/tokens rendered without LocaleFormat",
     ),
     (
-        re.compile(r"(?<!LocaleFormat\.cost\()(?<!LocaleFormat\.tokens\()(?<!estimate\()\b(?:session|s)\.(?:cost|tokens)\b"),
+        re.compile(r"(?<!estimate\()\b(?:session|s)\.(?:cost|tokens)\b"),
         "raw session.cost/tokens rendered without LocaleFormat",
     ),
     (
-        re.compile(r"(?<!LocaleFormat\.outputRate\()\b\w+\.outputRate\b"),
+        re.compile(r"\b(?:\w+\.)?outputRate\b"),
         "raw outputRate rendered without LocaleFormat.outputRate",
     ),
     (
@@ -57,10 +57,15 @@ RAW_WIRE_PATTERNS = (
     ),
 )
 
-# Comparisons like `payload.today.cost == "—"` inspect the sentinel value rather than rendering it.
-SENTINEL_COMPARE_RE = re.compile(
-    r'\b(?:\w+\.today\.cost|(?:session|s)\.cost)\s*[!=]=\s*"—"'
+# Safe wrappers/declarations scrubbed before running RAW_WIRE_PATTERNS.
+SAFE_WIRE_PATTERNS = (
+    re.compile(r"LocaleFormat\.(?:cost|tokens|outputRate)\([^)]*\)"),
+    re.compile(r'\b(?:\w+\.today\.cost|(?:session|s)\.cost)\s*[!=]=\s*"—"'),
+    re.compile(r"\bval\s+outputRate\s*:\s*String\b"),
 )
+
+# `estimate(cost)` in Screens.kt wraps session cost; verify its body calls LocaleFormat.cost(cost).
+ESTIMATE_FN_RE = re.compile(r"\bfun\s+estimate\s*\(\s*cost\s*:\s*String\s*\)\s*=(.*)")
 
 
 def extract_placeholders(text: str) -> tuple[dict[int, str], list[str]]:
@@ -398,6 +403,13 @@ def check_resource_references(
     return ref_count, errors
 
 
+def scrub_safe_wire_uses(line: str) -> str:
+    scrubbed = line
+    for pattern in SAFE_WIRE_PATTERNS:
+        scrubbed = pattern.sub("", scrubbed)
+    return scrubbed
+
+
 def check_locale_formatting_usage(main_kt_dir: Path) -> list[str]:
     """Ensure LocaleFormat exists and raw wire fields are not rendered directly in UI code."""
     errors: list[str] = []
@@ -406,11 +418,16 @@ def check_locale_formatting_usage(main_kt_dir: Path) -> list[str]:
         errors.append(f"missing formatter: {formatter}")
 
     for kt_file in sorted(main_kt_dir.rglob("*.kt")):
-        if kt_file.name in {"LocaleFormat.kt", "Payload.kt"}:
+        if kt_file.name == "LocaleFormat.kt":
             continue
         cleaned = strip_kotlin_comments(kt_file.read_text(encoding="utf-8"))
         for line_no, line in enumerate(cleaned.splitlines(), start=1):
-            scrubbed = SENTINEL_COMPARE_RE.sub("", line)
+            est_match = ESTIMATE_FN_RE.search(line)
+            if est_match and "LocaleFormat.cost(cost)" not in est_match.group(1):
+                errors.append(
+                    f"{kt_file}:{line_no}: estimate(cost) must format cost with LocaleFormat.cost(cost): {line.strip()}"
+                )
+            scrubbed = scrub_safe_wire_uses(line)
             for pattern, message in RAW_WIRE_PATTERNS:
                 if pattern.search(scrubbed):
                     errors.append(f"{kt_file}:{line_no}: {message}: {line.strip()}")
