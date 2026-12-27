@@ -28,27 +28,34 @@
     <a href="../ms/privacy.html" hreflang="ms" lang="ms">Bahasa Melayu</a>
   </nav>
   <h1 id="privacy-h">隐私政策</h1>
-  <p>最后更新于 2026 年 12 月 1 日。本政策适用于 Mac、iPhone、iPad、Apple Watch 以及 Android 手机和平板电脑上的 AgentPulse。</p>
-  <p>AgentPulse 不收集个人数据。应用无需账号，不分析使用行为，不展示广告，不跟踪用户，也不上报崩溃信息。开发者不会收到来自你设备的任何数据。</p>
+  <p>最后更新于 2026 年 12 月 27 日。本政策适用于 Mac、iPhone、iPad、Apple Watch 以及 Android 手机和平板电脑上的 AgentPulse。</p>
+  <p>AgentPulse 无需账号，不分析使用行为，不展示广告，不跟踪用户，也不上报崩溃信息。是否配对手机或平板电脑由你决定。</p>
 </section>
 
 <section aria-labelledby="mac-h">
   <h2 id="mac-h">在 Mac 上</h2>
-  <p>Mac 版 AgentPulse 读取本机上 AI 编程助手的会话文件和系统进程表，用于显示会话状态、Token 用量、预估费用以及 CPU 和内存占用。应用只读取元数据，不读取提示词、代码或回复。读取的数据保留在你的 Mac 上。</p>
-  <p>应用自动发起的网络请求仅用于检查更新，即向 GitHub 查询 AgentPulse 的公开版本列表。你可以在设置中关闭自动检查。此请求适用 GitHub 的<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">隐私声明</a>。</p>
+  <p>Mac 版应用从编程助手的会话文件和系统进程表中读取元数据，用于显示状态、Token 用量、预估费用以及 CPU 和内存占用。会话文件保留在 Mac 上。</p>
+  <p>自动检查更新时，应用会向 GitHub 查询 AgentPulse 的公开版本列表。你可以在设置中关闭自动检查。此请求适用 GitHub 的<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">隐私声明</a>。</p>
 </section>
 
 <section aria-labelledby="phone-h">
   <h2 id="phone-h">手机、平板电脑与中继服务</h2>
-  <p>在你用手机扫描 Mac 版应用显示的二维码完成配对之前，Mac 不会向手机发送任何数据。配对后，Mac 会向手机发送一份摘要，列出当前会话（最多 5 个，每个项目只包含文件夹名，不含路径）、当天的 Token 用量和预估费用，以及哪些助手正在等待你回应。</p>
-  <p>两台设备在同一局域网时，摘要会通过局域网直接传输。其他情况下，摘要通过 AgentPulse 中继服务（relay.snitco.com，运行在 Cloudflare Workers 上）转发。所有传输内容都经过端到端加密，中继无法读取。加密密钥在你的设备上生成并保存在设备上。Apple 设备将密钥保存在钥匙串中。Android 设备先用 Android Keystore 中的密钥对配对密钥进行加密，再将其保存在设备上。</p>
-  <p>对于每组配对，中继仅保存以下信息。</p>
+  <p>开始配对时，Mac 会先联系中继服务（默认地址为 relay.snitco.com），再显示二维码。配对后，Mac 会发送摘要，包括各状态下的助手数量、当天的 Token 用量和预估费用、可获取的套餐额度信息，以及最多 4 个当前会话。会话详情包括项目文件夹名（不含完整路径）、模型、状态和开始时间。摘要不含提示词、代码或回复。</p>
+  <p>摘要经过端到端加密。即使设备通过局域网直接收到摘要，Mac 仍会尝试向中继发送加密摘要。中继无法读取摘要内容。密钥由设备生成并保存在本机。Apple 设备使用钥匙串，Android 设备则先用 Android Keystore 中的密钥加密后再保存。</p>
+  <h3>中继可以保存哪些数据</h3>
+  <p>根据开源代码，中继会为每组配对处理以下数据。实际存储情况和推送功能取决于部署的版本和配置。</p>
   <ul>
-    <li>随机生成的配对 ID，以及两台设备各自中继令牌的哈希值。</li>
-    <li>Mac 发来的最新一条加密消息，以及手机发来的少量加密消息。</li>
-    <li>配对的创建时间和上次使用时间。</li>
+    <li>随机配对 ID、两台设备各自的中继访问令牌的哈希值、创建时间和上次活动时间。配对过程中还会保存一次性配对秘密值的哈希值。</li>
+    <li>Mac 发来的最新一条加密消息及其序号，以及移动设备发来的最多 32 条排队中的加密消息。</li>
+    <li>如果启用 Apple 通知，中继可保存 Apple 推送通知服务（APNs）的令牌原文和环境（开发或生产）。应用会注册提醒令牌。中继还支持接收用于启动和更新实时活动的令牌。</li>
+    <li>中继可以看到推送事件类型，并记录推送请求的时间和紧急程度，用于限制每小时的推送次数。旧记录可能会保留到下一次推送更新列表或配对被删除时。</li>
   </ul>
-  <p>在任一设备上解除配对后，中继会立即删除这组配对。连续 30 天未使用的配对会自动删除。Cloudflare 可能会保留包含 IP 地址等信息的常规请求日志，详见其<a href="https://www.cloudflare.com/privacypolicy/">隐私政策</a>。</p>
+  <p>如果已配置推送，中继会向 Apple 转发提醒，其中包含固定文案和加密的事件详情。</p>
+  <h3>解除配对</h3>
+  <p>根据 v0.0.18 的源码，解除配对时，应用只会当场尝试一次删除中继上的配对。Mac 会请求中继删除配对。移动设备会先通知 Mac 执行删除，通知失败时再自行向中继请求删除。离线时，本地配对可能已移除，中继上的数据却仍然存在。应用不会保存请求供日后重试。</p>
+  <p>中继代码会安排在配对连续 30 天无活动后删除数据。另一台设备继续使用配对会延后到期时间。尚未发布的 <code>main</code> 分支代码会保存待处理的删除请求并稍后重试。</p>
+  <h3>其他隐私信息</h3>
+  <p>Cloudflare 可能会保留包含 IP 地址等信息的常规请求日志，详见其<a href="https://www.cloudflare.com/privacypolicy/">隐私政策</a>。</p>
   <p>iPhone、iPad 和 Android 版应用只在扫描配对二维码时使用摄像头，不会保存或发送摄像头拍摄的内容。</p>
   <p>中继服务的源码已公开。你也可以自行部署中继，并在设置中更改中继地址。</p>
   <p>如果你在 Apple Watch 上使用 AgentPulse，iPhone 会通过 Apple 的 Watch Connectivity 将第一台与其配对的 Mac 的名称和最新状态摘要发送到手表。手表会保存最新摘要，供应用和小组件使用。iPhone 负责处理中继请求并保管配对密钥。</p>

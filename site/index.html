@@ -214,7 +214,7 @@
   <ul class="facts">
     <li><strong>Who needs you, first</strong> Sessions waiting on your answer are flagged at the top.</li>
     <li><strong>Several Macs</strong> Pair as many as you like and switch between them. Home Screen widgets show the latest state.</li>
-    <li><strong>End-to-end encrypted</strong> On the same network the phone talks to your Mac directly; elsewhere, through a relay that only ever sees ciphertext.</li>
+    <li><strong>End-to-end encrypted summary</strong> Even with a direct local connection, your Mac still tries to send the encrypted summary to the relay.</li>
   </ul>
   <div class="devices">
     <picture>
@@ -243,7 +243,7 @@
   <ul class="facts">
     <li><strong>No account, no API key</strong> Install it and open it. There is nothing to sign in to.</li>
     <li><strong>Metadata only</strong> Prompts, code and responses are never read, stored or shown.</li>
-    <li><strong>One automatic network request</strong> The update check, which asks GitHub for the public list of releases. You can turn it off.</li>
+    <li><strong>Automatic update checks</strong> AgentPulse asks GitHub for the public list of releases. You can turn this off.</li>
     <li><strong>Under 2% of one CPU core</strong> The collector measured 1.05% and 13 MB with three live agents, and 1.56% with the Codex adapter on.</li>
     <li><strong>Counts checked</strong> Token totals matched an independent count exactly, in every session checked.</li>
     <li><strong>Open source</strong> MIT or Apache 2.0. <a href="https://github.com/chengboonrong/agentpulse">Read every line on GitHub.</a></li>
@@ -270,9 +270,9 @@
   <p class="more">The full method, agent by agent: <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/telemetry-spec.md">telemetry specification</a>.</p>
 
   <h3 id="privacy">Privacy</h3>
-  <p>Everything AgentPulse reads stays on your Mac. It never reads or stores prompt, response or file content.</p>
-  <p>On its own it makes one kind of network request: the update check, which asks GitHub for the public list of AgentPulse releases every 2 hours. It sends no cookies, identifiers or anything about you or your agents; GitHub sees your IP address, as with any connection. You can turn the automatic check off in Settings.</p>
-  <p>Pairing with AgentPulse for iPhone and iPad is opt-in. Until you pair a phone, it sends nothing.</p>
+  <p>Session files stay on your Mac. Pairing is optional. Your Mac contacts the relay during setup and starts sending encrypted summaries once paired.</p>
+  <p>The automatic update check asks GitHub for the public list of AgentPulse releases every 2 hours. GitHub sees your IP address and app version. You can turn the check off in Settings.</p>
+  <p>The relay cannot read the summary. For optional Apple notifications, it can store APNs tokens, the APNs environment, push times and urgency. Unpairing offline can leave data on the relay. See the <a href="privacy.html">privacy policy</a> for deletion and idle expiry.</p>
   <p>This page sets no cookies and loads nothing from anywhere else.</p>
 </section>
 
