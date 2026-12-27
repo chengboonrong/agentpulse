@@ -5,7 +5,7 @@ import { mobile } from '@e2e-dev/mobile';
 // a DEBUG fixture (-AgentPulseFixture), so no Mac, relay or model is needed.
 const app = {
   bundleId: 'io.github.chengboonrong.AgentPulse.phone',
-  appPath: process.env.AGENTPULSE_ORIENTATION_APP ?? '../../target/ios/Build/Products/Debug-iphonesimulator/AgentPulse.app',
+  appPath: '../../target/ios/Build/Products/Debug-iphonesimulator/AgentPulse.app',
 };
 
 export default {

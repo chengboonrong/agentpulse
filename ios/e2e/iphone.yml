@@ -1,9 +1,0 @@
-# Only the simulator harness generates this project. Keep the app project unchanged.
-include:
-  - path: project.yml
-    relativePaths: false
-name: ${AGENTPULSE_ORIENTATION_PROJECT}
-targets:
-  AgentPulse:
-    sources:
-      - e2e/Orientation.m
