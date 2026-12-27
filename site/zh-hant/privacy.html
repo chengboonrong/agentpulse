@@ -28,26 +28,34 @@
     <a href="../ms/privacy.html" hreflang="ms" lang="ms">Bahasa Melayu</a>
   </nav>
   <h1 id="privacy-h">隱私權政策</h1>
-  <p>最後更新於 2026 年 12 月 1 日。本政策涵蓋 Mac、iPhone、iPad、Apple Watch 以及 Android 手機與平板電腦上的 AgentPulse。</p>
-  <p>AgentPulse 不收集任何個人資料。不需要帳號，沒有數據分析、沒有廣告、沒有追蹤，也不會回報當機紀錄。開發者不會收到來自你裝置的任何資料。</p>
+  <p>最後更新於 2026 年 12 月 27 日。本政策涵蓋 Mac、iPhone、iPad、Apple Watch 以及 Android 手機與平板電腦上的 AgentPulse。</p>
+  <p>AgentPulse 不需要帳號，沒有使用行為分析、廣告或追蹤，也不會回報當機紀錄。你可以自行決定是否配對手機或平板電腦。</p>
 </section>
 
 <section aria-labelledby="mac-h">
   <h2 id="mac-h">在你的 Mac 上</h2>
-  <p>Mac 版應用程式會讀取本機上 AI 程式設計代理程式的工作階段檔案與系統程序表，以顯示狀態、Token 數量、預估費用、CPU 與記憶體用量。它僅讀取中繼資料，絕不讀取你的提示詞、程式碼或回覆。讀取到的資料皆保留在你的 Mac 上。</p>
-  <p>它唯一會自動發起的網路請求是更新檢查，向 GitHub 查詢公開的 AgentPulse 版本清單。你可以在「設定」中將其關閉。此請求適用 GitHub 的<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">隱私權聲明</a>。</p>
+  <p>Mac 版應用程式會從程式設計代理程式的工作階段檔案與系統程序表讀取中繼資料，以顯示狀態、Token 數量、預估費用、CPU 與記憶體用量。工作階段檔案會留在 Mac 上。</p>
+  <p>自動檢查更新時，應用程式會向 GitHub 查詢公開的 AgentPulse 版本清單。你可以在「設定」中關閉自動檢查。此請求適用 GitHub 的<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">隱私權聲明</a>。</p>
 </section>
 
 <section aria-labelledby="phone-h">
   <h2 id="phone-h">手機、平板電腦與中繼</h2>
-  <p>在你用手機掃描 Mac 版應用程式顯示的 QR 碼完成配對前，沒有任何資料會離開你的 Mac 傳往手機。配對後，Mac 會向手機傳送精簡摘要：執行中的工作階段（最多五個，僅含各專案的資料夾名稱，不含路徑）、今日 Token 與預估費用，以及哪些代理程式正在等你。</p>
-  <p>這份摘要會透過 AgentPulse 中繼（relay.snitco.com，執行於 Cloudflare Workers）傳輸，或當兩台裝置位於同一區域網路時直接傳輸。所有內容皆使用在你的裝置上建立並保管的金鑰進行端對端加密：Apple 裝置保存在鑰匙圈中，Android 則以存放於 Android Keystore 的金鑰加密後保存；中繼無法讀取其內容。針對每組配對，中繼僅儲存以下資訊：</p>
+  <p>開始配對時，Mac 會先連上中繼服務（預設為 relay.snitco.com），再顯示 QR 碼。配對後，Mac 會傳送摘要，包含各狀態的代理程式數量、今日 Token 用量與預估費用、可取得的方案額度資訊，以及最多 4 個執行中的工作階段。工作階段詳細資料包括專案資料夾名稱（不含完整路徑）、模型、狀態與開始時間。摘要不含提示詞、程式碼或回覆。</p>
+  <p>摘要經過端對端加密。即使裝置透過區域網路直接收到摘要，Mac 仍會嘗試將加密摘要傳送至中繼。中繼無法讀取摘要內容。金鑰由裝置產生並保存在本機。Apple 裝置使用鑰匙圈，Android 裝置則先以 Android Keystore 中的金鑰加密後再儲存。</p>
+  <h3>中繼可以儲存哪些資料</h3>
+  <p>依據公開的原始碼，中繼會為每組配對處理下列資料。實際儲存情形與推播功能取決於部署的版本和設定。</p>
   <ul>
-    <li>隨機產生的配對 ID，以及兩台裝置中繼權杖的雜湊值；</li>
-    <li>來自 Mac 的最新一則加密訊息，以及來自手機的少量加密訊息；</li>
-    <li>配對的建立時間與最後使用時間。</li>
+    <li>隨機配對 ID、兩台裝置各自的中繼存取權杖的雜湊值、建立時間與上次活動時間。配對過程中也會儲存一次性配對秘密值的雜湊值。</li>
+    <li>Mac 傳來的最新一則加密訊息及其序號，以及行動裝置傳來、佇列中最多 32 則加密訊息。</li>
+    <li>若啟用 Apple 通知，中繼可儲存 Apple 推播通知服務（APNs）的權杖原文與環境（開發或正式）。應用程式會註冊提醒權杖。中繼也能接收用來啟動與更新「即時動態」的權杖。</li>
+    <li>中繼可看到推播事件類型，並記錄推播請求的時間與緊急程度，用來限制每小時的推播次數。舊紀錄可能保留到下次推播更新清單或配對遭刪除為止。</li>
   </ul>
-  <p>在任一裝置上移除配對會立即將其從中繼刪除。連續 30 天未使用的配對會自動刪除。Cloudflare 可能會依其<a href="https://www.cloudflare.com/privacypolicy/">隱私權政策</a>保留包含 IP 位址等資訊的標準請求紀錄。</p>
+  <p>若已設定推播，中繼會將提醒轉送給 Apple，內容包含固定文字與加密的事件詳細資料。</p>
+  <h3>解除配對</h3>
+  <p>依據 v0.0.18 的原始碼，解除配對時，應用程式只會在當下嘗試一次刪除中繼上的配對。Mac 會要求中繼刪除配對。行動裝置會先通知 Mac 執行刪除，通知失敗時再自行要求中繼刪除。離線時，本機配對可能已移除，中繼上的資料卻仍然存在。應用程式不會保留請求供日後重試。</p>
+  <p>中繼程式碼會排定在配對連續 30 天沒有活動後刪除資料。另一台裝置繼續使用配對會延後到期時間。尚未發布的 <code>main</code> 分支程式碼會儲存待處理的刪除請求，稍後再試。</p>
+  <h3>其他隱私權資訊</h3>
+  <p>Cloudflare 可能會依其<a href="https://www.cloudflare.com/privacypolicy/">隱私權政策</a>保留包含 IP 位址等資訊的標準請求紀錄。</p>
   <p>iPhone、iPad 與 Android 版應用程式僅在掃描配對 QR 碼時使用相機，不會儲存或傳送相機拍攝的任何內容。</p>
   <p>你也可以自行架設中繼：中繼是開放原始碼的，其位址可在設定中更改。</p>
   <p>如果你在 Apple Watch 上使用 AgentPulse，iPhone 會透過 Apple 的 Watch Connectivity 將第一台已配對 Mac 的名稱與最新狀態摘要傳送給手錶。手錶會儲存最新摘要供應用程式與小工具使用。中繼請求由 iPhone 處理，配對金鑰也保存在 iPhone 上。</p>

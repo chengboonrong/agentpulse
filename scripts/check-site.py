@@ -217,6 +217,24 @@ class SiteRules(unittest.TestCase):
             self.assertTrue(resolved.is_file())
         self.assertIn("./", [h for h, _ in self.privacy_page.anchors])
 
+    def test_relay_disclosures(self):
+        # Both pages cover parallel delivery, optional push metadata and offline removal.
+        direct, urgency, offline, once, idle, unreleased = {
+            "en": ("still tries", "urgency", "offline", "one-time attempt", "30 days of inactivity", "unreleased"),
+            "zh-Hans": ("仍会尝试", "紧急程度", "离线", "尝试一次", "30 天无活动", "尚未发布"),
+            "zh-Hant": ("仍會嘗試", "緊急程度", "離線", "嘗試一次", "30 天沒有活動", "尚未發布"),
+            "ja": ("リレーにも", "緊急度", "オフライン", "一度だけ", "30 日後", "未リリース"),
+            "ms": ("masih cuba", "tahap kesegeraan", "luar talian",
+                   "sekali sahaja", "30 hari tanpa aktiviti", "belum dikeluarkan"),
+        }[self.lang]
+        policy = "".join(self.privacy_page.text)
+        for term in (direct, "APNs", urgency, offline):
+            self.assertIn(term, self.visible_text)
+            self.assertIn(term, policy)
+        for term in ("v0.0.18", once, idle, unreleased):
+            self.assertIn(term, policy)
+        self.assertRegex(policy, r"\bmain\b")
+
     def test_demo_matches_language_and_loads_on_demand(self):
         video, = self.page.videos
         for key, extension in (("src", "mp4"), ("poster", "png")):

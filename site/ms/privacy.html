@@ -28,26 +28,34 @@
     <span aria-current="page">Bahasa Melayu</span>
   </nav>
   <h1 id="privacy-h">Dasar privasi</h1>
-  <p>Dikemas kini terakhir pada 1 Disember 2026. Dasar ini meliputi AgentPulse untuk Mac, iPhone, iPad, Apple Watch serta telefon dan tablet Android.</p>
-  <p>AgentPulse tidak mengumpul sebarang data peribadi. Tiada akaun, tiada analitik, tiada pengiklanan, tiada penjejakan dan tiada pelaporan ranap. Pembangun tidak menerima apa-apa daripada peranti anda.</p>
+  <p>Dikemas kini terakhir pada 27 Disember 2026. Dasar ini meliputi AgentPulse untuk Mac, iPhone, iPad, Apple Watch serta telefon dan tablet Android.</p>
+  <p>AgentPulse tidak memerlukan akaun dan tiada analitik, pengiklanan, penjejakan atau pelaporan ranap. Anda boleh memilih sama ada untuk memasangkan telefon atau tablet.</p>
 </section>
 
 <section aria-labelledby="mac-h">
   <h2 id="mac-h">Pada Mac anda</h2>
-  <p>Aplikasi Mac membaca fail sesi ejen pengekodan AI dan jadual proses sistem pada Mac anda untuk memaparkan status, kiraan token, anggaran kos, CPU dan memori. Ia hanya membaca metadata: bukan prom, kod atau respons anda. Semua yang dibaca kekal pada Mac anda.</p>
-  <p>Satu-satunya permintaan rangkaian automatiknya ialah semakan kemas kini yang meminta senarai keluaran awam AgentPulse daripada GitHub. Anda boleh mematikannya dalam Tetapan. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">Pernyataan privasi GitHub</a> terpakai bagi permintaan tersebut.</p>
+  <p>Aplikasi Mac membaca metadata daripada fail sesi ejen pengekodan dan jadual proses sistem untuk memaparkan status, kiraan token, anggaran kos serta penggunaan CPU dan memori. Fail sesi kekal pada Mac anda.</p>
+  <p>Semakan kemas kini automatik meminta senarai keluaran awam AgentPulse daripada GitHub. Anda boleh mematikannya dalam Tetapan. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">Pernyataan privasi GitHub</a> terpakai bagi permintaan tersebut.</p>
 </section>
 
 <section aria-labelledby="phone-h">
   <h2 id="phone-h">Telefon, tablet dan geganti</h2>
-  <p>Tiada apa-apa meninggalkan Mac anda ke telefon sehinggalah anda memasangkannya dengan mengimbas kod QR yang dipaparkan oleh aplikasi Mac. Selepas itu, Mac menghantar ringkasan kecil kepada telefon: sesi langsung (paling banyak lima, hanya nama folder setiap projek tanpa laluan), token dan anggaran kos hari ini, serta ejen yang sedang menunggu anda.</p>
-  <p>Ringkasan tersebut melalui geganti AgentPulse (relay.snitco.com, Cloudflare Worker) atau dihantar terus melalui rangkaian setempat apabila kedua-dua peranti berada pada rangkaian yang sama. Semuanya disulitkan hujung ke hujung dengan kunci yang dijana dan disimpan pada peranti anda: dalam Keychain pada peranti Apple, dan pada Android disulitkan dengan kunci dalam Android Keystore; geganti tidak dapat membacanya. Bagi setiap pasangan, geganti hanya menyimpan:</p>
+  <p>Apabila anda mula memasangkan peranti, Mac menghubungi geganti (secara lalai, relay.snitco.com) sebelum memaparkan kod QR. Selepas peranti dipasangkan, Mac menghantar ringkasan bilangan ejen mengikut status, penggunaan token dan anggaran kos hari ini, had pelan jika tersedia serta sehingga 4 sesi yang sedang berjalan. Butiran sesi merangkumi nama folder projek tanpa laluan penuh, model, status dan waktu mula. Ringkasan ini tidak mengandungi prom, kod atau respons.</p>
+  <p>Ringkasan disulitkan dari hujung ke hujung. Walaupun peranti menerima ringkasan secara langsung melalui rangkaian setempat, Mac masih cuba menghantar ringkasan tersulit kepada geganti. Geganti tidak dapat membaca kandungannya. Peranti anda menjana dan menyimpan kunci. Peranti Apple menggunakan Keychain. Pada Android, kunci disulitkan dengan kunci daripada Android Keystore sebelum disimpan.</p>
+  <h3>Data yang boleh disimpan oleh geganti</h3>
+  <p>Kod sumber terbuka geganti mengendalikan data berikut bagi setiap pasangan. Data yang disimpan dan sokongan untuk pemberitahuan tolak bergantung pada versi dan konfigurasi yang digunakan.</p>
   <ul>
-    <li>ID pasangan rawak dan cincangan token geganti kedua-dua peranti;</li>
-    <li>mesej tersulit terkini daripada Mac dan beberapa mesej tersulit daripada telefon;</li>
-    <li>masa pasangan dicipta dan kali terakhir digunakan.</li>
+    <li>ID pasangan rawak, nilai cincangan token akses geganti kedua-dua peranti, masa pasangan dibuat dan masa aktiviti terakhir. Semasa persediaan, geganti turut menyimpan nilai cincangan rahsia pasangan.</li>
+    <li>Mesej tersulit terkini daripada Mac bersama nombor jujukannya serta sehingga 32 mesej tersulit daripada peranti mudah alih dalam baris gilir.</li>
+    <li>Jika anda mengaktifkan pemberitahuan Apple, geganti boleh menyimpan token sebenar Apple Push Notification service (APNs) serta persekitarannya (pembangunan atau pengeluaran). Aplikasi mendaftarkan token amaran. Geganti juga menerima token untuk memulakan dan mengemas kini Aktiviti Langsung.</li>
+    <li>Geganti boleh melihat jenis peristiwa pemberitahuan dan merekodkan masa serta tahap kesegeraan permintaan untuk mengehadkan bilangannya setiap jam. Rekod lama boleh kekal sehingga pemberitahuan seterusnya mengemas kini senarai atau pasangan dipadamkan.</li>
   </ul>
-  <p>Mengalih keluar pasangan pada mana-mana peranti akan memadamkannya daripada geganti serta-merta. Pasangan yang tidak digunakan selama 30 hari dipadamkan secara automatik. Cloudflare mungkin menyimpan log permintaan piawai seperti alamat IP, seperti yang diterangkan dalam <a href="https://www.cloudflare.com/privacypolicy/">dasar privasinya</a>.</p>
+  <p>Jika dikonfigurasi untuk menghantar pemberitahuan, geganti memajukan amaran kepada Apple dengan teks tetap dan butiran peristiwa yang disulitkan.</p>
+  <h3>Memutuskan pasangan</h3>
+  <p>Menurut kod sumber v0.0.18, aplikasi cuba memadamkan pasangan daripada geganti sekali sahaja apabila anda memutuskan pasangan. Mac meminta geganti memadamkan pasangan. Peranti mudah alih meminta Mac melakukannya dahulu dan menghubungi geganti sendiri jika mesej itu gagal dihantar. Semasa di luar talian, pasangan mungkin dipadamkan pada peranti tetapi masih ada pada geganti. Aplikasi tidak menyimpan permintaan untuk dicuba semula kemudian.</p>
+  <p>Kod geganti menjadualkan pemadaman selepas 30 hari tanpa aktiviti. Penggunaan oleh peranti satu lagi boleh melanjutkan tempoh itu. Kod pada cabang <code>main</code> yang belum dikeluarkan menyimpan permintaan pemadaman yang tertangguh dan mencubanya semula kemudian.</p>
+  <h3>Maklumat privasi lain</h3>
+  <p>Cloudflare mungkin menyimpan log permintaan piawai seperti alamat IP, seperti yang diterangkan dalam <a href="https://www.cloudflare.com/privacypolicy/">dasar privasinya</a>.</p>
   <p>Aplikasi iPhone, iPad dan Android hanya menggunakan kamera untuk mengimbas kod QR berpasangan. Tiada apa-apa daripada kamera yang disimpan atau dihantar.</p>
   <p>Anda juga boleh menjalankan geganti anda sendiri: ia sumber terbuka dan alamatnya boleh ditetapkan dalam Tetapan.</p>
   <p>Jika anda menggunakan AgentPulse pada Apple Watch, iPhone menghantar nama Mac berpasangan pertama dan ringkasan status terkini ke jam tangan melalui Watch Connectivity Apple. Jam tangan menyimpan ringkasan terkini untuk aplikasi dan widget. iPhone mengendalikan permintaan geganti dan menyimpan kunci pasangan.</p>

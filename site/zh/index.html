@@ -214,7 +214,7 @@
   <ul class="facts">
     <li><strong>优先显示需要回应的会话</strong> 等待你答复的会话会置顶并标记。</li>
     <li><strong>连接多台 Mac</strong> 配对数量不限，随时切换。主屏幕小组件也会显示最新状态。</li>
-    <li><strong>端到端加密</strong> 在同一网络下，手机直接连接 Mac。外出时通过中继转发，中继只能看到密文。</li>
+    <li><strong>摘要端到端加密</strong> 即使设备通过局域网直连，Mac 仍会尝试向中继发送加密摘要。</li>
   </ul>
   <div class="devices">
     <picture>
@@ -243,7 +243,7 @@
   <ul class="facts">
     <li><strong>无需账号或 API 密钥</strong> 安装后打开就能用，无需登录。</li>
     <li><strong>只读取元数据</strong> 不读取、保存或展示提示词、代码和回复。</li>
-    <li><strong>仅自动联网检查更新</strong> 向 GitHub 查询公开的版本列表，可在设置中关闭。</li>
+    <li><strong>自动检查更新</strong> 应用向 GitHub 查询公开的版本列表，可在设置中关闭。</li>
     <li><strong>采集器占用不到一个 CPU 核心的 2%</strong> 实测同时运行三个助手时，采集器占用单核 CPU 的 1.05% 和 13 MB 内存。启用 Codex 适配器时，CPU 占用为 1.56%。</li>
     <li><strong>用量经过核对</strong> 在所有抽查的会话中，Token 总数都与独立统计结果完全一致。</li>
     <li><strong>开放源码</strong> 采用 MIT 或 Apache 2.0 许可证。<a href="https://github.com/chengboonrong/agentpulse">在 GitHub 查看源码</a>。</li>
@@ -270,9 +270,9 @@
   <p class="more">各助手的具体统计方法见<a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/telemetry-spec.md">数据采集规范（英文）</a>。</p>
 
   <h3 id="privacy">隐私</h3>
-  <p>默认情况下，AgentPulse 读取的数据只保留在 Mac 上。它不读取或保存提示词、回复或文件正文。</p>
-  <p>应用自动发起的网络请求仅用于检查更新，每两小时向 GitHub 查询一次 AgentPulse 的公开版本列表。请求不包含 Cookie、标识符或你和助手的相关信息。和其他网络连接一样，GitHub 可以看到你的 IP 地址。你可以在设置中关闭自动检查。</p>
-  <p>是否配对 iPhone 或 iPad 由你决定。配对前，Mac 不会向移动设备发送任何会话数据。</p>
+  <p>会话文件保留在 Mac 上。配对是可选的。开始配对时，Mac 会联系中继，配对成功后才会发送加密的会话摘要。</p>
+  <p>自动检查更新时，应用每两小时向 GitHub 查询一次 AgentPulse 的公开版本列表。GitHub 可以看到你的 IP 地址和应用版本。你可以在设置中关闭自动检查。</p>
+  <p>中继无法读取摘要内容。如果启用 Apple 通知，中继可保存 APNs 令牌、APNs 环境、推送时间和紧急程度。离线解除配对后，中继上可能仍有数据。有关数据删除和闲置到期的说明，请参阅<a href="privacy.html">隐私政策</a>。</p>
   <p>本页不设置 Cookie，也不加载第三方资源。</p>
 </section>
 

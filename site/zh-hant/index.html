@@ -214,7 +214,7 @@
   <ul class="facts">
     <li><strong>需要你回應的優先顯示</strong> 等待你答覆的工作階段會置頂標示。</li>
     <li><strong>連接多台 Mac</strong> 可依需求配對多台 Mac 並隨時切換。主畫面小工具會顯示最新狀態。</li>
-    <li><strong>端對端加密</strong> 在同一網路下手機會直接連線到 Mac；外出時則透過只看得到密文的中繼轉送。</li>
+    <li><strong>摘要端對端加密</strong> 即使裝置透過區域網路直接連線，Mac 仍會嘗試將加密摘要傳送至中繼。</li>
   </ul>
   <div class="devices">
     <picture>
@@ -243,7 +243,7 @@
   <ul class="facts">
     <li><strong>無需帳號或 API 金鑰</strong> 安裝後開啟即可使用，不需要登入。</li>
     <li><strong>僅讀取中繼資料</strong> 絕不讀取、儲存或顯示提示詞、程式碼與回覆。</li>
-    <li><strong>僅有一項自動網路請求</strong> 自動檢查更新會向 GitHub 查詢公開的版本清單，可在設定中關閉。</li>
+    <li><strong>自動檢查更新</strong> 應用程式會向 GitHub 查詢公開的版本清單，可在「設定」中關閉。</li>
     <li><strong>低於單一 CPU 核心的 2%</strong> 實測同時執行三個代理程式時，收集器僅佔用單核心的 1.05% 與 13 MB 記憶體；啟用 Codex 轉接器時為 1.56%。</li>
     <li><strong>數字經過核對</strong> 在每一場抽查的工作階段中，Token 總數皆與獨立計算結果完全一致。</li>
     <li><strong>開放原始碼</strong> 採用 MIT 或 Apache 2.0 授權。<a href="https://github.com/chengboonrong/agentpulse">在 GitHub 檢視每一行程式碼</a>。</li>
@@ -270,9 +270,9 @@
   <p class="more">各代理程式的完整方法說明見<a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/telemetry-spec.md">遙測規格（英文）</a>。</p>
 
   <h3 id="privacy">隱私權</h3>
-  <p>AgentPulse 讀取的所有資料都留在你的 Mac 上，絕不讀取或儲存提示詞、回覆或檔案內容。</p>
-  <p>在未配對手機時，它自行發起的網路請求僅有更新檢查：每 2 小時向 GitHub 查詢一次公開的 AgentPulse 版本清單。此請求不附帶 Cookie、識別碼或任何關於你與代理程式的資訊；與一般連線一樣，GitHub 會看到你的 IP 位址。你可在「設定」中關閉自動檢查更新。</p>
-  <p>與 iPhone 和 iPad 版 AgentPulse 配對完全由你決定。配對前，不會傳送任何資料。</p>
+  <p>工作階段檔案會留在 Mac 上。你可以自行決定是否配對。開始配對時，Mac 會連上中繼，配對成功後才會傳送加密的工作階段摘要。</p>
+  <p>自動檢查更新時，應用程式每 2 小時向 GitHub 查詢一次公開的 AgentPulse 版本清單。GitHub 會看到你的 IP 位址和應用程式版本。你可以在「設定」中關閉自動檢查。</p>
+  <p>中繼無法讀取摘要內容。若啟用 Apple 通知，中繼可儲存 APNs 權杖、APNs 環境、推播時間與緊急程度。離線解除配對後，中繼上可能仍有資料。關於資料刪除與閒置到期的說明，請參閱<a href="privacy.html">隱私權政策</a>。</p>
   <p>本頁面不設定 Cookie，也不從外部載入任何資源。</p>
 </section>
 
