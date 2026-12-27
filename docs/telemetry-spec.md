@@ -24,7 +24,7 @@ Claude Code 2.1.322 and Codex CLI 0.164.0 on macOS 27.0.
 
 ## Transcript cursors
 
-Claude Code, Codex, Grok, Qwen and Gemini save each transcript's path, byte offset and Unix
+Claude Code, Codex, Grok, Qwen, Gemini and Copilot save each transcript's path, byte offset and Unix
 file identity (`ino`, optional birth time in milliseconds since the Unix epoch). Birth time survives remounts; when unavailable, identity uses inode alone.
 Non-live legacy cursors at EOF learn identity without reading. Files are statted
 and filtered before opening with nonblocking, no-follow flags; symlinked transcript
@@ -427,6 +427,54 @@ are added to the price table.
 - API-key users remain unpriced; plan limits are not read.
 - As with Qwen, a directory swapped to a symlink between its check and opening can
   still be followed.
+
+## GitHub Copilot CLI
+
+AgentPulse shows **shutdown history only**. A recent shutdown is already Completed
+(`routine`) or Failed (`error`). The start and end give wall time. They cannot establish
+active time, a running process, waiting, resources or an output rate. There are no
+request charts, activity lanes, plan limits or dollar estimates for Copilot. Hiding
+`copilot-cli` keeps collecting history and removes its contribution to widget totals.
+
+### Evidence and coverage
+
+- [GitHub's configuration reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference)
+  documents the session log and the `COPILOT_HOME` override.
+- [CLI 0.0.422 release notes](https://github.com/github/copilot-cli/blob/49a60cb4d6059c23a7b1d78e3a436dda4abc21b3/changelog.md#L5701)
+  introduced persisted end-of-session metrics. Public reports for
+  [1.0.67](https://github.com/github/copilot-cli/issues/3994) and
+  [1.0.89](https://github.com/github/copilot-cli/issues/5053) describe
+  `session.shutdown` on disk and cases where a summary or index entry is missing.
+- The [pinned event definitions](https://github.com/microsoft/copilot-sdk/blob/82226c0df8d1eef20b38c42a00b46869c9f3e6cc/nodejs/src/generated/session-events.ts#L4058-L4179)
+  describe the shutdown envelope and [usage counters](https://github.com/microsoft/copilot-sdk/blob/82226c0df8d1eef20b38c42a00b46869c9f3e6cc/nodejs/src/generated/session-events.ts#L4336-L4359).
+  [assistant.usage](https://github.com/microsoft/copilot-sdk/blob/82226c0df8d1eef20b38c42a00b46869c9f3e6cc/nodejs/src/generated/session-events.ts#L8361-L8376)
+  is transient. No SDK subscription or CLI command is used.
+
+Coverage is by record shape. Only synthetic fixtures were tested. No signed-in CLI
+version was exercised, and GitHub does not guarantee a stable log schema across releases.
+
+### Reading and counting
+
+- Read only `session-state/<UUID>/events.jsonl` under an absolute `COPILOT_HOME`
+  or the default `~/.copilot`. Relative overrides, custom session names and symlinks
+  are skipped. macOS transcript opens use `O_NOFOLLOW_ANY`. Settings, credentials,
+  lock files, workspace files, command history and the SQLite index are never opened.
+- Use the shared discovery interval, age window, per-session read budget and file
+  identity checks. Only newline-terminated records advance the cursor. Drain lines
+  over 1 MiB in chunks and ignore them. Skip malformed, future, ephemeral, forwarded
+  and replay-checkpoint records. Skipped events cannot create activity.
+- Keep only the directory UUID, shutdown event UUID, timestamp, `sessionStartTime`
+  in milliseconds, exit kind and summed `modelMetrics.*.usage`. Ignore model names,
+  context sizes, credits, errors, message contents and tool data. Each model must
+  supply nonnegative 32-bit input, output, cache-read and cache-write counts.
+  Subtract reads from inclusive input and report them separately. Writes stay in
+  input because the summary gives no cache lifetime. Reasoning is part of output.
+- Only positive summaries count. The store treats counters as cumulative per session.
+  It records the first total on its shutdown day and subsequent increases on their
+  respective shutdown days. Duplicate IDs, older timestamps and decreasing counters
+  add nothing. If counters reset or the CLI omits a shutdown, usage may be understated.
+  A resumed session keeps its last known exit until another summary arrives. Forks
+  with distinct session UUIDs are separate. Unpriced event counts represent summaries.
 
 ## OpenCode
 

@@ -285,6 +285,7 @@ fn agent_switch(agent: Provider, t: Theme, this: &WeakEntity<AppView>) -> Statef
         .role(Role::TabList)
         .aria_label(rust_i18n::t!("cats.agent").to_string())
         .flex()
+        .flex_wrap()
         .gap(px(sp::XS))
         .p(px(3.))
         .rounded(px(10.))

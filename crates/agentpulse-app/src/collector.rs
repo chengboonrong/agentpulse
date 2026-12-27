@@ -354,7 +354,11 @@ impl Collector {
                                 for e in batch
                                     .events
                                     .iter()
-                                    .filter(|e| e.ts_ms > now - RATE_WINDOW_MS)
+                                    // A shutdown total has no per-response timing.
+                                    .filter(|e| {
+                                        provider != Provider::Copilot
+                                            && e.ts_ms > now - RATE_WINDOW_MS
+                                    })
                                 {
                                     let key = (provider, e.event_id.clone());
                                     let seen = self.metered.get(&key).map_or(0, |m| m.1);
@@ -903,12 +907,21 @@ pub fn build_snapshot(
                 .chain(&missing)
                 .map(|r| {
                     let live = verified.get(r.session_id.as_str());
-                    let status = resolve_status(
-                        live.map(|(l, _)| l.state),
-                        r.last_activity_at_ms,
-                        r.last_error,
-                        now_ms,
-                    );
+                    // Even a brand-new Copilot summary describes a session that ended.
+                    let status = if g.provider == Provider::Copilot {
+                        if r.last_error {
+                            SessionStatus::Failed
+                        } else {
+                            SessionStatus::Completed
+                        }
+                    } else {
+                        resolve_status(
+                            live.map(|(l, _)| l.state),
+                            r.last_activity_at_ms,
+                            r.last_error,
+                            now_ms,
+                        )
+                    };
                     let process = live.filter(|(l, _)| !l.shared_process).map(|(_, p)| *p);
                     AgentSession {
                         provider: g.provider,
@@ -1569,6 +1582,70 @@ mod tests {
         assert_eq!(s.errors.len(), 1);
         assert!(s.errors[0].starts_with("Codex: synthetic codex failure"));
         assert!(c.tick().errors.is_empty());
+    }
+
+    #[test]
+    fn copilot_shutdown_is_history_even_while_hidden() {
+        let p = Provider::Copilot;
+        let source = Fake::new(p);
+        let mut c = Collector::new(
+            vec![Box::new(source.clone())],
+            Store::open_in_memory().unwrap(),
+            PriceBook::builtin(),
+            vec![],
+        )
+        .unwrap();
+        let shutdown = |id, ts, output, failed| {
+            let mut summary = event(id, "s", "claude-sonnet-5-5", ts, output);
+            summary.unknown_tier = true;
+            let mut session = delta("s", &[ts - 1000, ts]);
+            session.last_error = Some(failed);
+            let mut b = batch(vec![summary], vec![session]);
+            b.provider = p;
+            source.polls.lock().unwrap().push_back(Ok(b));
+        };
+        let widget =
+            |s: &Snapshot| widget_export::phone_payload(s, &Default::default(), Default::default());
+        let t = now_ms();
+        shutdown("first", t - 1, 100, false);
+        let shown = c.tick();
+        assert_eq!(shown.sessions[0].status, SessionStatus::Completed);
+        assert_eq!(shown.output_rate, 0.);
+        c.set_hidden(BTreeSet::from([p]));
+        shutdown("next", t, 150, true);
+        let hidden = c.tick();
+        assert!(hidden.sessions.is_empty());
+        assert!(
+            hidden
+                .usage
+                .as_ref()
+                .unwrap()
+                .days
+                .iter()
+                .all(|d| d.agents.is_empty())
+        );
+        assert_eq!(hidden.today_tokens.total(), 0);
+        assert_eq!(widget(&hidden).today.tokens, crate::format::wire_tokens(0));
+        c.set_hidden(BTreeSet::new());
+        let restored = c.tick();
+        let row = &restored.sessions[0];
+        assert_eq!(row.status, SessionStatus::Failed);
+        assert_eq!(row.ended_at_ms, Some(t));
+        assert_eq!(row.active_ms, 0);
+        assert!(row.process.is_none() && row.resources == Reading::Unavailable);
+        assert_eq!(row.tokens.output, 150);
+        assert_eq!(row.cost_usd, Reading::Unavailable);
+        assert_eq!(restored.today_cost_usd, Reading::Unavailable);
+        assert_eq!(restored.output_rate, 0.);
+        assert!(restored.usage.as_ref().unwrap().today.is_empty());
+        let payload = widget(&restored);
+        assert!(payload.sessions.is_empty());
+        assert_eq!(payload.cat.state, "sleeping");
+        assert_eq!(
+            payload.today.tokens,
+            crate::format::wire_tokens(restored.today_tokens.total())
+        );
+        assert_eq!(payload.today.cost, crate::format::DASH);
     }
 
     #[test]

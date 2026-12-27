@@ -4,7 +4,8 @@
 
 use agentpulse_platform_macos::reduce_motion;
 use agentpulse_telemetry::{
-    ClaudeCodeAdapter, CodexAdapter, GeminiAdapter, GrokAdapter, OpenCodeAdapter, QwenAdapter,
+    ClaudeCodeAdapter, CodexAdapter, CopilotAdapter, GeminiAdapter, GrokAdapter, OpenCodeAdapter,
+    QwenAdapter,
 };
 use gpui::ClickEvent;
 
@@ -139,8 +140,8 @@ fn agents_card(hub: &Hub, entity: &Entity<Hub>, t: Theme) -> Div {
         .child(secondary(&rust_i18n::t!("settings.agents_detail"), t).px(px(sp::S)))
 }
 
-/// Whether the agent's data folder (its adapter's default root) exists: one
-/// metadata call, made when the screen renders.
+/// Whether the agent's data folder (its adapter's default root) exists.
+/// Copilot also checks parent directories for symlinks.
 fn detected(p: Provider) -> bool {
     match p {
         Provider::ClaudeCode => ClaudeCodeAdapter::default_root(),
@@ -149,6 +150,7 @@ fn detected(p: Provider) -> bool {
         Provider::Grok => GrokAdapter::default_root(),
         Provider::Qwen => QwenAdapter::default_root(),
         Provider::Gemini => GeminiAdapter::default_root(),
+        Provider::Copilot => return CopilotAdapter::detected(),
     }
     .is_some_and(|root| root.exists())
 }

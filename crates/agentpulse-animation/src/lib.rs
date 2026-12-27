@@ -151,6 +151,7 @@ pub fn palette(provider: Provider) -> Palette {
             accent: PINK,
             dust: DUST,
         },
+        Provider::Copilot => Look::default_for(provider).palette(),
         Provider::Gemini => Palette {
             outline: [154, 134, 240, 255],
             body: [42, 30, 90, 255],

@@ -28,17 +28,19 @@ pub enum Provider {
     Grok,
     Qwen,
     Gemini,
+    Copilot,
 }
 
 impl Provider {
     /// Every supported agent, in the order lists of agents show them.
-    pub const ALL: [Provider; 6] = [
+    pub const ALL: [Provider; 7] = [
         Provider::ClaudeCode,
         Provider::Codex,
         Provider::Grok,
         Provider::OpenCode,
         Provider::Qwen,
         Provider::Gemini,
+        Provider::Copilot,
     ];
 
     /// Stable key used in the database.
@@ -50,6 +52,7 @@ impl Provider {
             Provider::Grok => "grok",
             Provider::Qwen => "qwen-code",
             Provider::Gemini => "gemini-cli",
+            Provider::Copilot => "copilot-cli",
         }
     }
 
@@ -66,6 +69,7 @@ impl Provider {
             Provider::Grok => "Grok",
             Provider::Qwen => "Qwen Code",
             Provider::Gemini => "Gemini CLI",
+            Provider::Copilot => "GitHub Copilot CLI",
         }
     }
 }
@@ -221,7 +225,7 @@ impl AgentSession {
 
 // ---------------------------------------------------------------- ingestion
 
-/// Token usage of one API response.
+/// Token usage of one API response, or a cumulative shutdown snapshot for Copilot.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UsageEvent {
     /// Unique per provider and stable across re-reads, so ingestion is idempotent.
@@ -465,6 +469,7 @@ mod tests {
             Provider::Grok,
             Provider::Qwen,
             Provider::Gemini,
+            Provider::Copilot,
         ] {
             assert_eq!(Provider::parse(p.as_str()), Some(p));
         }

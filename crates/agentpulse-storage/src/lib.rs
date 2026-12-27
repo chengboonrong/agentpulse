@@ -479,6 +479,25 @@ impl Store {
 
         for e in &batch.events {
             let u = &e.usage;
+            if batch.provider == Provider::Copilot {
+                // A resumed session can report its whole lifetime again. Store only
+                // monotone increases on each shutdown day, atomically with the cursor.
+                // Ignore replay, out-of-order or reset counters, and duplicate IDs.
+                tx.execute(
+                    "INSERT INTO usage_events (provider, event_id, session_id, model, ts,
+                        input, output, cache_write_5m, cache_write_1h, cache_read, cost_usd)
+                     SELECT ?1, ?2, ?3, ?4, ?5, ?6 - prev_in, ?7 - prev_out, 0, 0, ?8 - prev_read, NULL
+                     FROM (SELECT COALESCE(SUM(input), 0) prev_in, COALESCE(SUM(output), 0) prev_out,
+                                  COALESCE(SUM(cache_read), 0) prev_read, COALESCE(MAX(ts), 0) last_ts
+                           FROM usage_events WHERE provider = ?1 AND session_id = ?3)
+                     WHERE ?5 > last_ts AND ?6 >= prev_in AND ?7 >= prev_out AND ?8 >= prev_read
+                       AND ?6 + ?7 + ?8 > prev_in + prev_out + prev_read
+                     ON CONFLICT (provider, event_id) DO NOTHING",
+                    params![provider, e.event_id, e.session_id, e.model, e.ts_ms,
+                        u.input as i64, u.output as i64, u.cache_read as i64],
+                )?;
+                continue;
+            }
             // A re-read of the same response may carry fuller usage (streaming
             // writes it more than once): keep the larger one. session_id stays.
             tx.execute(
@@ -531,7 +550,21 @@ impl Store {
                 .optional()?
                 .unwrap_or((None, None, None, None, 0, false));
             let (path, model, started, last, active, error) = stored;
-            let (last, active) = fold_active(last, active as u64, &d.timestamps_ms, ACTIVE_GAP_MS);
+            // Copilot supplies endpoints only. No execution time can be inferred
+            // between them, and a replayed shutdown cannot override a newer exit.
+            let (last, active, error) = if batch.provider == Provider::Copilot {
+                let end = d.timestamps_ms.last().copied();
+                let failed = if end > last {
+                    d.last_error.unwrap_or(error)
+                } else {
+                    error
+                };
+                (last.max(end), 0, failed)
+            } else {
+                let (last, active) =
+                    fold_active(last, active as u64, &d.timestamps_ms, ACTIVE_GAP_MS);
+                (last, active, d.last_error.unwrap_or(error))
+            };
             let started = [started, d.timestamps_ms.iter().copied().min()]
                 .into_iter()
                 .flatten()
@@ -554,7 +587,7 @@ impl Store {
                     started,
                     last,
                     active as i64,
-                    d.last_error.unwrap_or(error),
+                    error,
                 ],
             )?;
             // Records are cumulative: the one current at the later time wins.
@@ -733,6 +766,9 @@ impl Store {
     /// `provider`'s sessions with events at or after `since_ms`, each with its
     /// runs of activity since then, ordered by first event.
     pub fn lanes_since(&self, provider: Provider, since_ms: i64) -> Result<Vec<Lane>> {
+        if provider == Provider::Copilot {
+            return Ok(vec![]); // Shutdown summaries carry no activity timeline.
+        }
         let mut stmt = self.conn.prepare(LANES_SQL)?;
         let mut lanes: Vec<Lane> = Vec::new();
         let mut rows = stmt.query(params![provider.as_str(), since_ms])?;
@@ -753,6 +789,9 @@ impl Store {
 
     /// Every usage event of one session, oldest first.
     pub fn session_requests(&self, provider: Provider, session_id: &str) -> Result<Vec<Request>> {
+        if provider == Provider::Copilot {
+            return Ok(vec![]); // A session total is not a request.
+        }
         let mut stmt = self.conn.prepare(
             "SELECT ts, model, input + cache_write_5m + cache_write_1h + cache_read, cost_usd
              FROM usage_events WHERE provider = ?1 AND session_id = ?2

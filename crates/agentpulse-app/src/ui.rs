@@ -910,6 +910,7 @@ async fn screenshot(
         (Provider::Grok, "cats-grok.png"),
         (Provider::Qwen, "cats-qwen.png"),
         (Provider::Gemini, "cats-gemini.png"),
+        (Provider::Copilot, "cats-copilot.png"),
         (Provider::OpenCode, "cats-opencode.png"),
     ] {
         this.update(cx, |this, cx| {
@@ -2017,9 +2018,11 @@ impl AppView {
         if let Some(ms) = x.wall_ms(s.taken_at_ms) {
             when.push(format::duration(ms));
         }
-        when.push(
-            rust_i18n::t!("sessions.active", time = format::duration(x.active_ms)).to_string(),
-        );
+        if x.provider != Provider::Copilot {
+            when.push(
+                rust_i18n::t!("sessions.active", time = format::duration(x.active_ms)).to_string(),
+            );
+        }
         div()
             .flex()
             .items_center()
@@ -2787,7 +2790,8 @@ impl AppView {
                                     ))
                                     .child(figures(
                                         w(5),
-                                        Some(format::duration(x.active_ms)),
+                                        (x.provider != Provider::Copilot)
+                                            .then(|| format::duration(x.active_ms)),
                                         None,
                                         t,
                                     ))
