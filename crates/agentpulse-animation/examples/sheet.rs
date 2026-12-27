@@ -47,6 +47,7 @@ fn main() {
         Provider::Qwen,
         Provider::Gemini,
         Provider::Copilot,
+        Provider::Goose,
     ];
     let first = &frames(CatState::Sitting)[0];
     let (cw, ch) = (first.width() * SCALE, first.height() * SCALE);

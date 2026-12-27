@@ -624,9 +624,9 @@ impl Store {
                 .optional()?
                 .unwrap_or((None, None, None, None, 0, false));
             let (path, model, started, last, active, error) = stored;
-            // Copilot supplies endpoints only. No execution time can be inferred
-            // between them, and a replayed shutdown cannot override a newer exit.
-            let (last, active, error) = if batch.provider == Provider::Copilot {
+            // History carries no execution time. A replayed shutdown
+            // cannot override a newer exit.
+            let (last, active, error) = if batch.provider.history_only() {
                 let end = d.timestamps_ms.last().copied();
                 let failed = if end > last {
                     d.last_error.unwrap_or(error)
@@ -840,8 +840,8 @@ impl Store {
     /// `provider`'s sessions with events at or after `since_ms`, each with its
     /// runs of activity since then, ordered by first event.
     pub fn lanes_since(&self, provider: Provider, since_ms: i64) -> Result<Vec<Lane>> {
-        if provider == Provider::Copilot {
-            return Ok(vec![]); // Shutdown summaries carry no activity timeline.
+        if provider.history_only() {
+            return Ok(vec![]); // No activity timeline.
         }
         let mut stmt = self.conn.prepare(LANES_SQL)?;
         let mut lanes: Vec<Lane> = Vec::new();
@@ -863,8 +863,8 @@ impl Store {
 
     /// Every usage event of one session, oldest first.
     pub fn session_requests(&self, provider: Provider, session_id: &str) -> Result<Vec<Request>> {
-        if provider == Provider::Copilot {
-            return Ok(vec![]); // A session total is not a request.
+        if provider.history_only() {
+            return Ok(vec![]); // No request timeline.
         }
         let mut stmt = self.conn.prepare(
             "SELECT ts, model, input + cache_write_5m + cache_write_1h + cache_read, cost_usd
