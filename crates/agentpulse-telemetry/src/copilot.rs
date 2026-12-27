@@ -15,7 +15,7 @@ use agentpulse_core::{
 };
 use serde::{Deserialize, de::IgnoredAny};
 
-use crate::tail::{Groups, Tailer, TranscriptFile, identity_of, open_checked, ts_ms};
+use crate::tail::{Groups, HOT_WINDOW, Tailer, TranscriptFile, identity_of, open_checked, ts_ms};
 
 pub struct CopilotAdapter {
     root: PathBuf,
@@ -204,10 +204,15 @@ struct Visit {
 
 // On case-insensitive volumes a different spelling may resolve to a
 // regular file. Never open the resolved path itself. A file already read to
-// its end under this path passed that costlier check before.
-fn journal(path: &Path, cursor: Option<&FileCursor>) -> Option<Stamp> {
+// its end under this path passed that costlier check before. A file without a
+// cursor must be recent enough, which is cheaper to rule out first.
+fn journal(path: &Path, cursor: Option<&FileCursor>, since_ms: i64) -> Option<Stamp> {
     let meta = fs::symlink_metadata(path).ok().filter(|m| m.is_file())?;
     let stamp = Stamp::new(&meta)?;
+    let mtime = stamp.modified.duration_since(UNIX_EPOCH);
+    if cursor.is_none() && mtime.map_or(0, |d| d.as_millis() as i64) < since_ms {
+        return None;
+    }
     (stamp.committed(cursor) || path.canonicalize().ok()?.file_name() == path.file_name())
         .then_some(stamp)
 }
@@ -227,8 +232,10 @@ impl Position {
                     (low..=high).all(|n| {
                         let path = archive(dir, n);
                         let cursor = offsets.get(path.to_string_lossy().as_ref());
-                        cursor.zip(journal(&path, cursor)).is_some_and(|(c, now)| {
-                            c.identity == Some(now.identity) && now.size >= c.offset
+                        cursor.is_some_and(|c| {
+                            journal(&path, cursor, 0).is_some_and(|now| {
+                                c.identity == Some(now.identity) && now.size >= c.offset
+                            })
                         })
                     })
                 }))
@@ -293,7 +300,7 @@ impl Journals {
             .map_or(0, |s| ids.partition_point(|id| *id < s.sid));
         let (before, rest) = ids.split_at(from);
         let mut groups = vec![];
-        // Every head outside this page's work, whether or not it is cached.
+        // Heads outside this page's work, whether or not they are cached.
         let mut hot = vec![];
         for (i, id) in rest.iter().chain(before).enumerate() {
             // The next backfill page follows at once, so the last one can
@@ -310,20 +317,26 @@ impl Journals {
                 continue;
             };
             let head = dir.join("events.jsonl");
-            let Some(stamp) = journal(&head, offsets.get(head.to_string_lossy().as_ref())) else {
+            let cursor = offsets.get(head.to_string_lossy().as_ref());
+            let Some(stamp) = journal(&head, cursor, since_ms) else {
                 continue;
             };
+            // The tailer would neither read nor keep polling a fully read head
+            // outside its hot window, so spare it the repeated checks.
+            let cold = stamp.committed(cursor)
+                && stamp.modified.elapsed().is_ok_and(|age| age > HOT_WINDOW);
+            let mut poll = (!cold).then(|| group(id, head.clone(), true));
             // An unchanged directory means unchanged names and archives.
             if let Some(done) = self.completed.get_mut(id)
                 && done.directory == directory
                 && stamp.grew_from(&done.head)
             {
                 done.head = stamp;
-                hot.push(group(id, head, true));
+                hot.extend(poll);
                 continue;
             }
             if i >= rest.len() || self.next.is_some() {
-                hot.push(group(id, head, true));
+                hot.extend(poll);
                 continue;
             }
             self.completed.remove(id);
@@ -338,21 +351,17 @@ impl Journals {
                     (s.number, s.links.clone(), s.settled)
                 });
             if number.is_some() {
-                hot.push(group(id, head.clone(), true));
+                hot.extend(poll.take());
             }
             loop {
                 let path = number.map_or_else(|| head.clone(), |n| archive(&dir, n));
                 let cursor = offsets.get(path.to_string_lossy().as_ref());
                 let Some(stamp) = (match number {
                     None => Some(stamp),
-                    Some(_) => journal(&path, cursor),
+                    Some(_) => journal(&path, cursor, since_ms),
                 }) else {
                     break;
                 };
-                let mtime = stamp.modified.duration_since(UNIX_EPOCH);
-                if cursor.is_none() && mtime.map_or(0, |d| d.as_millis() as i64) < since_ms {
-                    break;
-                }
                 let position = Position {
                     sid: id.clone(),
                     chain,
@@ -362,7 +371,7 @@ impl Journals {
                 };
                 if visits.len() == PAGE {
                     if number.is_none() {
-                        hot.push(group(id, path, true));
+                        hot.extend(poll.take());
                     }
                     self.next = Some(position);
                     break;
@@ -371,7 +380,7 @@ impl Journals {
                 if !stamp.committed(cursor) {
                     groups.push(group(id, path.clone(), number.is_none()));
                 } else if number.is_none() {
-                    hot.push(group(id, path.clone(), true));
+                    hot.extend(poll.take());
                 }
                 let next = previous
                     .flatten()
@@ -731,6 +740,7 @@ mod tests {
         root: PathBuf,
         adapter: CopilotAdapter,
         offsets: HashMap<String, FileCursor>,
+        since_ms: i64,
     }
 
     impl Run {
@@ -740,6 +750,7 @@ mod tests {
             Self {
                 adapter: CopilotAdapter::new(root.clone()).with_rescan_interval(Duration::ZERO),
                 offsets: HashMap::new(),
+                since_ms: 0,
                 root,
                 _dir: dir,
             }
@@ -747,7 +758,7 @@ mod tests {
 
         /// Output tokens found by one poll, and whether more is pending.
         fn poll(&mut self) -> (Vec<u64>, bool) {
-            let batch = self.adapter.poll(&self.offsets, 0).unwrap();
+            let batch = self.adapter.poll(&self.offsets, self.since_ms).unwrap();
             assert!(batch.files.len() <= PAGE);
             for f in batch.files {
                 self.offsets.insert(f.path.clone(), f);
@@ -830,6 +841,82 @@ mod tests {
             }
             assert!(run.adapter.journals.completed.len() <= CACHE_LIMIT);
         }
+    }
+
+    fn set_age(path: &Path, age: Duration) {
+        let file = fs::File::open(path).unwrap();
+        file.set_modified(SystemTime::now() - age).unwrap();
+    }
+
+    #[test]
+    fn cold_heads_are_left_out_until_they_change() {
+        let old = HOT_WINDOW + Duration::from_secs(60);
+        // A few sessions, and more than the cache holds.
+        for sessions in [2, CACHE_LIMIT + PAGE + 1] {
+            let mut run = Run::new();
+            let state = run.root.join("session-state");
+            let head = |id| state.join(sid(id)).join("events.jsonl");
+            for id in 0..sessions {
+                session(&run.root, id, 0, "\n");
+                // Before the import: backdating can change the birth time.
+                set_age(&head(id), old);
+            }
+            run.drain(sessions / PAGE + 2);
+            let last = sessions - 1;
+            let handed_over = |run: &mut Run| {
+                let journals = &mut run.adapter.journals;
+                let groups = journals.discover(&state, &run.offsets, 0, &mut vec![]);
+                groups
+                    .unwrap()
+                    .into_iter()
+                    .map(|(id, _)| id)
+                    .collect::<Vec<_>>()
+            };
+            for _ in 0..4 {
+                assert!(handed_over(&mut run).is_empty());
+            }
+            // The tailer also keeps a head with a future time hot.
+            let file = fs::File::open(head(last)).unwrap();
+            file.set_modified(SystemTime::now() + old).unwrap();
+            assert_eq!(handed_over(&mut run), [sid(last)]);
+            set_age(&head(last), old);
+
+            append(&head(last), &record(1));
+            assert_eq!(run.poll(), (vec![1], false));
+
+            // Unread data stays reachable when a cold head is rotated.
+            append(&head(0), &record(2));
+            set_age(&head(0), old);
+            let rotated = run.root.join("rotated");
+            fs::rename(head(0), &rotated).unwrap();
+            let dir = session(&run.root, 0, 1, "");
+            fs::rename(&rotated, dir.join("events.1.jsonl")).unwrap();
+            set_age(&head(0), old);
+            let found: Vec<_> = (0..sessions / PAGE + 2)
+                .flat_map(|_| run.poll().0)
+                .collect();
+            assert_eq!(found, [2]);
+        }
+    }
+
+    #[test]
+    fn an_old_head_is_skipped_only_while_it_has_no_cursor() {
+        let day = Duration::from_secs(24 * 60 * 60);
+        let mut run = Run::new();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        for id in 1..=2 {
+            let head = session(&run.root, id, 0, &record(id)).join("events.jsonl");
+            set_age(&head, 3 * day);
+            if id == 1 {
+                assert_eq!(run.drain(2), [1]);
+                append(&head, &record(3));
+                set_age(&head, 3 * day);
+            }
+        }
+        run.since_ms = (now - day).as_millis() as i64;
+        assert_eq!(run.drain(2), [3]);
+        assert_eq!(run.poll(), (vec![], false));
+        assert_eq!(run.offsets.len(), 1);
     }
 
     #[test]

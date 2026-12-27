@@ -489,17 +489,26 @@ version was exercised, and GitHub does not guarantee a stable log schema across 
   between pages, recheck the metadata of every journal already followed. If all
   are intact, continue. If one was deleted, moved or replaced, start again at the
   head so the history behind it stays detached. A new head also starts again.
+  Up to 4,096 runs of consecutive archive numbers are tracked for this. A chain
+  with more gaps starts again after every directory change, so constant changes
+  can keep it and later sessions from finishing.
 - Up to 4,096 fully read chains are remembered by directory and head, and are
   not opened again until either changes. In-place growth of an archive in such
   a chain is only noticed then or after a restart. Sessions beyond the limit are
-  rechecked 128 journals per rescan without reporting indexing. The head of every
-  session stays eligible for each poll, whether or not its chain is remembered.
+  rechecked 128 journals per rescan. These rechecks do not report indexing by
+  themselves, but finding an unread archive does until the current pass ends.
+  A restart also reports indexing while it retraces existing chains.
+- Recently modified heads are polled between rescans, whether or not their chain
+  is remembered. A fully read head unchanged for 15 minutes waits for a rescan.
 - Reserve 1 MiB of the shared 64 MiB budget for link checks. The byte budget
   is checked between files, so one large file can exceed it. Each journal has
   its own age check, file identity and cursor. On restart the first line can
   be read again even at EOF to recover the chain.
   Shutdown totals are cumulative, so when the archive with an earlier total is
   outside the age window, the first later total counts in full.
+  Cursors belong to paths. If a head is rotated with unread records and passes
+  the age window before the next poll, for example while AgentPulse is closed,
+  those records are skipped. A later total normally recovers the amount.
 - Only newline-terminated records advance the cursor. Drain lines
   over 1 MiB in chunks and ignore them. Skip malformed, future, ephemeral, forwarded
   and replay-checkpoint records. Check the clock when parsing each shutdown so a

@@ -18,7 +18,7 @@ const READ_BUDGET: u64 = 64 * 1024 * 1024;
 const RESCAN_INTERVAL: Duration = Duration::from_secs(5);
 /// Files modified within this window at the last full scan are polled every
 /// time; older ones wait for the next full scan (one more rescan interval of delay).
-const HOT_WINDOW: Duration = Duration::from_secs(15 * 60);
+pub(crate) const HOT_WINDOW: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone)]
 pub(crate) struct TranscriptFile {
