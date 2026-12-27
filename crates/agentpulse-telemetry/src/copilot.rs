@@ -124,97 +124,155 @@ fn predecessor(line: &[u8], sid: &str) -> Option<u64> {
     {
         return None;
     }
-    let digits = link
-        .data
-        .previous_file
-        .strip_prefix("events.")?
-        .strip_suffix(".jsonl")?;
+    archive_number(link.data.previous_file)
+}
+
+fn archive_number(name: &str) -> Option<u64> {
+    let digits = name.strip_prefix("events.")?.strip_suffix(".jsonl")?;
     if digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     digits.parse().ok()
 }
 
-// The first physical line is needed even on restart at EOF. Keep only the
-// parsed number. A cache miss costs at most 8 KiB of the discovery allowance.
+// Each page opens at most PAGE journals. Only chains that were followed to
+// their end are cached, so memory does not grow with the number of archives.
 const HEADER_BYTES: u64 = 8192;
-const PAGE: usize = 128;
-const CACHE_LIMIT: usize = 4096;
+const PAGE: usize = if cfg!(test) { 4 } else { 128 };
+const CACHE_LIMIT: usize = if cfg!(test) { 8 } else { 4096 };
 
-struct Header {
+#[derive(Clone, Copy, PartialEq)]
+struct Stamp {
     identity: FileIdentity,
     size: u64,
     modified: SystemTime,
-    previous: Option<u64>,
+}
+
+impl Stamp {
+    fn new(meta: &fs::Metadata) -> Option<Self> {
+        Some(Self {
+            identity: identity_of(meta),
+            size: meta.len(),
+            modified: meta.modified().ok()?,
+        })
+    }
+
+    fn committed(&self, cursor: Option<&FileCursor>) -> bool {
+        cursor.is_some_and(|c| c.identity == Some(self.identity) && c.offset == self.size)
+    }
+
+    /// Same file, possibly with more appended.
+    fn grew_from(&self, old: &Stamp) -> bool {
+        self.identity == old.identity && self.size >= old.size
+    }
+}
+
+/// Creating, renaming or deleting a journal changes the directory's stamp.
+#[derive(Clone, Copy)]
+struct Chain {
+    directory: Stamp,
+    head: Stamp,
 }
 
 #[derive(Default)]
 struct Journals {
-    headers: HashMap<PathBuf, Header>,
+    /// Fully read chains by session. Entries beyond the limit are not
+    /// admitted. Their sessions are only probed again, a page per rescan.
+    completed: HashMap<String, Chain>,
     next: Option<Position>,
     caught_up: bool,
 }
 
-// Archive numbers are never reused. A rename, deletion or new rotation
-// invalidates the continuation, so restart that session at its current head.
+/// Where the next page continues.
 struct Position {
     sid: String,
+    chain: Chain,
     number: Option<u64>,
-    directory: (FileIdentity, SystemTime),
+    /// Archives between the head and `number`, as descending (high, low) runs.
+    links: Vec<(u64, u64)>,
+    /// All of those were read to their end.
+    settled: bool,
+}
+
+struct Visit {
+    path: PathBuf,
+    stamp: Stamp,
+    position: Position,
+    /// The chain ends here.
+    end: bool,
 }
 
 // On case-insensitive volumes a different spelling may resolve to a
-// regular file. Never open the resolved path itself.
-fn journal_metadata(path: &Path) -> Option<fs::Metadata> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    (meta.is_file() && path.canonicalize().ok()?.file_name() == path.file_name()).then_some(meta)
+// regular file. Never open the resolved path itself. A file already read to
+// its end under this path passed that costlier check before.
+fn journal(path: &Path, cursor: Option<&FileCursor>) -> Option<Stamp> {
+    let meta = fs::symlink_metadata(path).ok().filter(|m| m.is_file())?;
+    let stamp = Stamp::new(&meta)?;
+    (stamp.committed(cursor) || path.canonicalize().ok()?.file_name() == path.file_name())
+        .then_some(stamp)
+}
+
+fn archive(dir: &Path, number: u64) -> PathBuf {
+    dir.join(format!("events.{number}.jsonl"))
+}
+
+impl Position {
+    /// Whether every link that led here is still in place. An unrelated change
+    /// to the directory must not restart a long chain, but a deleted, moved or
+    /// replaced journal must detach what lies behind it.
+    fn valid(&self, dir: &Path, now: &Chain, offsets: &HashMap<String, FileCursor>) -> bool {
+        now.head.grew_from(&self.chain.head)
+            && (now.directory == self.chain.directory
+                || self.links.iter().all(|&(high, low)| {
+                    (low..=high).all(|n| {
+                        let path = archive(dir, n);
+                        let cursor = offsets.get(path.to_string_lossy().as_ref());
+                        cursor.zip(journal(&path, cursor)).is_some_and(|(c, now)| {
+                            c.identity == Some(now.identity) && now.size >= c.offset
+                        })
+                    })
+                }))
+    }
+}
+
+fn follow(links: &mut Vec<(u64, u64)>, number: u64) {
+    // At the limit a run also spans a gap. It then fails validation, so a
+    // directory change restarts the chain instead of trusting it.
+    let full = links.len() == CACHE_LIMIT;
+    match links.last_mut() {
+        Some((_, low)) if full || *low == number + 1 => *low = number,
+        _ => links.push((number, number)),
+    }
+}
+
+/// The predecessor named by the first line, or `None` if it cannot be read.
+fn probe(path: &Path, sid: &str, stamp: &Stamp) -> Option<Option<u64>> {
+    let (file, opened, _) = open_checked(path, None, true).ok()?;
+    if identity_of(&opened) != stamp.identity {
+        return None;
+    }
+    let mut line = vec![];
+    BufReader::new(file.take(HEADER_BYTES))
+        .read_until(b'\n', &mut line)
+        .ok()?;
+    Some(
+        line.ends_with(b"\n")
+            .then(|| predecessor(&line, sid))
+            .flatten(),
+    )
+}
+
+fn group(id: &str, path: PathBuf, is_main: bool) -> (String, Vec<TranscriptFile>) {
+    (id.to_owned(), vec![TranscriptFile { path, is_main }])
 }
 
 impl Journals {
-    fn cached(&self, path: &Path, meta: &fs::Metadata) -> Option<&Header> {
-        self.headers.get(path).filter(|h| {
-            h.identity == identity_of(meta)
-                && h.size == meta.len()
-                && Some(h.modified) == meta.modified().ok()
-        })
-    }
-
-    fn probe(&mut self, path: &Path, sid: &str, meta: &fs::Metadata) -> Option<u64> {
-        let identity = identity_of(meta);
-        let size = meta.len();
-        let modified = meta.modified().ok()?;
-        let (file, opened, _) = open_checked(path, None, true).ok()?;
-        if identity_of(&opened) != identity {
-            return None;
-        }
-        let mut line = vec![];
-        let mut reader = BufReader::new(file.take(HEADER_BYTES.min(opened.len())));
-        reader.read_until(b'\n', &mut line).ok()?;
-        let previous = line
-            .ends_with(b"\n")
-            .then(|| predecessor(&line, sid))
-            .flatten();
-        if self.headers.len() == CACHE_LIMIT {
-            self.headers.clear();
-        }
-        self.headers.insert(
-            path.to_owned(),
-            Header {
-                identity,
-                size,
-                modified,
-                previous,
-            },
-        );
-        previous
-    }
-
     fn discover(
         &mut self,
         state: &Path,
         offsets: &HashMap<String, FileCursor>,
         since_ms: i64,
-        positions: &mut Vec<(PathBuf, Position)>,
+        visits: &mut Vec<Visit>,
     ) -> std::io::Result<Groups> {
         let mut ids = vec![];
         for entry in fs::read_dir(state)?.flatten() {
@@ -227,113 +285,161 @@ impl Journals {
         }
         ids.sort_unstable();
         let start = self.next.take();
+        if start.is_none() {
+            self.completed.retain(|id, _| ids.binary_search(id).is_ok());
+        }
+        let from = start
+            .as_ref()
+            .map_or(0, |s| ids.partition_point(|id| *id < s.sid));
+        let (before, rest) = ids.split_at(from);
         let mut groups = vec![];
-        let mut hot_heads = vec![];
-        for id in ids {
-            let dir = state.join(&id);
-            let Ok(meta) = fs::symlink_metadata(&dir) else {
+        // Every head outside this page's work, whether or not it is cached.
+        let mut hot = vec![];
+        for (i, id) in rest.iter().chain(before).enumerate() {
+            // The next backfill page follows at once, so the last one can
+            // collect the heads. Later pages wait for a rescan and need them all.
+            if self.next.is_some() && !self.caught_up {
+                break;
+            }
+            let dir = state.join(id);
+            let Some(directory) = fs::symlink_metadata(&dir)
+                .ok()
+                .filter(|m| m.is_dir())
+                .and_then(|m| Stamp::new(&m))
+            else {
                 continue;
             };
-            if !meta.is_dir() {
+            let head = dir.join("events.jsonl");
+            let Some(stamp) = journal(&head, offsets.get(head.to_string_lossy().as_ref())) else {
+                continue;
+            };
+            // An unchanged directory means unchanged names and archives.
+            if let Some(done) = self.completed.get_mut(id)
+                && done.directory == directory
+                && stamp.grew_from(&done.head)
+            {
+                done.head = stamp;
+                hot.push(group(id, head, true));
                 continue;
             }
-            let Ok(modified) = meta.modified() else {
+            if i >= rest.len() || self.next.is_some() {
+                hot.push(group(id, head, true));
                 continue;
+            }
+            self.completed.remove(id);
+            let chain = Chain {
+                directory,
+                head: stamp,
             };
-            let directory = (identity_of(&meta), modified);
-            let mut number = start
+            let (mut number, mut links, settled) = start
                 .as_ref()
-                .filter(|s| s.sid == id && s.directory == directory)
-                .and_then(|s| s.number);
-            let skipped = start.as_ref().is_some_and(|s| id < s.sid);
-            if number.is_some() || skipped {
-                let path = dir.join("events.jsonl");
-                if self.headers.contains_key(&path) && journal_metadata(&path).is_some() {
-                    hot_heads.push((
-                        id.clone(),
-                        vec![TranscriptFile {
-                            path,
-                            is_main: true,
-                        }],
-                    ));
-                }
-                if skipped {
-                    continue;
-                }
+                .filter(|s| s.sid == *id && s.valid(&dir, &chain, offsets))
+                .map_or((None, vec![], true), |s| {
+                    (s.number, s.links.clone(), s.settled)
+                });
+            if number.is_some() {
+                hot.push(group(id, head.clone(), true));
             }
             loop {
-                let path = match number {
-                    None => dir.join("events.jsonl"),
-                    Some(n) => dir.join(format!("events.{n}.jsonl")),
-                };
-                let Some(meta) = journal_metadata(&path) else {
+                let path = number.map_or_else(|| head.clone(), |n| archive(&dir, n));
+                let cursor = offsets.get(path.to_string_lossy().as_ref());
+                let Some(stamp) = (match number {
+                    None => Some(stamp),
+                    Some(_) => journal(&path, cursor),
+                }) else {
                     break;
                 };
-                let mtime = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok());
-                let cursor = offsets.get(path.to_string_lossy().as_ref());
+                let mtime = stamp.modified.duration_since(UNIX_EPOCH);
                 if cursor.is_none() && mtime.map_or(0, |d| d.as_millis() as i64) < since_ms {
                     break;
                 }
-                // Revalidating an already committed link needs only metadata.
-                // Directory churn can force us to retrace the chain from its
-                // head. Charge only probes and files with work left to do.
-                let cached = self.cached(&path, &meta);
-                let settled = cached
-                    .zip(cursor)
-                    .is_some_and(|(h, c)| c.identity == Some(h.identity) && c.offset == h.size);
-                if !settled {
-                    let position = Position {
-                        sid: id.clone(),
-                        number,
-                        directory,
-                    };
-                    if positions.len() == PAGE {
-                        self.next = Some(position);
-                        return Ok(groups);
+                let position = Position {
+                    sid: id.clone(),
+                    chain,
+                    number,
+                    links: links.clone(),
+                    settled,
+                };
+                if visits.len() == PAGE {
+                    if number.is_none() {
+                        hot.push(group(id, path, true));
                     }
-                    positions.push((path.clone(), position));
-                }
-                let previous = match cached {
-                    Some(h) => h.previous,
-                    None => self.probe(&path, &id, &meta),
-                };
-                // Keep already visited heads hot, but behind unfinished work.
-                // A growing head must not spend a small byte budget every
-                // time an unrelated directory write forces revalidation.
-                let head = number.is_none();
-                let revisiting = head
-                    && start
-                        .as_ref()
-                        .is_some_and(|s| s.sid == id && s.number.is_some());
-                if !settled || head {
-                    let target = if settled || revisiting {
-                        &mut hot_heads
-                    } else {
-                        &mut groups
-                    };
-                    target.push((
-                        id.clone(),
-                        vec![TranscriptFile {
-                            path,
-                            is_main: head,
-                        }],
-                    ));
-                }
-                // Forks can skip numbers. Never infer adjacency or follow a
-                // path provided by an event.
-                let Some(n) = previous.filter(|&n| number.is_none_or(|current| n < current)) else {
+                    self.next = Some(position);
                     break;
-                };
-                number = Some(n);
+                }
+                let previous = probe(&path, id, &stamp);
+                if !stamp.committed(cursor) {
+                    groups.push(group(id, path.clone(), number.is_none()));
+                } else if number.is_none() {
+                    hot.push(group(id, path.clone(), true));
+                }
+                let next = previous
+                    .flatten()
+                    .filter(|n| number.is_none_or(|current| *n < current));
+                visits.push(Visit {
+                    path,
+                    stamp,
+                    position,
+                    end: previous.is_some() && next.is_none(),
+                });
+                if next.is_none() {
+                    break;
+                }
+                if let Some(current) = number {
+                    follow(&mut links, current);
+                }
+                number = next;
             }
         }
-        // The shared tailer checks budgets between groups. Each physical
-        // journal has its own group, even within one session.
-        groups.extend(hot_heads);
+        groups.extend(hot);
         Ok(groups)
+    }
+
+    fn finish(
+        &mut self,
+        mut visits: Vec<Visit>,
+        offsets: &HashMap<String, FileCursor>,
+        batch: &PollBatch,
+    ) {
+        if visits.is_empty() {
+            return;
+        }
+        // Continue just after the last file read when the budget ran out.
+        if batch.more
+            && let Some(last) = batch.files.last()
+            && let Some(i) = visits.iter().position(|v| v.path == Path::new(&last.path))
+            && let Some(v) = visits.drain(i + 1..).next()
+        {
+            self.next = Some(v.position);
+        }
+        let settled = |sid: &str| {
+            visits.iter().filter(|v| v.position.sid == sid).all(|v| {
+                let key = v.path.to_string_lossy();
+                v.position.settled
+                    && (v.stamp.committed(offsets.get(key.as_ref()))
+                        || v.stamp
+                            .committed(batch.files.iter().find(|f| f.path == key)))
+            })
+        };
+        if let Some(next) = &mut self.next {
+            next.settled = settled(&next.sid);
+            // Replaced between its probe and its read: the link is stale.
+            if visits.iter().any(|v| {
+                v.position.sid == next.sid
+                    && batch.files.iter().any(|f| {
+                        v.path == Path::new(&f.path) && f.identity != Some(v.stamp.identity)
+                    })
+            }) {
+                next.number = None;
+                next.links.clear();
+                next.settled = true;
+            }
+        }
+        for Visit { position: p, .. } in visits.iter().filter(|v| v.end) {
+            if self.completed.len() < CACHE_LIMIT && settled(&p.sid) {
+                self.completed.insert(p.sid.clone(), p.chain);
+            }
+        }
     }
 }
 
@@ -485,7 +591,7 @@ impl AgentAdapter for CopilotAdapter {
             return Ok(batch);
         }
         let now = self.now;
-        let mut positions = vec![];
+        let mut visits = vec![];
 
         (batch.files, batch.more) = self.tail.poll(
             &HashSet::new(),
@@ -493,7 +599,7 @@ impl AgentAdapter for CopilotAdapter {
             since_ms,
             || {
                 self.journals
-                    .discover(&state, offsets, since_ms, &mut positions)
+                    .discover(&state, offsets, since_ms, &mut visits)
             },
             |f| {
                 f.path
@@ -526,24 +632,18 @@ impl AgentAdapter for CopilotAdapter {
                 Ok(end)
             },
         )?;
-        // Continue just after the journal that consumed the byte budget,
-        // even if more data arrives at the head on every poll.
-        if batch.more
-            && let Some(last) = batch.files.last()
-            && let Some((_, next)) = positions
-                .into_iter()
-                .skip_while(|(p, _)| p != Path::new(&last.path))
-                .nth(1)
-        {
-            self.journals.next = Some(next);
-        }
-        // After backfill, an empty page (for example after header eviction)
-        // is maintenance. Continue on the next regular tick without making
-        // the collector spin or showing the indexing banner.
-        let pending = batch.more || self.journals.next.is_some();
-        batch.more = pending && (!self.journals.caught_up || !batch.files.is_empty());
-        self.journals.caught_up = !batch.more;
-        self.tail.finish_linked_scan(pending);
+        self.journals.finish(visits, offsets, &batch);
+        // Once caught up, the remaining pages only recheck links and wait for
+        // the next rescan. Unread archives are a new backfill.
+        let behind = self.journals.next.is_some()
+            && (!self.journals.caught_up
+                || batch
+                    .files
+                    .iter()
+                    .any(|f| !f.path.ends_with("/events.jsonl")));
+        self.journals.caught_up = !behind;
+        batch.more |= behind;
+        self.tail.finish_linked_scan(batch.more);
         Ok(batch)
     }
 
@@ -587,5 +687,267 @@ mod tests {
         let b = adapter.poll(&HashMap::new(), 0).unwrap();
         assert_eq!(b.files.len(), 2);
         assert_eq!(b.events.len(), 2);
+    }
+    // The tests below use PAGE = 4 and CACHE_LIMIT = 8.
+    fn sid(n: usize) -> String {
+        format!("{n:08}-1111-4222-8333-444444444444")
+    }
+
+    fn record(n: usize) -> String {
+        let line = serde_json::json!({
+            "type":"session.shutdown","id":sid(n),"timestamp":"2026-11-17T09:00:01Z",
+            "data":{"sessionStartTime":1794906000000i64,"shutdownType":"routine",
+                "modelMetrics":{"test":{"usage":{"inputTokens":10,"outputTokens":n,"cacheReadTokens":0,"cacheWriteTokens":0}}}}
+        });
+        format!("{line}\n")
+    }
+
+    /// A session whose oldest of `archives` numbered journals holds `text`.
+    fn session(root: &Path, id: usize, archives: usize, text: &str) -> PathBuf {
+        let dir = root.join("session-state").join(sid(id));
+        fs::create_dir_all(&dir).unwrap();
+        let mut text = text.to_owned();
+        for n in 1..=archives {
+            let name = format!("events.{n}.jsonl");
+            fs::write(dir.join(&name), text).unwrap();
+            let link = serde_json::json!({
+                "type":"session.journal_link","id":sid(0),"timestamp":"2026-11-17T09:00:00Z",
+                "parentId":null,"data":{"version":1,"sessionId":sid(id),"previousFile":name}
+            });
+            text = format!("{link}\n");
+        }
+        fs::write(dir.join("events.jsonl"), text).unwrap();
+        dir
+    }
+
+    fn append(path: &Path, text: &str) {
+        use std::io::Write;
+        let mut file = fs::OpenOptions::new().append(true).open(path).unwrap();
+        file.write_all(text.as_bytes()).unwrap();
+    }
+
+    struct Run {
+        _dir: tempfile::TempDir,
+        root: PathBuf,
+        adapter: CopilotAdapter,
+        offsets: HashMap<String, FileCursor>,
+    }
+
+    impl Run {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            Self {
+                adapter: CopilotAdapter::new(root.clone()).with_rescan_interval(Duration::ZERO),
+                offsets: HashMap::new(),
+                root,
+                _dir: dir,
+            }
+        }
+
+        /// Output tokens found by one poll, and whether more is pending.
+        fn poll(&mut self) -> (Vec<u64>, bool) {
+            let batch = self.adapter.poll(&self.offsets, 0).unwrap();
+            assert!(batch.files.len() <= PAGE);
+            for f in batch.files {
+                self.offsets.insert(f.path.clone(), f);
+            }
+            let found = batch.events.iter().map(|e| e.usage.output).collect();
+            (found, batch.more)
+        }
+
+        fn drain(&mut self, polls: usize) -> Vec<u64> {
+            let mut found = vec![];
+            for _ in 0..polls {
+                let (events, more) = self.poll();
+                found.extend(events);
+                if !more {
+                    return found;
+                }
+            }
+            panic!("still indexing after {polls} polls: {found:?}");
+        }
+    }
+
+    #[test]
+    fn directory_churn_cannot_stall_a_chain_longer_than_the_cache() {
+        for every in [1, CACHE_LIMIT / PAGE + 1] {
+            let mut run = Run::new();
+            let dir = session(&run.root, 1, 0, &record(99));
+            // A cursor of an archive that is no longer linked proves nothing.
+            fs::rename(dir.join("events.jsonl"), dir.join("events.50.jsonl")).unwrap();
+            session(&run.root, 1, 1, "\n");
+            let head = dir.join("events.jsonl");
+            let linked = fs::read_to_string(&head)
+                .unwrap()
+                .replace("events.1.", "events.50.");
+            fs::write(&head, linked).unwrap();
+            assert_eq!(run.drain(2), [99]);
+            fs::remove_file(dir.join("events.50.jsonl")).unwrap();
+
+            session(&run.root, 1, 30, &record(1));
+            session(&run.root, 2, 0, &record(2));
+            let mut found = vec![];
+            for i in 0..9 {
+                let (events, more) = run.poll();
+                found.extend(events);
+                if !more {
+                    break;
+                }
+                if i % every == 0 {
+                    fs::write(dir.join(format!("unrelated-{i}")), "").unwrap();
+                    append(&head, "\n");
+                }
+            }
+            found.sort_unstable();
+            assert_eq!(found, [1, 2], "every={every}");
+        }
+    }
+
+    #[test]
+    fn all_heads_stay_hot_and_idle_when_journals_exceed_the_cache() {
+        for (sessions, archives) in [(CACHE_LIMIT + 1, 0), (30, 0), (3, 5), (12, 5)] {
+            let mut run = Run::new();
+            for id in 0..sessions {
+                session(&run.root, id, archives, "\n");
+            }
+            run.drain(sessions * (archives + 1) / PAGE + 1);
+            // On each page of the maintenance cycle, and between rescans.
+            for (interval, polls) in [(0, 20), (60, 3)] {
+                run.adapter.tail.rescan_interval = Duration::from_secs(interval);
+                for n in 0..polls {
+                    assert_eq!(run.poll(), (vec![], false), "idle {sessions}x{archives}");
+                    for id in [0, sessions / 2, sessions - 1] {
+                        let head = run.root.join("session-state").join(sid(id));
+                        append(
+                            &head.join("events.jsonl"),
+                            &record(1000 * (interval as usize + 1) + 100 * n + id),
+                        );
+                    }
+                    let (found, more) = run.poll();
+                    assert_eq!((found.len(), more), (3, false), "{sessions}x{archives}");
+                }
+            }
+            assert!(run.adapter.journals.completed.len() <= CACHE_LIMIT);
+        }
+    }
+
+    #[test]
+    fn changed_links_detach_the_rest_of_a_chain_between_pages() {
+        for change in ["delete", "move", "replace", "symlink", "directory"] {
+            let mut run = Run::new();
+            let dir = session(&run.root, 1, 30, &record(1));
+            session(&run.root, 2, 0, &record(2));
+            for _ in 0..4 {
+                assert_eq!(run.poll(), (vec![], true));
+                fs::write(dir.join("unrelated"), "").unwrap();
+                fs::remove_file(dir.join("unrelated")).unwrap();
+            }
+            let path = dir.join("events.25.jsonl");
+            let moved = dir.join("moved");
+            match change {
+                "delete" => fs::remove_file(&path).unwrap(),
+                "directory" => {
+                    fs::rename(&dir, run.root.join("moved")).unwrap();
+                    session(&run.root, 1, 0, &record(3));
+                }
+                _ => {
+                    fs::rename(&path, &moved).unwrap();
+                    if change == "replace" {
+                        fs::write(&path, record(3)).unwrap();
+                    } else if change == "symlink" {
+                        std::os::unix::fs::symlink(&moved, &path).unwrap();
+                    }
+                }
+            }
+            let expected = match change {
+                "replace" | "directory" => vec![3, 2],
+                _ => vec![2],
+            };
+            assert_eq!(run.drain(4), expected, "{change}");
+            assert!(!run.offsets.keys().any(|p| p.ends_with("events.1.jsonl")));
+        }
+    }
+
+    #[test]
+    fn an_archive_replaced_between_probe_and_read_restarts_the_chain() {
+        let mut run = Run::new();
+        let dir = session(&run.root, 1, 30, &record(1));
+        let path = dir.join("events.29.jsonl");
+        let mut visits = vec![];
+        let state = run.root.join("session-state");
+        let journals = &mut run.adapter.journals;
+        journals
+            .discover(&state, &run.offsets, 0, &mut visits)
+            .unwrap();
+        fs::rename(&path, dir.join("moved")).unwrap();
+        fs::write(&path, record(3)).unwrap();
+        // What the tailer then reads and commits.
+        let files: Vec<_> = visits
+            .iter()
+            .map(|v| {
+                let meta = fs::metadata(&v.path).unwrap();
+                FileCursor {
+                    path: v.path.to_string_lossy().into_owned(),
+                    offset: meta.len(),
+                    identity: Some(identity_of(&meta)),
+                }
+            })
+            .collect();
+        let batch = PollBatch {
+            provider: Provider::Copilot,
+            files: files.clone(),
+            sessions: vec![],
+            events: vec![],
+            more: true,
+            rate_limits: None,
+        };
+        journals.finish(visits, &run.offsets, &batch);
+        run.offsets
+            .extend(files.into_iter().map(|f| (f.path.clone(), f)));
+        run.drain(3);
+        assert!(!run.offsets.keys().any(|p| p.ends_with("events.1.jsonl")));
+        assert_eq!(run.offsets.len(), 4);
+    }
+
+    #[test]
+    fn an_unfinished_archive_on_an_earlier_page_is_rechecked_without_a_restart() {
+        let mut run = Run::new();
+        let dir = session(&run.root, 1, 10, "\n");
+        let path = dir.join("events.9.jsonl");
+        append(&path, record(1).trim_end());
+        assert!(run.drain(4).is_empty());
+        assert!(run.adapter.journals.completed.is_empty());
+        append(&path, "\n");
+        let found: Vec<_> = (0..4).flat_map(|_| run.poll().0).collect();
+        assert_eq!(found, [1]);
+        // Finished chains are cached. A new link is still followed.
+        run.drain(4);
+        assert_eq!(run.adapter.journals.completed.len(), 1);
+        fs::rename(dir.join("events.jsonl"), dir.join("events.11.jsonl")).unwrap();
+        append(&dir.join("events.11.jsonl"), &record(2));
+        let mut head = fs::read_to_string(dir.join("events.11.jsonl")).unwrap();
+        head.truncate(head.find('\n').unwrap() + 1);
+        fs::write(
+            dir.join("events.jsonl"),
+            head.replace("events.10.", "events.11."),
+        )
+        .unwrap();
+        assert_eq!(run.drain(4), [2]);
+    }
+
+    #[test]
+    fn traversed_links_stay_bounded_and_untrusted_past_the_limit() {
+        let mut links = vec![];
+        for n in (1..=100).rev() {
+            follow(&mut links, n);
+        }
+        assert_eq!(links, [(100, 1)]);
+        links.clear();
+        for n in (1..=100).rev() {
+            follow(&mut links, n * 2);
+        }
+        assert_eq!(links.len(), CACHE_LIMIT);
+        assert_eq!(links.last(), Some(&(186, 2)));
     }
 }

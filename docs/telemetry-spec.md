@@ -484,17 +484,22 @@ version was exercised, and GitHub does not guarantee a stable log schema across 
   (version 1, up to 8 KiB). Visit strictly decreasing numbered journals in that
   directory. Stop at a missing, ineligible or invalid predecessor. Detached
   archives are ignored. Previously committed usage remains if a file disappears.
-- Each page covers up to 128 journals needing header probes or unfinished
-  reads. Up to 4,096 cached headers allow unchanged journals at EOF to be
-  rechecked using metadata alone. If the directory changes between pages,
-  trace links again from the head so deleted predecessors stay detached.
-  Recent heads from earlier pages remain eligible between scans while cached.
-  An evicted header may need another probe on a later tick. At most 128
-  cursors advance per poll, including when many heads grow together.
+- Each page opens up to 128 journals, and each poll advances at most 128
+  cursors, including when many heads grow together. If the directory changes
+  between pages, recheck the metadata of every journal already followed. If all
+  are intact, continue. If one was deleted, moved or replaced, start again at the
+  head so the history behind it stays detached. A new head also starts again.
+- Up to 4,096 fully read chains are remembered by directory and head, and are
+  not opened again until either changes. In-place growth of an archive in such
+  a chain is only noticed then or after a restart. Sessions beyond the limit are
+  rechecked 128 journals per rescan without reporting indexing. The head of every
+  session stays eligible for each poll, whether or not its chain is remembered.
 - Reserve 1 MiB of the shared 64 MiB budget for link checks. The byte budget
   is checked between files, so one large file can exceed it. Each journal has
   its own age check, file identity and cursor. On restart the first line can
   be read again even at EOF to recover the chain.
+  Shutdown totals are cumulative, so when the archive with an earlier total is
+  outside the age window, the first later total counts in full.
 - Only newline-terminated records advance the cursor. Drain lines
   over 1 MiB in chunks and ignore them. Skip malformed, future, ephemeral, forwarded
   and replay-checkpoint records. Check the clock when parsing each shutdown so a
