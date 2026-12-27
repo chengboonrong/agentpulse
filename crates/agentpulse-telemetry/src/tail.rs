@@ -18,7 +18,7 @@ const READ_BUDGET: u64 = 64 * 1024 * 1024;
 const RESCAN_INTERVAL: Duration = Duration::from_secs(5);
 /// Files modified within this window at the last full scan are polled every
 /// time; older ones wait for the next full scan (one more rescan interval of delay).
-const HOT_WINDOW: Duration = Duration::from_secs(15 * 60);
+pub(crate) const HOT_WINDOW: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone)]
 pub(crate) struct TranscriptFile {
@@ -49,6 +49,8 @@ pub(crate) struct Tailer {
     backfilling: bool,
     pub rescan_interval: Duration,
     pub read_budget: u64,
+    /// Bound simultaneous appends to cached hot files as well as backfill.
+    pub file_budget: usize,
     pub full_scans: u64,
     /// Also reject symlinks in directory components, including the root.
     pub strict_paths: bool,
@@ -61,8 +63,18 @@ impl Tailer {
             backfilling: false,
             rescan_interval: RESCAN_INTERVAL,
             read_budget: READ_BUDGET,
+            file_budget: usize::MAX,
             full_scans: 0,
             strict_paths: false,
+        }
+    }
+
+    /// Linked archives are eligible only while their chain is being discovered.
+    pub fn finish_linked_scan(&mut self, more: bool) {
+        if more {
+            self.scan = None;
+        } else if let Some(scan) = &mut self.scan {
+            scan.files.retain(|c| c.file.is_main);
         }
     }
 
@@ -215,7 +227,7 @@ impl Tailer {
                     Err(_) => tracing::warn!(path = %key, "cannot read transcript"),
                 }
             }
-            if bytes >= self.read_budget {
+            if bytes >= self.read_budget || cursors.len() >= self.file_budget {
                 more = true;
                 break;
             }
@@ -293,7 +305,7 @@ pub(crate) fn open_transcript(
     open_checked(path, cursor, false)
 }
 
-fn open_checked(
+pub(crate) fn open_checked(
     path: &Path,
     cursor: Option<&FileCursor>,
     strict_paths: bool,
