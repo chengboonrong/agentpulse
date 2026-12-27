@@ -738,6 +738,7 @@ impl Look {
             Provider::Grok => "silver-tabby",
             Provider::Qwen => "lilac",
             Provider::Gemini => "galaxy",
+            Provider::Copilot => "chrome-robot",
         };
         Look {
             coat: find_coat(id).expect("default coat exists"),
@@ -1085,6 +1086,7 @@ mod tests {
             Provider::OpenCode,
             Provider::Grok,
             Provider::Qwen,
+            Provider::Copilot,
         ] {
             let (look, old) = (Look::default_for(p), palette(p));
             assert_eq!(look.palette(), old, "{p:?}");

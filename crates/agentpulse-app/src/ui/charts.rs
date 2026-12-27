@@ -247,7 +247,12 @@ pub(super) fn usage(
                             &b.models,
                             b.models
                                 .iter()
-                                .map(|r| r.key.clone().unwrap_or_default())
+                                .map(|r| {
+                                    r.key
+                                        .clone()
+                                        .filter(|k| !k.is_empty())
+                                        .unwrap_or_else(|| DASH.into())
+                                })
                                 .collect(),
                             t,
                         )),
@@ -359,7 +364,7 @@ fn breakdown_list(title: String, rows: &[UsageGroup], labels: Vec<String>, t: Th
             let mut value = format!(
                 "{} · {}",
                 rust_i18n::t!("usage.tokens", n = format::tokens(row.tokens)),
-                approx(row.cost_usd)
+                usage_cost(row.cost_usd, row.unpriced_events)
             );
             if row.unpriced_events > 0 {
                 value.push_str(&rust_i18n::t!(
@@ -459,7 +464,7 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
             .flex_wrap()
             .gap_x(px(sp::L))
             .children(d.agents.iter().map(|(p, x)| {
-                let v = x.as_ref().map_or(DASH.into(), |x| approx(x.cost_usd));
+                let v = x.as_ref().map_or(DASH.into(), |x| agent_day_cost(*p, x));
                 div().flex_none().child(format!("{} {v}", p.label()))
             }))
     });
@@ -492,7 +497,11 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
                 .gap_x(px(sp::XL))
                 .gap_y(px(sp::S))
                 .child(figure(
-                    if any_data { approx(total) } else { DASH.into() },
+                    if any_data {
+                        usage_cost(total, unpriced)
+                    } else {
+                        DASH.into()
+                    },
                     rust_i18n::t!(
                         "usage.days_estimate",
                         n = format::integer(USAGE_DAYS as u64)
@@ -532,12 +541,16 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
                             let v = x
                                 .as_ref()
                                 .map_or(rust_i18n::t!("usage.no_data").to_string(), |x| {
-                                    approx(x.cost_usd)
+                                    agent_day_cost(*p, x)
                                 });
                             format!("{} {v}", p.label())
                         })
                         .collect();
-                    let mut tip = format!("{date} · {} ({})", approx(usd), parts.join(", "));
+                    let mut tip = format!(
+                        "{date} · {} ({})",
+                        usage_cost(usd, unpriced),
+                        parts.join(", ")
+                    );
                     if unpriced > 0 {
                         tip +=
                             rust_i18n::t!("usage.unpriced_suffix", n = format::integer(unpriced))
@@ -559,6 +572,24 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
         .child(day_x_axis(&u.days, t))
         .children((unpriced > 0).then(|| secondary(&unpriced_note(unpriced), t)))
         .child(secondary(rust_i18n::t!("usage.hover_day").as_ref(), t))
+}
+
+// Even an empty day after the first summary has no Copilot price.
+fn agent_day_cost(provider: Provider, day: &agentpulse_storage::DayUsage) -> String {
+    if provider == Provider::Copilot {
+        DASH.into()
+    } else {
+        usage_cost(day.cost_usd, day.unpriced_events)
+    }
+}
+
+// Unpriced usage alone must not look like a zero-dollar estimate.
+fn usage_cost(usd: f64, unpriced: u64) -> String {
+    if usd == 0. && unpriced > 0 {
+        DASH.into()
+    } else {
+        approx(usd)
+    }
 }
 
 /// Estimate with the ≈ sign, as everywhere else.
@@ -603,7 +634,11 @@ fn cache(u: &UsageCharts, t: Theme) -> Div {
                     value = format!("≈ −{}", format::cost(-usd))
                 )
                 .to_string(),
-                Some(usd) => rust_i18n::t!("usage.net_saved", value = approx(usd)).to_string(),
+                Some(usd) => rust_i18n::t!(
+                    "usage.net_saved",
+                    value = usage_cost(usd, u.cache_saved_unpriced)
+                )
+                .to_string(),
                 None => rust_i18n::t!("usage.net_saved", value = DASH).to_string(),
             },
             rust_i18n::t!(
@@ -1321,6 +1356,12 @@ mod tests {
 
     #[test]
     fn no_data_is_not_zero() {
+        assert_eq!(
+            agent_day_cost(Provider::Copilot, &DayUsage::default()),
+            DASH
+        );
+        assert_eq!(usage_cost(0., 1), DASH);
+        assert_eq!(usage_cost(0., 0), approx(0.));
         let none = day(vec![(Provider::ClaudeCode, None), (Provider::Codex, None)]);
         assert_eq!(day_cost(&none), None);
         assert_eq!(cache_share(&none), None);

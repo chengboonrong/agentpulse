@@ -19,6 +19,7 @@ use chrono::NaiveDateTime;
 use serde::Deserialize;
 
 mod codex;
+mod copilot;
 mod gemini;
 mod grok;
 mod opencode;
@@ -26,6 +27,7 @@ mod qwen;
 mod tail;
 
 pub use codex::CodexAdapter;
+pub use copilot::CopilotAdapter;
 pub use gemini::GeminiAdapter;
 pub use grok::GrokAdapter;
 pub use opencode::OpenCodeAdapter;

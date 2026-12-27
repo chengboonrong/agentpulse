@@ -50,6 +50,8 @@ pub(crate) struct Tailer {
     pub rescan_interval: Duration,
     pub read_budget: u64,
     pub full_scans: u64,
+    /// Also reject symlinks in directory components, including the root.
+    pub strict_paths: bool,
 }
 
 impl Tailer {
@@ -60,6 +62,7 @@ impl Tailer {
             rescan_interval: RESCAN_INTERVAL,
             read_budget: READ_BUDGET,
             full_scans: 0,
+            strict_paths: false,
         }
     }
 
@@ -118,6 +121,9 @@ impl Tailer {
         let (mut bytes, mut more) = (0u64, false);
         for (sid, files) in groups {
             for f in files {
+                if self.strict_paths && !allowed(&f) {
+                    continue;
+                }
                 let key = f.path.to_string_lossy().into_owned();
                 // Symlinked transcripts are not read (the open refuses them too).
                 let Ok(meta) = fs::symlink_metadata(&f.path) else {
@@ -163,7 +169,7 @@ impl Tailer {
                     continue;
                 }
                 // After the cheap skips: an adapter's own check may cost several lstats.
-                if !allowed(&f) {
+                if !self.strict_paths && !allowed(&f) {
                     continue;
                 }
                 if (immutable || !live.contains(&sid))
@@ -178,7 +184,8 @@ impl Tailer {
                     });
                     continue;
                 }
-                let Ok((mut handle, meta, start)) = open_transcript(&f.path, offsets.get(&key))
+                let Ok((mut handle, meta, start)) =
+                    open_checked(&f.path, offsets.get(&key), self.strict_paths)
                 else {
                     tracing::warn!(path = %key, "cannot open transcript");
                     continue;
@@ -283,11 +290,30 @@ pub(crate) fn open_transcript(
     path: &Path,
     cursor: Option<&FileCursor>,
 ) -> std::io::Result<(File, Metadata, u64)> {
+    open_checked(path, cursor, false)
+}
+
+fn open_checked(
+    path: &Path,
+    cursor: Option<&FileCursor>,
+    strict_paths: bool,
+) -> std::io::Result<(File, Metadata, u64)> {
+    #[cfg(target_os = "macos")]
+    let nofollow = if strict_paths {
+        libc::O_NOFOLLOW_ANY
+    } else {
+        libc::O_NOFOLLOW
+    };
+    #[cfg(not(target_os = "macos"))]
+    let nofollow = {
+        let _ = strict_paths;
+        libc::O_NOFOLLOW
+    };
     // A FIFO must not block the collector, and a symlink swapped in after the
     // checks must not be followed.
     let file = OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .custom_flags(libc::O_NONBLOCK | nofollow)
         .open(path)?;
     let meta = file.metadata()?;
     if !meta.is_file() {
