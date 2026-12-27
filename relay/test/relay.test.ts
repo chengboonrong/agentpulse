@@ -1,6 +1,6 @@
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const b64 = (b: Uint8Array) => b.toBase64({ alphabet: "base64url", omitPadding: true });
 const unb64 = (s: string) => Uint8Array.fromBase64(s, { alphabet: "base64url" });
@@ -11,11 +11,9 @@ const DAY = 86_400_000;
 
 // A fake clock that only moves forward, so alarms the relay sets stay in the real future.
 let clock = Date.now();
-beforeEach(() => {
+beforeEach(({ onTestFinished }) => {
   vi.spyOn(Date, "now").mockImplementation(() => clock);
-});
-afterEach(() => {
-  vi.restoreAllMocks();
+  onTestFinished(() => { vi.restoreAllMocks(); });
 });
 
 interface Opts {
@@ -428,6 +426,18 @@ describe("push", () => {
       expect(((await stored(p.id)).get("meta") as { push: { activity: string } }).push.activity).toBe(activity);
     });
 
+    // Vitest can time out while a push is still waiting to call fetch. Finish
+    // hooks run in reverse order, so drain that push before restoring the mocks.
+    function quotaTest(name: string, run: (signal: AbortSignal) => Promise<void>) {
+      it(name, ({ signal, onTestFinished }) => {
+        const pending = run(signal);
+        onTestFinished(async () => {
+          if (signal.aborted) await pending;
+        });
+        return pending;
+      });
+    }
+
     // Exercise every push, keeping the repeated setup inside one Durable Object
     // call. Go through HTTP for the last allowed push and the requests over quota.
     async function fillQuota(
@@ -455,7 +465,7 @@ describe("push", () => {
       signal.throwIfAborted();
     }
 
-    it("shares hourly limits between alerts and Live Activity", async ({ signal }) => {
+    quotaTest("shares hourly limits between alerts and Live Activity", async (signal) => {
       mockApns();
       const p = await withTokens("development", { activity, alert: "ef".repeat(40) });
       for (const [urgent, limit] of [[false, 60], [true, 12]] as const) {
@@ -481,7 +491,7 @@ describe("push", () => {
       expect((await req("POST", `/v1/pairings/${p.id}/push`, { token: p.mac, body: { event: "update", message: "m", urgent: false }, tick: false })).status).toBe(200);
     });
 
-    it("allows 60 regular and 12 urgent pushes an hour, counted apart", async ({ signal }) => {
+    quotaTest("allows 60 regular and 12 urgent pushes an hour, counted apart", async (signal) => {
       const apns = mockApns();
       const p = await withTokens("production");
       await fillQuota(signal, p, true, 12);
