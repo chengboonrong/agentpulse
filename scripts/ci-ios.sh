@@ -26,10 +26,25 @@ echo "Selected $runtime, $phone, $pad"
 
 python3 ios/check-localization.py
 npm ci --prefix ios/e2e --no-audit --no-fund
-xcodegen generate --spec ios/project.yml --project ios
+if [[ ${1:-both} == ipad ]]; then
+    project=ios/AgentPulsePhone.xcodeproj
+    build=target/ios
+    xcodegen generate --spec ios/project.yml --project ios
+else
+    # The iPhone harness reads foreground scene orientation in a disposable
+    # Debug build. Keep the normal local project and app untouched.
+    build=$(mktemp -d "${TMPDIR:-/tmp}/agentpulse-orientation.XXXXXX")
+    export AGENTPULSE_ORIENTATION_PROJECT="${build##*/}"
+    project="ios/$AGENTPULSE_ORIENTATION_PROJECT.xcodeproj"
+    trap 'rm -rf "$build"' EXIT
+    [[ ! -e "$project" && ! -L "$project" ]] || exit 1
+    trap 'rm -rf "$project" "$build"' EXIT
+    xcodegen generate --spec ios/e2e/iphone.yml --project-root ios --project ios
+    export AGENTPULSE_ORIENTATION_APP="$build/Build/Products/Debug-iphonesimulator/AgentPulse.app"
+fi
 echo "Building AgentPulse (Debug) for iOS Simulator"
-xcodebuild -quiet -project ios/AgentPulsePhone.xcodeproj -scheme AgentPulse -configuration Debug \
-    -destination 'generic/platform=iOS Simulator' -derivedDataPath target/ios -jobs 2 ARCHS="$(uname -m)" build
+xcodebuild -quiet -project "$project" -scheme AgentPulse -configuration Debug \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$build" -jobs 2 ARCHS="$(uname -m)" build
 
 run_suite() (
     suite=$1
