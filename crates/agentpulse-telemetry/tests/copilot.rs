@@ -322,3 +322,233 @@ fn late_copied_history_corrects_the_forks_previously_counted_total() {
     append(&fork, &snapshot(1, 100, 20));
     assert_eq!(ingest(&root), 132);
 }
+
+fn link(sid: &str, previous: &str) -> String {
+    format!(
+        "{}\n",
+        serde_json::json!({
+            "type":"session.journal_link", "id":"dddddddd-1111-4222-8333-444444444444",
+            "timestamp":"2026-11-17T09:01:00Z", "parentId":null,
+            "data":{"version":1,"sessionId":sid,"previousFile":previous}
+        })
+    )
+}
+
+#[test]
+fn rotation_recovers_the_same_shutdown_as_an_unrotated_log() {
+    for rotated in [false, true] {
+        let (_dir, root, path) = setup();
+        write(&path, &format!("{IGNORED}{END}"));
+        if rotated {
+            fs::rename(&path, path.with_file_name("events.1.jsonl")).unwrap();
+            let replay =
+                snapshot(28, 700, 50).replace("{\"data\":", "{\"checkpoint\":true,\"data\":");
+            write(&path, &format!("{}{replay}", link(SID, "events.1.jsonl")));
+        }
+        assert_eq!(ingest(&root), 170);
+        assert_eq!(ingest(&root), 170);
+        let bytes = fs::read(root.join("synthetic.db")).unwrap();
+        assert!(!bytes.windows(7).any(|s| s == b"PRIVATE"));
+    }
+}
+
+#[test]
+fn only_the_first_complete_valid_link_can_select_a_predecessor() {
+    let (_dir, root, path) = setup();
+    let valid = link(SID, "events.1.jsonl");
+    write(&path.with_file_name("events.1.jsonl"), END);
+    write(&path.with_file_name("events.3.jsonl"), END);
+    write(&root.join("session-state/events.1.jsonl"), END);
+    let mut heads = vec![
+        valid.trim_end().to_owned(),
+        valid.replace("\"parentId\":null,", ""),
+        format!("{IGNORED}{valid}"),
+        link(OTHER, "events.1.jsonl"),
+        valid.replace("\"version\":1", "\"version\":2"),
+        valid.replace("\"data\":", "\"ephemeral\":true,\"data\":"),
+        valid.replace("\"data\":", "\"checkpoint\":true,\"data\":"),
+        valid.replace("\"data\":", "\"agentId\":\"PRIVATE\",\"data\":"),
+        link(SID, "events.2.jsonl"),
+        link(SID, "../events.1.jsonl"),
+    ];
+    for name in [
+        "events.01.jsonl",
+        "events.0.jsonl",
+        "events.-1.jsonl",
+        "events.+1.jsonl",
+        "events.18446744073709551616.jsonl",
+        "events.1.jsonl.bak",
+        "events.jsonl.1",
+        "events.１.jsonl",
+        "nested/events.1.jsonl",
+        "config.json",
+    ] {
+        write(&path.parent().unwrap().join(name), END);
+        heads.push(link(SID, name));
+    }
+    for head in heads {
+        write(&path, &head);
+        let b = CopilotAdapter::new(root.clone())
+            .poll(&HashMap::new(), 0)
+            .unwrap();
+        assert!(b.events.is_empty() && b.sessions.is_empty(), "{head}");
+        assert!(b.files.iter().all(|f| Path::new(&f.path) == path));
+    }
+    write(&path.with_file_name("EVENTS.4.JSONL"), END);
+    write(&path, &link(SID, "events.4.jsonl"));
+    assert!(
+        CopilotAdapter::new(root.clone())
+            .poll(&HashMap::new(), 0)
+            .unwrap()
+            .events
+            .is_empty()
+    );
+    write(&path, &valid);
+    assert_eq!(ingest(&root), 170);
+}
+
+#[test]
+fn reachable_archives_respect_since_symlinks_and_deleted_links() {
+    let (dir, root, path) = setup();
+    let archive = path.with_file_name("events.2.jsonl");
+    let outside = dir.path().join("PRIVATE");
+    write(&outside, END);
+    write(&path, &link(SID, "events.2.jsonl"));
+    symlink(&outside, &archive).unwrap();
+    let mut a = CopilotAdapter::new(root.clone()).with_rescan_interval(Duration::ZERO);
+    let empty = HashMap::new();
+    assert!(a.poll(&empty, 0).unwrap().events.is_empty());
+    fs::remove_file(&archive).unwrap();
+    write(&archive, &format!("{}{END}", link(SID, "events.3.jsonl")));
+    write(
+        &path.with_file_name("events.3.jsonl"),
+        &snapshot(1, 777, 777),
+    );
+    assert!(a.poll(&empty, i64::MAX).unwrap().is_empty());
+    let b = a.poll(&empty, 0).unwrap();
+    assert_eq!(b.events.len(), 1);
+    assert_eq!(b.files.len(), 2);
+    assert!(!serde_json::to_string(&b).unwrap().contains("PRIVATE"));
+    fs::remove_file(&archive).unwrap();
+    symlink(&outside, &archive).unwrap();
+    assert!(a.poll(&empty, 0).unwrap().events.is_empty());
+    fs::remove_file(&archive).unwrap();
+    write(&archive, END);
+    fs::remove_file(&path).unwrap();
+    assert!(a.poll(&empty, 0).unwrap().is_empty());
+    assert_eq!(fs::read_to_string(&outside).unwrap(), END);
+}
+
+#[test]
+fn linked_late_reset_and_fork_use_existing_snapshot_accounting() {
+    let (_dir, root, path) = setup();
+    let other = root.join("session-state").join(OTHER).join("events.jsonl");
+    let first = snapshot(1, 100, 20);
+    let reset = snapshot(2, 50, 10);
+    let last = snapshot(3, 75, 15).replace("routine", "error");
+    write(&path, &format!("{}{last}", link(SID, "events.10.jsonl")));
+    assert_eq!(ingest(&root), 90);
+    write(
+        &path.with_file_name("events.10.jsonl"),
+        &format!("{}{reset}{last}", link(SID, "events.2.jsonl")),
+    );
+    write(&path.with_file_name("events.2.jsonl"), &first);
+    assert_eq!(ingest(&root), 210);
+    write(
+        &other,
+        &format!("{}{}", link(OTHER, "events.1.jsonl"), snapshot(4, 110, 22)),
+    );
+    write(&other.with_file_name("events.1.jsonl"), &first);
+    assert_eq!(ingest(&root), 222);
+    let store = Store::open(&root.join("synthetic.db")).unwrap();
+    let rows = store.sessions_since(P, 0).unwrap();
+    assert_eq!(rows.len(), 2);
+    let parent = rows.iter().find(|s| s.session_id == SID).unwrap();
+    assert!(parent.last_error);
+    assert_eq!(parent.unpriced_events, 3);
+}
+
+#[test]
+fn many_segments_share_budget_even_with_a_continuously_growing_head() {
+    let (_dir, root, path) = setup();
+    let mut a = CopilotAdapter::new(root).with_read_budget(1);
+    let mut offsets = HashMap::new();
+    let mut prev = END.to_owned();
+    for n in 1..=140 {
+        let name = format!("events.{n}.jsonl");
+        write(&path.with_file_name(&name), &prev);
+        prev = link(SID, &name);
+    }
+    write(&path, &prev);
+    for _ in 0..=140 {
+        append(&path, IGNORED);
+        let mut b = a.poll(&offsets, 0).unwrap();
+        assert!(b.more);
+        assert_eq!(b.files.len(), 1);
+        let f = b.files.pop().unwrap();
+        offsets.insert(f.path.clone(), f);
+    }
+    assert_eq!(offsets.len(), 141);
+    let b = a.poll(&offsets, 0).unwrap();
+    assert_eq!(b.files.len(), 1);
+    assert_eq!(Path::new(&b.files[0].path), path);
+    for f in b.files {
+        offsets.insert(f.path.clone(), f);
+    }
+    let b = a.poll(&offsets, 0).unwrap();
+    assert!(b.is_empty());
+    let b = a.poll(&offsets, 0).unwrap();
+    assert!(b.is_empty() && !b.more);
+}
+
+#[test]
+fn rotation_mid_backfill_replays_a_renamed_head_and_finishes_an_incomplete_tail() {
+    let (_dir, root, path) = setup();
+    let mut store = Store::open_in_memory().unwrap();
+    let archive = path.with_file_name("events.1.jsonl");
+    let early = snapshot(1, 100, 20);
+    let late = snapshot(2, 50, 10);
+    write(&archive, early.trim_end());
+    write(&path, &format!("{}{late}", link(SID, "events.1.jsonl")));
+    let mut a = CopilotAdapter::new(root.clone()).with_read_budget(1);
+    let batch = a.poll(&store.offsets().unwrap(), 0).unwrap();
+    assert!(batch.more);
+    store.apply(&batch, &|_| panic!()).unwrap();
+    assert_eq!(store.totals_by_provider(0).unwrap()[&P].tokens.total(), 60);
+    fs::rename(&path, path.with_file_name("events.5.jsonl")).unwrap();
+    write(
+        &path,
+        &format!("{}{}", link(SID, "events.5.jsonl"), snapshot(3, 75, 15)),
+    );
+    for _ in 0..4 {
+        let b = a.poll(&store.offsets().unwrap(), 0).unwrap();
+        store.apply(&b, &|_| panic!()).unwrap();
+        if !b.more {
+            break;
+        }
+    }
+    assert_eq!(store.totals_by_provider(0).unwrap()[&P].tokens.total(), 90);
+    assert_eq!(store.offsets().unwrap().len(), 2);
+    append(&archive, "\n");
+    let batch = CopilotAdapter::new(root)
+        .poll(&store.offsets().unwrap(), 0)
+        .unwrap();
+    assert_eq!(batch.files.len(), 1);
+    assert_eq!(Path::new(&batch.files[0].path), archive);
+    store.apply(&batch, &|_| panic!()).unwrap();
+    assert_eq!(store.totals_by_provider(0).unwrap()[&P].tokens.total(), 210);
+}
+
+#[test]
+fn detached_archives_are_not_polled_from_a_cached_scan() {
+    let (_dir, root, path) = setup();
+    let mut a = CopilotAdapter::new(root);
+    let archive = path.with_file_name("events.1.jsonl");
+    write(&archive, IGNORED);
+    write(&path, &link(SID, "events.1.jsonl"));
+    let b = a.poll(&HashMap::new(), 0).unwrap();
+    assert_eq!(b.files.len(), 2);
+    fs::remove_file(&path).unwrap();
+    append(&archive, END);
+    assert!(a.poll(&HashMap::new(), 0).unwrap().is_empty());
+}

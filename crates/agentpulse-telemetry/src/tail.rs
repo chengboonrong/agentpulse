@@ -66,6 +66,15 @@ impl Tailer {
         }
     }
 
+    /// Linked archives are eligible only while their chain is being discovered.
+    pub fn finish_linked_scan(&mut self, more: bool) {
+        if more {
+            self.scan = None;
+        } else if let Some(scan) = &mut self.scan {
+            scan.files.retain(|c| c.file.is_main);
+        }
+    }
+
     /// Reads what was appended to each file since `offsets`. Groups in `live`
     /// are polled every time and read however old their files are; a live id
     /// no scan has seen forces one rescan. `read` receives the verified handle,
@@ -293,7 +302,7 @@ pub(crate) fn open_transcript(
     open_checked(path, cursor, false)
 }
 
-fn open_checked(
+pub(crate) fn open_checked(
     path: &Path,
     cursor: Option<&FileCursor>,
     strict_paths: bool,

@@ -65,10 +65,11 @@ not been measured.
 - [Goose token history](telemetry-spec.md#goose) from the shared schema 18 SQLite
   ledger after checkpoint. Synthetic fixtures only. No live or price information.
   Part of [#59](https://github.com/chengboonrong/agentpulse/issues/59).
-- GitHub Copilot CLI [shutdown history](telemetry-spec.md#github-copilot-cli) from
-  `session-state/<UUID>/events.jsonl` supports completed and failed sessions and
-  shutdown token deltas. No live state, process attribution or USD. Tested with synthetic
-  records only. Part of [#59](https://github.com/chengboonrong/agentpulse/issues/59).
+- GitHub Copilot CLI [shutdown history](telemetry-spec.md#github-copilot-cli)
+  includes `session-state/<UUID>/events.jsonl` and linked numbered journals.
+  Completed and failed sessions and shutdown token deltas only. No live state,
+  process attribution or USD. Tested with synthetic records only.
+  Part of [#59](https://github.com/chengboonrong/agentpulse/issues/59).
 - Done: Gemini CLI adapter. Metadata-only JSONL tailing under `$GEMINI_CLI_HOME/.gemini`
   (or `~/.gemini`), deduplicated token buckets, subagents toward their parent, project paths
   from `.project_root`, transcript-age status and an unpriced galaxy cat.

@@ -7,19 +7,20 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use agentpulse_core::{
-    AgentAdapter, FileCursor, LiveSession, PollBatch, Provider, SessionDelta, TokenUsage,
-    UsageEvent,
+    AgentAdapter, FileCursor, FileIdentity, LiveSession, PollBatch, Provider, SessionDelta,
+    TokenUsage, UsageEvent,
 };
 use serde::{Deserialize, de::IgnoredAny};
 
-use crate::tail::{Groups, Tailer, TranscriptFile, ts_ms};
+use crate::tail::{Groups, Tailer, TranscriptFile, identity_of, open_checked, ts_ms};
 
 pub struct CopilotAdapter {
     root: PathBuf,
     tail: Tailer,
+    journals: Journals,
     now: fn() -> i64,
 }
 
@@ -27,9 +28,12 @@ impl CopilotAdapter {
     pub fn new(root: PathBuf) -> Self {
         let mut tail = Tailer::new();
         tail.strict_paths = true;
+        // Reserve at most 1 MiB of the shared budget for predecessor probes.
+        tail.read_budget -= PAGE as u64 * HEADER_BYTES;
         Self {
             root,
             tail,
+            journals: Journals::default(),
             now: || chrono::Utc::now().timestamp_millis(),
         }
     }
@@ -48,7 +52,7 @@ impl CopilotAdapter {
     }
 
     pub fn with_read_budget(mut self, bytes: u64) -> Self {
-        self.tail.read_budget = bytes;
+        self.tail.read_budget = bytes.min(self.tail.read_budget);
         self
     }
 }
@@ -81,24 +85,214 @@ fn uuid(s: &str) -> bool {
         })
 }
 
-fn discover(state: &Path) -> std::io::Result<Groups> {
-    let mut groups = vec![];
-    for entry in fs::read_dir(state)?.flatten() {
-        let Ok(id) = entry.file_name().into_string() else {
-            continue;
-        };
-        if uuid(&id) && entry.file_type().is_ok_and(|t| t.is_dir()) {
-            groups.push((
-                id,
-                vec![TranscriptFile {
-                    path: entry.path().join("events.jsonl"),
-                    is_main: true,
-                }],
-            ));
-        }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Link<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    id: &'a str,
+    timestamp: &'a str,
+    #[serde(borrow, deserialize_with = "Option::deserialize")]
+    parent_id: Option<&'a str>,
+    #[serde(default)]
+    ephemeral: bool,
+    #[serde(default)]
+    checkpoint: bool,
+    #[serde(borrow)]
+    data: Predecessor<'a>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Predecessor<'a> {
+    version: u32,
+    session_id: &'a str,
+    previous_file: &'a str,
+}
+
+fn predecessor(line: &[u8], sid: &str) -> Option<u64> {
+    let link: Link = serde_json::from_slice(line).ok()?;
+    if link.kind != "session.journal_link"
+        || !uuid(link.id)
+        || ts_ms(link.timestamp).is_none()
+        || link.parent_id.is_some_and(|id| !uuid(id))
+        || link.ephemeral
+        || link.checkpoint
+        || link.data.version != 1
+        || link.data.session_id != sid
+    {
+        return None;
     }
-    groups.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    Ok(groups)
+    let digits = link
+        .data
+        .previous_file
+        .strip_prefix("events.")?
+        .strip_suffix(".jsonl")?;
+    if digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+// The first physical line is needed even on restart at EOF. Keep only the
+// parsed number. A cache miss costs at most 8 KiB of the discovery allowance.
+const HEADER_BYTES: u64 = 8192;
+const PAGE: usize = 128;
+const CACHE_LIMIT: usize = 4096;
+
+struct Header {
+    identity: FileIdentity,
+    size: u64,
+    modified: SystemTime,
+    previous: Option<u64>,
+}
+
+#[derive(Default)]
+struct Journals {
+    headers: HashMap<PathBuf, Header>,
+    next: Option<Position>,
+}
+
+// Archive numbers are never reused. A rename, deletion or new rotation
+// invalidates the continuation, so restart that session at its current head.
+struct Position {
+    sid: String,
+    number: Option<u64>,
+    directory: (FileIdentity, SystemTime),
+}
+
+impl Journals {
+    fn previous(&mut self, path: &Path, sid: &str, meta: &fs::Metadata) -> Option<u64> {
+        let identity = identity_of(meta);
+        let size = meta.len();
+        let modified = meta.modified().ok()?;
+        if let Some(h) = self.headers.get(path)
+            && h.identity == identity
+            && h.size == size
+            && h.modified == modified
+        {
+            return h.previous;
+        }
+        let (file, opened, _) = open_checked(path, None, true).ok()?;
+        if identity_of(&opened) != identity {
+            return None;
+        }
+        let mut line = vec![];
+        let mut reader = BufReader::new(file.take(HEADER_BYTES.min(opened.len())));
+        reader.read_until(b'\n', &mut line).ok()?;
+        let previous = line
+            .ends_with(b"\n")
+            .then(|| predecessor(&line, sid))
+            .flatten();
+        if self.headers.len() == CACHE_LIMIT {
+            self.headers.clear();
+        }
+        self.headers.insert(
+            path.to_owned(),
+            Header {
+                identity,
+                size,
+                modified,
+                previous,
+            },
+        );
+        previous
+    }
+
+    fn discover(
+        &mut self,
+        state: &Path,
+        offsets: &HashMap<String, FileCursor>,
+        since_ms: i64,
+        positions: &mut Vec<(PathBuf, Position)>,
+    ) -> std::io::Result<Groups> {
+        let mut ids = vec![];
+        for entry in fs::read_dir(state)?.flatten() {
+            let Ok(id) = entry.file_name().into_string() else {
+                continue;
+            };
+            if uuid(&id) && entry.file_type().is_ok_and(|t| t.is_dir()) {
+                ids.push(id);
+            }
+        }
+        ids.sort_unstable();
+        let start = self.next.take();
+        let mut groups = vec![];
+        for id in ids {
+            if start.as_ref().is_some_and(|s| id < s.sid) {
+                continue;
+            }
+            let dir = state.join(&id);
+            let Ok(meta) = fs::symlink_metadata(&dir) else {
+                continue;
+            };
+            if !meta.is_dir() {
+                continue;
+            }
+            let Ok(modified) = meta.modified() else {
+                continue;
+            };
+            let directory = (identity_of(&meta), modified);
+            let mut number = start
+                .as_ref()
+                .filter(|s| s.sid == id && s.directory == directory)
+                .and_then(|s| s.number);
+            loop {
+                let path = match number {
+                    None => dir.join("events.jsonl"),
+                    Some(n) => dir.join(format!("events.{n}.jsonl")),
+                };
+                let Ok(meta) = fs::symlink_metadata(&path) else {
+                    break;
+                };
+                // On case-insensitive volumes a different spelling may resolve
+                // to a regular file. Never open the resolved path itself.
+                if !meta.is_file()
+                    || !path
+                        .canonicalize()
+                        .is_ok_and(|p| p.file_name() == path.file_name())
+                {
+                    break;
+                }
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+                if !offsets.contains_key(path.to_string_lossy().as_ref())
+                    && mtime.map_or(0, |d| d.as_millis() as i64) < since_ms
+                {
+                    break;
+                }
+                let position = Position {
+                    sid: id.clone(),
+                    number,
+                    directory,
+                };
+                if groups.len() == PAGE {
+                    self.next = Some(position);
+                    return Ok(groups);
+                }
+                positions.push((path.clone(), position));
+                // The shared tailer checks the byte budget between groups.
+                // One group per journal keeps a long chain from bypassing it.
+                let previous = self.previous(&path, &id, &meta);
+                groups.push((
+                    id.clone(),
+                    vec![TranscriptFile {
+                        path,
+                        is_main: number.is_none(),
+                    }],
+                ));
+                // Forks can skip numbers. Never infer adjacency or follow a
+                // path provided by an event.
+                let Some(n) = previous.filter(|&n| number.is_none_or(|current| n < current)) else {
+                    break;
+                };
+                number = Some(n);
+            }
+        }
+        Ok(groups)
+    }
 }
 
 // Large tool results can occupy a single line. Drain them in bounded chunks,
@@ -249,11 +443,16 @@ impl AgentAdapter for CopilotAdapter {
             return Ok(batch);
         }
         let now = self.now;
+        let mut positions = vec![];
+
         (batch.files, batch.more) = self.tail.poll(
             &HashSet::new(),
             offsets,
             since_ms,
-            || discover(&state),
+            || {
+                self.journals
+                    .discover(&state, offsets, since_ms, &mut positions)
+            },
             |f| {
                 f.path
                     .parent()
@@ -285,6 +484,19 @@ impl AgentAdapter for CopilotAdapter {
                 Ok(end)
             },
         )?;
+        // Continue just after the journal that consumed the byte budget,
+        // even if more data arrives at the head on every poll.
+        if batch.more
+            && let Some(last) = batch.files.last()
+            && let Some((_, next)) = positions
+                .into_iter()
+                .skip_while(|(p, _)| p != Path::new(&last.path))
+                .nth(1)
+        {
+            self.journals.next = Some(next);
+        }
+        batch.more |= self.journals.next.is_some();
+        self.tail.finish_linked_scan(batch.more);
         Ok(batch)
     }
 

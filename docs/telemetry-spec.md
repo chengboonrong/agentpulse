@@ -445,6 +445,16 @@ request charts, activity lanes, plan limits or dollar estimates for Copilot. Hid
   [1.0.67](https://github.com/github/copilot-cli/issues/3994) and
   [1.0.89](https://github.com/github/copilot-cli/issues/5053) describe
   `session.shutdown` on disk and cases where a summary or index entry is missing.
+- The [SDK persistence guide](https://github.com/microsoft/copilot-sdk/blob/82226c0df8d1eef20b38c42a00b46869c9f3e6cc/docs/features/session-persistence.md#L207-L251)
+  describes opt-in rotation via `COPILOT_SESSION_EVENT_LOG_ROTATION_BYTES`.
+  The writer archives the old journal and atomically replaces the head with a
+  [predecessor link](https://github.com/microsoft/copilot-sdk/blob/82226c0df8d1eef20b38c42a00b46869c9f3e6cc/nodejs/src/generated/session-events.ts#L2394-L2427)
+  followed by replay checkpoints. A missing predecessor ends the surviving chain.
+  Static inspection of [CLI 1.0.129 for Linux x64](https://registry.npmjs.org/@github/copilot-linux-x64/-/copilot-linux-x64-1.0.129.tgz)
+  (`session-events.schema.json` and `runtime.node` in the embedded package)
+  confirmed version 1 and increasing `events.N.jsonl` numbers. The runtime parses
+  positive decimal u64 numbers without leading zeros. The link selects the
+  predecessor even when numbers have gaps.
 - Static inspection of [GitHub's CLI 1.0.40 npm archive](https://registry.npmjs.org/@github/copilot/-/copilot-1.0.40.tgz)
   (`package/app.js`, SHA-256 of archive
   `cbe7c54a4893239424754800becbca0578e29c2439cc8594ae20ce77f289791f`)
@@ -464,14 +474,23 @@ version was exercised, and GitHub does not guarantee a stable log schema across 
 
 ### Reading and counting
 
-- Read only `session-state/<UUID>/events.jsonl` under an absolute `COPILOT_HOME`
+- Start at `session-state/<UUID>/events.jsonl` under an absolute `COPILOT_HOME`
   or the default `~/.copilot`. Relative overrides, custom session names and symlinks
   are skipped. macOS transcript opens use `O_NOFOLLOW_ANY`. Settings, credentials,
   lock files, workspace files, command history and the SQLite index are never opened.
-  Numbered journals, separate editor logs and per-call-only streams are outside
-  this adapter. A compatible log in the CLI root does not identify the client.
-- Use the shared discovery interval, age window, per-session read budget and file
-  identity checks. Only newline-terminated records advance the cursor. Drain lines
+  Separate editor logs and per-call-only streams are outside this adapter.
+  A compatible log in the CLI root does not identify the client.
+- Follow only a complete first-line `session.journal_link` for the same session
+  (version 1, up to 8 KiB). Visit strictly decreasing numbered journals in that
+  directory. Stop at a missing, ineligible or invalid predecessor. Detached
+  archives are ignored. Previously committed usage remains if a file disappears.
+- Discover up to 128 journals per page. Reserve 1 MiB of the shared 64 MiB
+  budget for link checks. As with other transcripts the byte budget is checked
+  between files, so one large file can exceed it. Resume at the next journal
+  even if the head keeps growing. Only heads are polled between full scans.
+  Each journal has its own age check, file identity and cursor. On restart the
+  first line can be read again even at EOF to recover the chain.
+- Only newline-terminated records advance the cursor. Drain lines
   over 1 MiB in chunks and ignore them. Skip malformed, future, ephemeral, forwarded
   and replay-checkpoint records. Check the clock when parsing each shutdown so a
   later file can finish during a poll. Skipped events cannot create activity.
