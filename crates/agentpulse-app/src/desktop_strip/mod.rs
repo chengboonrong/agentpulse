@@ -154,7 +154,9 @@ impl Pose {
             SessionStatus::Active => Self::Type,
             SessionStatus::Waiting => Self::Wait,
             SessionStatus::Idle => Self::Sleep,
-            SessionStatus::Completed | SessionStatus::Failed => return None,
+            SessionStatus::Completed | SessionStatus::Failed | SessionStatus::History => {
+                return None;
+            }
         })
     }
 

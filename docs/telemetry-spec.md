@@ -493,6 +493,72 @@ version was exercised, and GitHub does not guarantee a stable log schema across 
   partial histories also limit accuracy. Usage lands on the shutdown day. Unpriced
   event counts represent summaries. The last exit remains until another is recorded.
 
+## Goose
+
+AgentPulse reads shared Goose token history. A recent row labelled **Usage** shows
+the last ledger time. Goose can resume it. No exit, live state, process identity,
+runtime, rate, plan or request timeline is inferred. Goose stores optional
+provider-reported or estimated costs. AgentPulse leaves all entries unpriced
+and counts unpriced ledger records in aggregate usage notes. Hiding
+`goose` removes the rows and their share of totals, including widget totals, while
+collection continues. Goose never contributes to live counts.
+
+### Source and privacy
+
+[Goose's storage guide](https://goose-docs.ai/docs/guides/logs/) documents the
+shared CLI and Desktop database and the SQLite migration in 1.10. The adapter
+requires **schema 18** (`max(schema_version.version)`), verified against
+[Goose v1.64.0](https://github.com/block/goose/releases/tag/v1.64.0).
+[Migration 15](https://github.com/block/goose/blob/360f14ee4502bc815f57a632632dd516c983e816/crates/goose/src/session/session_manager.rs#L1715-L1759)
+added the ledger. Earlier schemas and future versions are outside this contract.
+
+- On macOS read `~/.local/share/goose/sessions/sessions.db` or use an absolute
+  `XDG_DATA_HOME` in place of `~/.local/share`. An absolute
+  [GOOSE_PATH_ROOT](https://github.com/block/goose/blob/360f14ee4502bc815f57a632632dd516c983e816/crates/goose/src/config/paths.rs#L8-L48)
+  takes precedence and selects `data/sessions/sessions.db` below it. Detection
+  checks for the regular file, independent of current schema or writer activity.
+  Goose uses [etcetera’s XDG strategy](https://docs.rs/etcetera/0.11.0/etcetera/app_strategy/fn.choose_app_strategy.html) on macOS.
+  Skip symlinks, hard links and parent traversal.
+- Read only schema metadata and the
+  [usage_ledger](https://github.com/block/goose/blob/360f14ee4502bc815f57a632632dd516c983e816/crates/goose/src/session/session_manager.rs#L1237-L1252).
+  No queries against sessions or messages, no titles, paths, prompts, replies,
+  tools, logs, command history or legacy JSONL. SQLite checks model presence,
+  cost source and compaction flag. No model name, source string, dollar value
+  or SQLite diagnostic is collected.
+- [SQLite can create WAL sidecars even on a read-only open](https://sqlite.org/wal.html#read_only_databases).
+  Use an escaped read-only [immutable URI](https://sqlite.org/uri.html#uriimmutable)
+  with no lock waits. Defer while any WAL, shared-memory or journal file exists
+  and discard results if the file identity, length, modification time or sidecar
+  check changes. Usage may lag until all Goose clients close. Persistent sidecars
+  can defer it indefinitely. This assumes normal local SQLite writes and filesystem
+  timestamps. AgentPulse never checkpoints, repairs or copies the source.
+
+### Accounting
+
+- [The writer](https://github.com/block/goose/blob/360f14ee4502bc815f57a632632dd516c983e816/crates/goose/src/session/session_manager.rs#L2675-L2763)
+  updates context and cumulative counters separately. Count only new ledger
+  entries, including [compaction](https://github.com/block/goose/blob/360f14ee4502bc815f57a632632dd516c983e816/crates/goose/src/agents/state_machine/usage.rs#L52-L70),
+  by their [created_timestamp](https://github.com/block/goose/blob/360f14ee4502bc815f57a632632dd516c983e816/crates/goose/src/session/session_manager.rs#L1050-L1085)
+  in Unix seconds, grouped by local day. Accept a text model marker and a null,
+  `estimated` or `provider_reported` cost source. Exclude `carried_forward`
+  residuals. [Imports and copies](https://github.com/block/goose/blob/360f14ee4502bc815f57a632632dd516c983e816/crates/goose/src/session/session_manager.rs#L2853-L2957)
+  can bring old context or totals. Only fresh ledger usage after a fork, resume or
+  counter reset counts. Subagents with their own standard IDs count separately,
+  without adding parent rollups. No client or session type is inferred.
+- [Input includes cache reads and writes](https://github.com/block/goose/blob/360f14ee4502bc815f57a632632dd516c983e816/crates/oi-kit-provider-types/src/conversation/token_usage.rs#L106-L121).
+  Require nonnegative integer input and output, a positive 32-bit sum and an
+  equal total if supplied. Missing cache counts give no breakdown. Reject cache
+  counts exceeding input. Split out reads once and keep writes in input because
+  TTL is unknown. Skip malformed or future timestamps and custom session IDs.
+- Backfill the ledger in pages of 512 raw rows ordered by autoincrement ID.
+  Limit SQLite values to 64 KiB and request a 512 KiB page cache.
+  Store the cursor with each batch. A replaced file or missing cursor row
+  triggers replay. The event key combines the standard `YYYYMMDD_N` session
+  ID, ledger second and row ID. Equal entries with distinct IDs can be real
+  usage in the same second. Replays of the same key count once. Source deletion
+  does not erase indexed history. In-place rewrites reusing IDs, reordered copies
+  and indistinguishable custom numeric IDs cannot be reliably detected.
+
 ## OpenCode
 
 Store: `$XDG_DATA_HOME/opencode/opencode.db`, else `~/.local/share/opencode/opencode.db`

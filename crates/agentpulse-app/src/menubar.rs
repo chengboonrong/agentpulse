@@ -686,6 +686,7 @@ pub fn status_label(status: SessionStatus) -> String {
         SessionStatus::Waiting => rust_i18n::t!("menubar.status_waiting").to_string(),
         SessionStatus::Active => rust_i18n::t!("menubar.status_active").to_string(),
         SessionStatus::Idle => rust_i18n::t!("menubar.status_idle").to_string(),
+        SessionStatus::History => rust_i18n::t!("usage.usage").to_string(),
         SessionStatus::Completed => rust_i18n::t!("menubar.status_completed").to_string(),
         SessionStatus::Failed => rust_i18n::t!("menubar.status_failed").to_string(),
     }

@@ -452,7 +452,7 @@ impl Theme {
             Ribbon::Working => self.dot_work,
             Ribbon::Idle => self.dot_idle,
             Ribbon::Failed => self.dot_fail,
-            Ribbon::Ended => self.dot_ended,
+            Ribbon::Ended | Ribbon::History => self.dot_ended,
         }
     }
 
@@ -482,6 +482,7 @@ enum Ribbon {
     Idle,
     Failed,
     Ended,
+    History,
 }
 
 impl Ribbon {
@@ -493,6 +494,7 @@ impl Ribbon {
             SessionStatus::Idle => Self::Idle,
             SessionStatus::Failed => Self::Failed,
             SessionStatus::Completed => Self::Ended,
+            SessionStatus::History => Self::History,
         }
     }
 
@@ -503,6 +505,7 @@ impl Ribbon {
             Self::Working => rust_i18n::t!("overview.working").to_string(),
             Self::Idle => rust_i18n::t!("overview.idle").to_string(),
             Self::Failed => rust_i18n::t!("overview.failed").to_string(),
+            Self::History => rust_i18n::t!("usage.usage").to_string(),
             Self::Ended => rust_i18n::t!("overview.ended").to_string(),
         }
     }
@@ -911,6 +914,7 @@ async fn screenshot(
         (Provider::Qwen, "cats-qwen.png"),
         (Provider::Gemini, "cats-gemini.png"),
         (Provider::Copilot, "cats-copilot.png"),
+        (Provider::Goose, "cats-goose.png"),
         (Provider::OpenCode, "cats-opencode.png"),
     ] {
         this.update(cx, |this, cx| {
@@ -1590,6 +1594,7 @@ fn note(x: &AgentSession, r: Ribbon, now_ms: i64) -> String {
             Some(at) => rust_i18n::t!("overview.failed_at", time = at).to_string(),
             None => rust_i18n::t!("overview.failed_api").to_string(),
         },
+        Ribbon::History => ended_at.unwrap_or_else(|| DASH.to_string()),
         Ribbon::Ended => match ended_at {
             Some(at) => rust_i18n::t!("overview.ended_at", time = at).to_string(),
             None => rust_i18n::t!("overview.ended_title").to_string(),
@@ -2018,7 +2023,7 @@ impl AppView {
         if let Some(ms) = x.wall_ms(s.taken_at_ms) {
             when.push(format::duration(ms));
         }
-        if x.provider != Provider::Copilot {
+        if !x.provider.history_only() {
             when.push(
                 rust_i18n::t!("sessions.active", time = format::duration(x.active_ms)).to_string(),
             );
@@ -2790,7 +2795,7 @@ impl AppView {
                                     ))
                                     .child(figures(
                                         w(5),
-                                        (x.provider != Provider::Copilot)
+                                        (!x.provider.history_only())
                                             .then(|| format::duration(x.active_ms)),
                                         None,
                                         t,

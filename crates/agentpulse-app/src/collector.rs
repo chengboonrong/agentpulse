@@ -336,6 +336,10 @@ impl Collector {
                                 changed = true;
                                 for f in &batch.files {
                                     let old = self.offsets.insert(f.path.clone(), f.clone());
+                                    // A ledger ID measures neither bytes nor files.
+                                    if provider == Provider::Goose {
+                                        continue;
+                                    }
                                     let previous = old.as_ref().map_or(0, |c| c.offset);
                                     self.ingested.bytes += if old.as_ref().is_some_and(|c| {
                                         c.identity.is_some_and(|i| Some(i) != f.identity)
@@ -354,10 +358,9 @@ impl Collector {
                                 for e in batch
                                     .events
                                     .iter()
-                                    // A shutdown total has no per-response timing.
+                                    // Historical records have no live output rate.
                                     .filter(|e| {
-                                        provider != Provider::Copilot
-                                            && e.ts_ms > now - RATE_WINDOW_MS
+                                        !provider.history_only() && e.ts_ms > now - RATE_WINDOW_MS
                                     })
                                 {
                                     let key = (provider, e.event_id.clone());
@@ -907,8 +910,10 @@ pub fn build_snapshot(
                 .chain(&missing)
                 .map(|r| {
                     let live = verified.get(r.session_id.as_str());
-                    // Even a brand-new Copilot summary describes a session that ended.
-                    let status = if g.provider == Provider::Copilot {
+                    // Ledger timestamps give no status. Copilot summaries record an exit.
+                    let status = if g.provider == Provider::Goose {
+                        SessionStatus::History
+                    } else if g.provider == Provider::Copilot {
                         if r.last_error {
                             SessionStatus::Failed
                         } else {
@@ -934,9 +939,12 @@ pub fn build_snapshot(
                         status,
                         started_at_ms: r
                             .started_at_ms
+                            .filter(|_| status != SessionStatus::History)
                             .or_else(|| live.and_then(|(l, _)| l.started_at_ms)),
                         last_activity_at_ms: r.last_activity_at_ms,
-                        ended_at_ms: r.last_activity_at_ms.filter(|_| !status.is_live()),
+                        ended_at_ms: r
+                            .last_activity_at_ms
+                            .filter(|_| !status.is_live() && status != SessionStatus::History),
                         active_ms: r.active_ms,
                         tokens: r.tokens,
                         cost_usd: cost_reading(r.cost_usd, r.priced_events, r.unpriced_events),
@@ -961,7 +969,7 @@ pub fn build_snapshot(
         SessionStatus::Active => 0,
         SessionStatus::Waiting => 1,
         SessionStatus::Idle => 2,
-        SessionStatus::Completed | SessionStatus::Failed => 3,
+        SessionStatus::Completed | SessionStatus::Failed | SessionStatus::History => 3,
     };
     let recency = |s: &AgentSession| s.last_activity_at_ms.or(s.started_at_ms);
     sessions.sort_by(|a, b| {
@@ -1646,6 +1654,74 @@ mod tests {
             crate::format::wire_tokens(restored.today_tokens.total())
         );
         assert_eq!(payload.today.cost, crate::format::DASH);
+    }
+
+    #[test]
+    fn goose_usage_remains_history_through_visibility_changes() {
+        let p = Provider::Goose;
+        let source = Fake::new(p);
+        let mut c = Collector::new(
+            vec![Box::new(source.clone())],
+            Store::open_in_memory().unwrap(),
+            PriceBook::builtin(),
+            vec![],
+        )
+        .unwrap();
+        let now = now_ms();
+        let record = |id| {
+            let mut e = event(id, "20261001_1", "", now, 20);
+            e.unknown_tier = true;
+            let mut b = batch(
+                vec![e],
+                vec![SessionDelta {
+                    session_id: "20261001_1".into(),
+                    timestamps_ms: vec![now],
+                    ..Default::default()
+                }],
+            );
+            b.provider = p;
+            source.polls.lock().unwrap().push_back(Ok(b));
+        };
+        let widget =
+            |s: &Snapshot| widget_export::phone_payload(s, &Default::default(), Default::default());
+        record("one");
+        assert_eq!(c.tick().today_tokens.total(), 30);
+        c.set_hidden(BTreeSet::from([p]));
+        record("two");
+        let hidden = c.tick();
+        assert!(hidden.sessions.is_empty());
+        assert!(
+            hidden
+                .usage
+                .unwrap()
+                .days
+                .iter()
+                .all(|d| d.agents.is_empty())
+        );
+        assert_eq!(hidden.today_tokens.total(), 0);
+        assert_eq!(
+            widget(&c.tick()).today.tokens,
+            crate::format::wire_tokens(0)
+        );
+        c.set_hidden(BTreeSet::new());
+        let restored = c.tick();
+        let row = &restored.sessions[0];
+        assert_eq!(row.status, SessionStatus::History);
+        assert_eq!(
+            (row.started_at_ms, row.ended_at_ms, row.active_ms),
+            (None, None, 0)
+        );
+        assert!(row.process.is_none() && row.resources == Reading::Unavailable);
+        assert_eq!(row.tokens.total(), 60);
+        assert_eq!(restored.today_cost_usd, Reading::Unavailable);
+        assert_eq!(restored.output_rate, 0.);
+        assert!(restored.usage.as_ref().unwrap().today.is_empty());
+        assert!(crate::menubar::title(Some(&restored), false).is_empty());
+        assert_eq!(crate::menubar::cat_input(Some(&restored), false).0, None);
+        let payload = widget(&restored);
+        assert!(payload.sessions.is_empty());
+        assert_eq!(payload.cat.state, "sleeping");
+        assert_eq!(payload.today.tokens, crate::format::wire_tokens(60));
     }
 
     #[test]

@@ -4,8 +4,8 @@
 
 use agentpulse_platform_macos::reduce_motion;
 use agentpulse_telemetry::{
-    ClaudeCodeAdapter, CodexAdapter, CopilotAdapter, GeminiAdapter, GrokAdapter, OpenCodeAdapter,
-    QwenAdapter,
+    ClaudeCodeAdapter, CodexAdapter, CopilotAdapter, GeminiAdapter, GooseAdapter, GrokAdapter,
+    OpenCodeAdapter, QwenAdapter,
 };
 use gpui::ClickEvent;
 
@@ -151,6 +151,7 @@ fn detected(p: Provider) -> bool {
         Provider::Qwen => QwenAdapter::default_root(),
         Provider::Gemini => GeminiAdapter::default_root(),
         Provider::Copilot => return CopilotAdapter::detected(),
+        Provider::Goose => return GooseAdapter::detected(),
     }
     .is_some_and(|root| root.exists())
 }

@@ -151,7 +151,7 @@ pub fn palette(provider: Provider) -> Palette {
             accent: PINK,
             dust: DUST,
         },
-        Provider::Copilot => Look::default_for(provider).palette(),
+        Provider::Copilot | Provider::Goose => Look::default_for(provider).palette(),
         Provider::Gemini => Palette {
             outline: [154, 134, 240, 255],
             body: [42, 30, 90, 255],
@@ -577,6 +577,7 @@ impl CatAnimator {
             Some(SessionStatus::Idle) if self.dozing => CatState::Sleeping,
             Some(SessionStatus::Idle) => CatState::Sitting,
             Some(SessionStatus::Waiting) => CatState::LookingAround,
+            Some(SessionStatus::History) => CatState::Sleeping,
             Some(SessionStatus::Completed) => CatState::Happy,
             Some(SessionStatus::Failed) => CatState::Surprised,
             Some(SessionStatus::Active) if self.sprinting || self.cpu_sprinting => {

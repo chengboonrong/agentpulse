@@ -29,11 +29,12 @@ pub enum Provider {
     Qwen,
     Gemini,
     Copilot,
+    Goose,
 }
 
 impl Provider {
     /// Every supported agent, in the order lists of agents show them.
-    pub const ALL: [Provider; 7] = [
+    pub const ALL: [Provider; 8] = [
         Provider::ClaudeCode,
         Provider::Codex,
         Provider::Grok,
@@ -41,6 +42,7 @@ impl Provider {
         Provider::Qwen,
         Provider::Gemini,
         Provider::Copilot,
+        Provider::Goose,
     ];
 
     /// Stable key used in the database.
@@ -53,7 +55,13 @@ impl Provider {
             Provider::Qwen => "qwen-code",
             Provider::Gemini => "gemini-cli",
             Provider::Copilot => "copilot-cli",
+            Provider::Goose => "goose",
         }
+    }
+
+    /// No live activity, request timeline or pricing.
+    pub fn history_only(self) -> bool {
+        matches!(self, Self::Copilot | Self::Goose)
     }
 
     /// The inverse of [`Provider::as_str`].
@@ -70,6 +78,7 @@ impl Provider {
             Provider::Qwen => "Qwen Code",
             Provider::Gemini => "Gemini CLI",
             Provider::Copilot => "GitHub Copilot CLI",
+            Provider::Goose => "Goose",
         }
     }
 }
@@ -138,6 +147,8 @@ pub enum SessionStatus {
     Completed,
     /// The session ended and its last response was an API error.
     Failed,
+    /// Recorded usage without a start, end or live signal.
+    History,
 }
 
 impl SessionStatus {
@@ -152,6 +163,7 @@ impl SessionStatus {
             Self::Waiting => "Waiting",
             Self::Completed => "Completed",
             Self::Failed => "Failed",
+            Self::History => "History",
         }
     }
 }
@@ -225,7 +237,7 @@ impl AgentSession {
 
 // ---------------------------------------------------------------- ingestion
 
-/// Token usage of one API response, or a cumulative shutdown snapshot for Copilot.
+/// Token usage of one API response, a Goose ledger entry, or a cumulative shutdown snapshot for Copilot.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UsageEvent {
     /// Unique per provider and stable across re-reads, so ingestion is idempotent.
@@ -470,6 +482,7 @@ mod tests {
             Provider::Qwen,
             Provider::Gemini,
             Provider::Copilot,
+            Provider::Goose,
         ] {
             assert_eq!(Provider::parse(p.as_str()), Some(p));
         }
