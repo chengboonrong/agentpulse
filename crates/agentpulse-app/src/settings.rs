@@ -59,6 +59,7 @@ pub struct Looks {
     qwen: Look,
     gemini: Look,
     copilot: Look,
+    goose: Look,
 }
 
 impl Default for Looks {
@@ -71,6 +72,7 @@ impl Default for Looks {
             qwen: Look::default_for(Provider::Qwen),
             gemini: Look::default_for(Provider::Gemini),
             copilot: Look::default_for(Provider::Copilot),
+            goose: Look::default_for(Provider::Goose),
         }
     }
 }
@@ -85,6 +87,7 @@ impl Looks {
             Provider::Qwen => self.qwen,
             Provider::Gemini => self.gemini,
             Provider::Copilot => self.copilot,
+            Provider::Goose => self.goose,
         }
     }
 
@@ -97,6 +100,7 @@ impl Looks {
             Provider::Qwen => self.qwen = look,
             Provider::Gemini => self.gemini = look,
             Provider::Copilot => self.copilot = look,
+            Provider::Goose => self.goose = look,
         }
     }
 }
@@ -850,7 +854,7 @@ mod tests {
     fn each_agent_keeps_its_own_look() {
         let mut looks = Looks::default();
         let coats = [
-            "calico", "tuxedo", "van", "black", "lilac", "galaxy", "mint",
+            "calico", "tuxedo", "van", "black", "lilac", "galaxy", "mint", "cream",
         ];
         for (p, id) in Provider::ALL.into_iter().zip(coats) {
             looks.set(
@@ -877,6 +881,7 @@ mod tests {
         assert_eq!(v["cats"]["opencode"]["eye"], Value::Null);
         assert_eq!(v["cats"]["qwen-code"]["coat"], "lilac");
         assert_eq!(v["cats"]["gemini-cli"]["coat"], "galaxy");
+        assert_eq!(v["cats"]["goose"]["coat"], "cream");
         assert_eq!(v["cats"]["copilot-cli"]["coat"], "chrome-robot");
         assert_eq!(state(&v.to_string()), State::default());
     }
@@ -1286,9 +1291,11 @@ mod tests {
         let again = Settings::load(&dir).agents();
         assert_eq!(again.hidden(), BTreeSet::from([Provider::Codex]));
         assert!(!again.is_hidden(Provider::ClaudeCode));
-        s.set_hidden(Provider::Copilot, true);
-        assert!(Settings::load(&dir).agents().is_hidden(Provider::Copilot));
-        s.set_hidden(Provider::Copilot, false);
+        for p in [Provider::Copilot, Provider::Goose] {
+            s.set_hidden(p, true);
+            assert!(Settings::load(&dir).agents().is_hidden(p));
+            s.set_hidden(p, false);
+        }
         assert_eq!(Settings::load(&dir).agents(), again);
         fs::remove_dir_all(&dir).unwrap();
     }

@@ -574,9 +574,9 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
         .child(secondary(rust_i18n::t!("usage.hover_day").as_ref(), t))
 }
 
-// Even an empty day after the first summary has no Copilot price.
+// History-only sources have no price, even on empty days.
 fn agent_day_cost(provider: Provider, day: &agentpulse_storage::DayUsage) -> String {
-    if provider == Provider::Copilot {
+    if provider.history_only() {
         DASH.into()
     } else {
         usage_cost(day.cost_usd, day.unpriced_events)
