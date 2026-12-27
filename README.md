@@ -21,10 +21,11 @@ per agent whose behaviour follows the agent's real activity.
 </p>
 
 This is an early build: **Claude Code**, **Codex CLI**, **OpenCode**, **Grok CLI**,
-**Qwen Code** and **Gemini CLI** sessions, **GitHub Copilot CLI** shutdown history,
-**Goose** token history, five screens (Overview,
+**Qwen Code** and **Gemini CLI** sessions, five screens (Overview,
 Sessions with a per-session detail, Usage, Clean-up and Cats), a menu-bar cat, an 8-bit desktop
-strip above the Dock, and desktop widgets. See
+strip above the Dock, and desktop widgets. **GitHub Copilot CLI** shutdown history and
+**Goose** token history are on `main` only: the current release, v0.0.18, includes
+neither, so you get them only by [building from source](#build-from-source). See
 [docs/roadmap.md](docs/roadmap.md) for what is and is not built.
 
 ![Overview, dark](docs/screenshots/dark/overview.png)
@@ -104,11 +105,14 @@ paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple
   subagents,
   and tails their transcripts (OpenCode's are read from its SQLite store).
   Each row says which agent it is.
-- Imports [GitHub Copilot CLI shutdown summaries](docs/telemetry-spec.md#github-copilot-cli)
+- **Not in v0.0.18, source builds only.** Imports
+  [GitHub Copilot CLI shutdown summaries](docs/telemetry-spec.md#github-copilot-cli)
   for completed and failed sessions. Token increases count on the day of shutdown.
-  Resumed sessions can undercount when counters reset. Live status, request timing
-  and cost are unavailable.
-- Reads [Goose token history](docs/telemetry-spec.md#goose) from the shared
+  Each increase is inferred from successive summaries, so totals can be too low or
+  too high: a resumed session that restarts its counters can be undercounted, and
+  counters that go down, for example after a correction, count again in full.
+  Live status, request timing and cost are unavailable.
+- **Not in v0.0.18, source builds only.** Reads [Goose token history](docs/telemetry-spec.md#goose) from the shared
   CLI and Desktop usage ledger (schema 18, verified against v1.64.0). History
   may only appear after Goose closes. No live status, client attribution or cost.
   **Using Goose with Claude Code or Codex CLI?** If both tools save the same
@@ -187,7 +191,8 @@ while a phone is paired, and the connection is encrypted with the pairing's keys
 ## Install
 
 AgentPulse requires macOS 14 or later on Apple Silicon. Choose one of these ways to
-install the notarized release, then open AgentPulse from Applications.
+install the notarized release, then open AgentPulse from Applications. Both install the
+latest release, v0.0.18, which does not include GitHub Copilot CLI or Goose support.
 
 ### Shell
 
@@ -252,8 +257,8 @@ cargo test --workspace
 | Grok CLI directory | `GROK_HOME` (default `~/.grok`) |
 | Qwen Code directory | `QWEN_RUNTIME_DIR` (default `~/.qwen`) |
 | Gemini CLI directory | `GEMINI_CLI_HOME`, then `.gemini` (default `~/.gemini`) |
-| Goose store | `$GOOSE_PATH_ROOT/data/sessions/sessions.db` or `$XDG_DATA_HOME/goose/sessions/sessions.db` (default `~/.local/share/goose/sessions/sessions.db`) |
-| GitHub Copilot CLI directory | `COPILOT_HOME` (default `~/.copilot`) |
+| Goose store | `$GOOSE_PATH_ROOT/data/sessions/sessions.db` or `$XDG_DATA_HOME/goose/sessions/sessions.db` (default `~/.local/share/goose/sessions/sessions.db`). Source builds only, not in v0.0.18 |
+| GitHub Copilot CLI directory | `COPILOT_HOME` (default `~/.copilot`). Source builds only, not in v0.0.18 |
 | Prices | Put a `pricing.toml` in the data directory; it replaces the built-in table. Format: [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
 | Animation on/off | The Settings screen. `AGENTPULSE_ANIMATION=on` or `off` overrides it; macOS Reduce Motion always stops it |
 | Animation speed | The Settings screen. `AGENTPULSE_ANIMATION_SPEED=1.5` (0.25 to 3) overrides it |
