@@ -305,7 +305,7 @@ def extract_ios_swift_keys(ios_dir: Path) -> list[tuple[Path, int, str, str]]:
     """Return [(file, line, table, key)] for localized string calls in ios/."""
     found: list[tuple[Path, int, str, str]] = []
     for swift_file in sorted(ios_dir.rglob("*.swift")):
-        if swift_file.name == "Fixtures.swift" or "node_modules" in swift_file.parts:
+        if swift_file.name == "Fixtures.swift" or "node_modules" in swift_file.relative_to(ios_dir).parts:
             continue
         # Strip line comments so commented examples are ignored.
         lines = swift_file.read_text(encoding="utf-8").splitlines()
@@ -393,7 +393,7 @@ def check_locale_formatting_usage(repo_root: Path) -> list[str]:
         for swift_file in sorted(root.rglob("*.swift")):
             if swift_file.name in {"Fixtures.swift", "LocaleFormat.swift", "Payload.swift"}:
                 continue
-            if "node_modules" in swift_file.parts:
+            if "node_modules" in swift_file.relative_to(root).parts:
                 continue
             lines = swift_file.read_text(encoding="utf-8").splitlines()
             cleaned = "\n".join(
