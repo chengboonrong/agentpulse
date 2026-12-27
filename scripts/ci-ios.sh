@@ -47,6 +47,22 @@ echo "Building AgentPulse (Debug) for iOS Simulator"
 xcodebuild -quiet -project "$project" -scheme AgentPulse -configuration Debug \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$build" -jobs 2 ARCHS="$(uname -m)" build
 
+# Temporary diagnostic for the iPhone suite: which reads fell back to the XCTest
+# runner, when it bound the app, and whether a slow snapshot penalized it.
+# Prints allowlisted marker names and categorical fields only, never raw lines.
+runner_markers() {
+    echo "iPhone runner markers (UTC offset as logged)"
+    find "$1" -name runner.log -exec awk '
+        match($0, /AGENT_DEVICE_RUNNER_(LISTENER_READY|COMMAND_(ACCEPTED|COMPLETED|FAILED)|(HOST_)?ACTIVATE[A-Z_]*|TARGET_CACHE_[A-Z]+|SNAPSHOT_[A-Z_]+|PRIVATE_AX_[A-Z_]+|MAIN_THREAD_WORK_[A-Z]+|ABANDONED_WORK_DRAINED|SYSTEM_MODAL_PROBE_[A-Z]+|SYNTHESIZED_DISPATCH)/) {
+            if (/ command=appState /) { probes++; next }
+            line = $2 " " substr($0, RSTART + 20, RLENGTH - 20)
+            for (i = 3; i <= NF; i++)
+                if ($i ~ /^(command|ok|state|priorState|reason|backend|tier|operation|slice|kind|stage|nodes|elapsedMs|orientation)=[A-Za-z0-9_.-]+$/) line = line " " $i
+            if (++count <= 160) print line
+        }
+        END { print "markers=" count + 0 " appState=" probes + 0 }' {} +
+}
+
 run_suite() (
     suite=$1
     minimum=$2
@@ -55,6 +71,7 @@ run_suite() (
     sim=""
     cleanup() {
         local status=$?
+        if [[ "$suite" == iphone ]]; then runner_markers "$work" || true; fi
         ios/e2e/node_modules/.bin/agent-device daemon stop --clean || status=1
         if [[ -n "$sim" ]]; then
             xcrun simctl shutdown "$sim" 2>/dev/null || true
