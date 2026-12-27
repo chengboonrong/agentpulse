@@ -20,6 +20,7 @@ EXPECTED_AGENTS = [
     "Qwen Code",
     "Gemini CLI",
     "GitHub Copilot CLI",
+    "Goose",
 ]
 # Fill in when Apple approves the iPhone app; until then test_app_store_link fails on purpose.
 APP_STORE = re.compile(r"^https://apps\.apple\.com/app/(?:[a-z0-9-]+/)?id\d+$")
@@ -55,11 +56,16 @@ class Page(HTMLParser):
         self.language_links = {}
         self.language_current = []
         self.agent_pills = []
+        self.table_rows = []
         self._picture = None
         self._in_language_nav = False
         self._in_language_current = False
         self._in_pills = False
         self._pill_text = None
+        self._in_tbody = False
+        self._in_row_th = False
+        self._row_header = None
+        self._row_tags = []
         self._skip = 0
 
     def handle_starttag(self, tag, attrs):
@@ -114,6 +120,17 @@ class Page(HTMLParser):
             self._in_pills = True
         if self._in_pills and tag == "li":
             self._pill_text = []
+        if tag == "tbody":
+            self._in_tbody = True
+        if self._in_tbody and tag == "tr":
+            self._row_header = []
+            self._row_tags = []
+        if self._in_tbody and tag == "th":
+            self._in_row_th = True
+        if self._in_tbody and tag == "span":
+            classes = (a.get("class") or "").split()
+            if "tag" in classes:
+                self._row_tags.extend(c for c in classes if c != "tag")
 
     def handle_endtag(self, tag):
         if tag in ("script", "style", "title"):
@@ -129,12 +146,22 @@ class Page(HTMLParser):
             self._pill_text = None
         if self._in_pills and tag == "ul":
             self._in_pills = False
+        if self._in_tbody and tag == "th":
+            self._in_row_th = False
+        if self._in_tbody and tag == "tr" and self._row_header is not None:
+            self.table_rows.append((" ".join("".join(self._row_header).split()), self._row_tags))
+            self._row_header = None
+            self._row_tags = []
+        if tag == "tbody":
+            self._in_tbody = False
 
     def handle_data(self, data):
         if self._in_language_current:
             self.language_current.append(data)
         if self._pill_text is not None:
             self._pill_text.append(data)
+        if self._in_row_th and self._row_header is not None:
+            self._row_header.append(data)
         if not self._skip:
             self.text.append(data)
 
@@ -284,6 +311,12 @@ class SiteRules(unittest.TestCase):
 
     def test_supported_agents_listed(self):
         self.assertEqual(self.page.agent_pills, EXPECTED_AGENTS)
+
+    def test_history_only_agents_not_tagged_measured(self):
+        copilot_rows = [tags for header, tags in self.page.table_rows if "GitHub Copilot CLI" in header]
+        goose_rows = [tags for header, tags in self.page.table_rows if "Goose" in header]
+        self.assertEqual(copilot_rows, [["estimated"]])
+        self.assertEqual(goose_rows, [["estimated"]])
 
     def test_cpu_claim(self):
         # docs/roadmap.md "Measured results": the collector rows, never the 1.5% whole-app row.

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentPulse | macOS 向け AI コーディングエージェントモニター</title>
-<meta name="description" content="Mac 上の Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI をリアルタイム監視し、GitHub Copilot CLI の終了履歴も取り込めます。無料のローカルモニター。">
+<meta name="description" content="Mac 上の Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI のセッション状態・トークン使用量・推定コストをリアルタイム監視し、GitHub Copilot CLI の終了履歴と Goose のトークン履歴も取り込めます。無料のローカルモニター。">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://agentpulse.snitco.com/ja/">
 <link rel="alternate" hreflang="en" href="https://agentpulse.snitco.com/">
@@ -19,7 +19,7 @@
 <script defer src="../install.js"></script>
 <meta property="og:type" content="website">
 <meta property="og:title" content="AgentPulse | macOS 向け AI コーディングエージェントモニター">
-<meta property="og:description" content="Mac 上の Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI をリアルタイム監視し、GitHub Copilot CLI の終了履歴も取り込めます。無料のローカルモニター。">
+<meta property="og:description" content="Mac 上の Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI のセッション状態・トークン使用量・推定コストをリアルタイム監視し、GitHub Copilot CLI の終了履歴と Goose のトークン履歴も取り込めます。無料のローカルモニター。">
 <meta property="og:url" content="https://agentpulse.snitco.com/ja/">
 <meta property="og:image" content="https://agentpulse.snitco.com/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -42,7 +42,7 @@
     <img class="icon" src="../img/icon-light.png" width="96" height="96" alt="AgentPulse のアイコン：下端から顔をのぞかせるドット絵のネコ">
   </picture>
   <h1><span>Mac 上の</span> <span>AI コーディング</span><span>エージェントを</span><span>見守る</span></h1>
-  <p class="lede">AgentPulse は、<strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>OpenCode</strong>、<strong>Grok CLI</strong>、<strong>Qwen Code</strong>、<strong>Gemini CLI</strong> の動作状況をリアルタイムに表示し、<strong>GitHub Copilot CLI</strong> の終了履歴も取り込みます。セッションごとに 1 匹のドット絵のネコが動き、状態・トークン使用量・推定コスト・取得可能なリソース指標を確認できます。</p>
+  <p class="lede">AgentPulse は、<strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>OpenCode</strong>、<strong>Grok CLI</strong>、<strong>Qwen Code</strong>、<strong>Gemini CLI</strong> の動作状況をリアルタイムに表示し、<strong>GitHub Copilot CLI</strong> の終了履歴と <strong>Goose</strong> のトークン履歴も取り込みます。セッションごとに 1 匹のドット絵のネコが動き、状態・トークン使用量・推定コスト・取得可能なリソース指標を確認できます。</p>
   <div class="install-command" role="group" aria-label="ターミナルからインストール">
     <pre><code id="install-command">curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &amp;&amp;
   sh install-agentpulse.sh</code></pre>
@@ -255,8 +255,10 @@
   <table>
     <thead><tr><th scope="col">指標</th><th scope="col">種別</th><th scope="col">取得元</th></tr></thead>
     <tbody>
-      <tr><th scope="row">トークン、モデル、開始・最終活動時刻</th><td><span class="tag measured">実測</span></td><td>各エージェント自身の使用量レコード。GitHub Copilot CLI は終了サマリーからのトークン増加分のみを取り込みます（モデル名・リクエストのタイミング・コストは対象外。再開されたセッションではリセット時に少なく集計される場合があります）。</td></tr>
-      <tr><th scope="row">作業中、対応待ち、アイドル</th><td><span class="tag measured">実測</span></td><td>各エージェント自身のセッション状態。Codex CLI、OpenCode、Qwen Code、Gemini CLI は対応待ち状態を記録しないため、対応待ちは表示されません。GitHub Copilot CLI は終了履歴のみを取り込みます（完了または失敗のみで、リアルタイム状態は表示されません）。</td></tr>
+      <tr><th scope="row">トークン、モデル、開始・最終活動時刻</th><td><span class="tag measured">実測</span></td><td>各エージェント自身の使用量レコード（Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI）。</td></tr>
+      <tr><th scope="row">GitHub Copilot CLI のトークン</th><td><span class="tag estimated">推定差分</span></td><td>終了サマリーからのヒューリスティックな差分集計のみ（モデル名・リクエストのタイミング・リアルタイム状態・CPU／メモリ・コストは対象外）。サマリー欠落・サブエージェント記録スキップ・再開や分割セッションのリセットで過少集計になる場合がある一方、カウンター補正が新区間とみなされると過大集計になる場合もあります（キャッシュ書き込みは入力に含まれます）。</td></tr>
+      <tr><th scope="row">Goose のトークン履歴</th><td><span class="tag estimated">台帳履歴</span></td><td>CLI とデスクトップ版で共有される SQLite 使用量台帳（スキーマ 18）をチェックポイント済みの場合のみ読み取り専用で取得（Goose 終了後に反映される場合があります）。リアルタイム状態・クライアント種別・クリーンアップ・プロセス／CPU／メモリ・稼働時間・アクティビティレーン・出力速度・リクエストチャート・モデル名・パス・コストは対象外（キャッシュ書き込みは入力に含まれます）。Claude Code や Codex CLI でも同じ作業が記録される場合、設定で Goose をオフにしない限り合計で二重計上されます。</td></tr>
+      <tr><th scope="row">作業中、対応待ち、アイドル</th><td><span class="tag measured">実測</span></td><td>各エージェント自身のセッション状態。Codex CLI、OpenCode、Qwen Code、Gemini CLI は対応待ち状態を記録しないため、対応待ちは表示されません。GitHub Copilot CLI は終了状態のみ（完了または失敗、リアルタイム状態なし）、Goose は使用量履歴のみ（リアルタイム状態なし）を記録します。</td></tr>
       <tr><th scope="row">セッションごとの CPU・メモリ</th><td><span class="tag measured">実測</span></td><td>macOS プロセステーブル。</td></tr>
       <tr><th scope="row">Claude Code と Codex CLI のコスト</th><td><span class="tag estimated">推定</span></td><td>トークン数 × API 公開価格（編集可能な価格表を使用）。サブスクリプションプランは反映されません。</td></tr>
       <tr><th scope="row">OpenCode と Grok CLI のコスト</th><td><span class="tag measured">記録値</span></td><td>各応答に対するエージェント自身の記録額。記録がない場合は公開価格で推定します。</td></tr>
@@ -286,8 +288,9 @@
     <li>Qwen Code</li>
     <li>Gemini CLI</li>
     <li>GitHub Copilot CLI</li>
+    <li>Goose</li>
   </ul>
-  <p class="intro">対応エージェントではサブエージェントも表示。GitHub Copilot CLI は終了履歴とトークン増加分のみ取り込みます（リアルタイム状態・リクエストのタイミング・コストは利用不可）。各エージェント側での追加インストールや設定は不要です。</p>
+  <p class="intro">対応エージェントではサブエージェントも表示。GitHub Copilot CLI は終了履歴と推定トークン差分のみ、Goose はチェックポイント済みの使用量履歴のみを取り込みます（どちらもリアルタイム状態・リクエストのタイミング・CPU／メモリ・コストは利用不可。Goose と Claude Code や Codex CLI の重複記録は設定で非表示にしない限り二重計上されます）。各エージェント側での追加インストールや設定は不要です。</p>
 </section>
 
 <section id="download" aria-labelledby="download-h">
@@ -309,7 +312,7 @@
       <h3 id="requirements">動作環境</h3>
       <ul>
         <li>Apple シリコン搭載 Mac、macOS 14 以降。</li>
-        <li>同じ Mac 上に Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI、GitHub Copilot CLI のいずれか 1 つ以上があること。</li>
+        <li>同じ Mac 上に Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI、GitHub Copilot CLI、Goose のいずれか 1 つ以上があること。</li>
       </ul>
     </div>
     <div class="faq">
@@ -339,7 +342,7 @@
     <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/roadmap.md">ロードマップ</a>
     <a href="privacy.html">プライバシー</a>
   </nav>
-  <p><a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> または <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a> ライセンス。Anthropic、OpenAI、OpenCode、xAI、Google、GitHub とは無関係です。</p>
+  <p><a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> または <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a> ライセンス。Anthropic、OpenAI、OpenCode、xAI、Google、GitHub、Block とは無関係です。</p>
 </footer>
 </body>
 </html>

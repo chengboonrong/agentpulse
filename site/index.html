@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentPulse | AI Coding Agent Monitor for macOS</title>
-<meta name="description" content="Track Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code and Gemini CLI live, plus GitHub Copilot CLI shutdown history on your Mac with AgentPulse, a free local monitor.">
+<meta name="description" content="Track Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code and Gemini CLI live, plus GitHub Copilot CLI shutdown history and Goose token history on your Mac. See session status, token usage and cost where available with AgentPulse, a free local monitor.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://agentpulse.snitco.com/">
 <link rel="alternate" hreflang="en" href="https://agentpulse.snitco.com/">
@@ -19,7 +19,7 @@
 <script defer src="install.js"></script>
 <meta property="og:type" content="website">
 <meta property="og:title" content="AgentPulse | AI Coding Agent Monitor for macOS">
-<meta property="og:description" content="Track Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code and Gemini CLI live, plus GitHub Copilot CLI shutdown history on your Mac with AgentPulse, a free local monitor.">
+<meta property="og:description" content="Track Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code and Gemini CLI live, plus GitHub Copilot CLI shutdown history and Goose token history on your Mac. See session status, token usage and cost where available with AgentPulse, a free local monitor.">
 <meta property="og:url" content="https://agentpulse.snitco.com/">
 <meta property="og:image" content="https://agentpulse.snitco.com/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -42,7 +42,7 @@
     <img class="icon" src="img/icon-light.png" width="96" height="96" alt="AgentPulse icon: a pixel cat's face peeking up from the bottom edge">
   </picture>
   <h1>Monitor AI coding agents on your Mac</h1>
-  <p class="lede">AgentPulse shows live activity for <strong>Claude Code</strong>, <strong>Codex CLI</strong>, <strong>OpenCode</strong>, <strong>Grok CLI</strong>, <strong>Qwen Code</strong> and <strong>Gemini CLI</strong>, plus shutdown history for <strong>GitHub Copilot CLI</strong>. See status, token usage, cost and resource metrics where available, with a pixel cat for each session.</p>
+  <p class="lede">AgentPulse shows live activity for <strong>Claude Code</strong>, <strong>Codex CLI</strong>, <strong>OpenCode</strong>, <strong>Grok CLI</strong>, <strong>Qwen Code</strong> and <strong>Gemini CLI</strong>, plus shutdown history for <strong>GitHub Copilot CLI</strong> and token history for <strong>Goose</strong>. See status, token usage, cost and resource metrics where available, with a pixel cat for each session.</p>
   <div class="install-command" role="group" aria-label="Install from Terminal">
     <pre><code id="install-command">curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &amp;&amp;
   sh install-agentpulse.sh</code></pre>
@@ -255,8 +255,10 @@
   <table>
     <thead><tr><th scope="col">Figure</th><th scope="col">How sure</th><th scope="col">From</th></tr></thead>
     <tbody>
-      <tr><th scope="row">Tokens, model, start and last activity</th><td><span class="tag measured">measured</span></td><td>The agent's own usage records. For GitHub Copilot CLI, token increases come from shutdown summaries only (no model names, request timing or cost; resumed sessions can undercount on reset).</td></tr>
-      <tr><th scope="row">Working, waiting, idle</th><td><span class="tag measured">measured</span></td><td>The agent's own session state. Codex CLI, OpenCode, Qwen Code and Gemini CLI record no waiting-on-you state, so their sessions never show as waiting. GitHub Copilot CLI imports shutdown history only (completed or failed, no live status).</td></tr>
+      <tr><th scope="row">Tokens, model, start and last activity</th><td><span class="tag measured">measured</span></td><td>The agent's own usage records (Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code and Gemini CLI).</td></tr>
+      <tr><th scope="row">GitHub Copilot CLI tokens</th><td><span class="tag estimated">inferred</span></td><td>Heuristic deltas from shutdown summaries only (no model names, request timing, live status, CPU/memory or cost). Can undercount (missing summaries, skipped subagent records, resumed or split sessions on reset) or overcount (counter corrections triggering a new segment); cache writes stay in input.</td></tr>
+      <tr><th scope="row">Goose token history</th><td><span class="tag estimated">ledger history</span></td><td>Read-only Usage rows from Goose's shared CLI/Desktop SQLite usage ledger (schema 18), read only once checkpointed (may lag until Goose closes). No live status, client attribution, cleanup, process/CPU/memory, runtime, activity lanes, output rate, request charts, model names, paths or cost; cache writes stay in input. Work also saved by Claude Code or Codex CLI counts twice in combined totals unless Goose is turned off in Settings.</td></tr>
+      <tr><th scope="row">Working, waiting, idle</th><td><span class="tag measured">measured</span></td><td>The agent's own session state. Codex CLI, OpenCode, Qwen Code and Gemini CLI record no waiting-on-you state, so their sessions never show as waiting. GitHub Copilot CLI records shutdown status only (completed or failed, never live); Goose records Usage history only (never live).</td></tr>
       <tr><th scope="row">CPU and memory per session</th><td><span class="tag measured">measured</span></td><td>The macOS process table</td></tr>
       <tr><th scope="row">Cost, Claude Code and Codex CLI</th><td><span class="tag estimated">estimated</span></td><td>Tokens × API list prices, from a price table you can edit. A subscription plan is not reflected.</td></tr>
       <tr><th scope="row">Cost, OpenCode and Grok CLI</th><td><span class="tag measured">recorded</span></td><td>The agent's own charge for each response; list prices where it records none</td></tr>
@@ -286,8 +288,9 @@
     <li>Qwen Code</li>
     <li>Gemini CLI</li>
     <li>GitHub Copilot CLI</li>
+    <li>Goose</li>
   </ul>
-  <p class="intro">Subagents included where supported. GitHub Copilot CLI imports shutdown history and token deltas only (no live status, request timing or cost). Nothing to install or configure in the agents.</p>
+  <p class="intro">Subagents included where supported. GitHub Copilot CLI imports shutdown history and inferred token deltas only; Goose reads checkpointed Usage token history only (neither provides live status, request timing, CPU/memory or cost, and Goose usage shared with Claude Code or Codex CLI can double-count unless hidden in Settings). Nothing to install or configure in the agents.</p>
 </section>
 
 <section id="download" aria-labelledby="download-h">
@@ -309,7 +312,7 @@
       <h3 id="requirements">Requirements</h3>
       <ul>
         <li>macOS 14 or later on an Apple Silicon Mac.</li>
-        <li>At least one of Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code, Gemini CLI or GitHub Copilot CLI on the same Mac.</li>
+        <li>At least one of Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code, Gemini CLI, GitHub Copilot CLI or Goose on the same Mac.</li>
       </ul>
     </div>
     <div class="faq">
@@ -339,7 +342,7 @@
     <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/roadmap.md">Roadmap</a>
     <a href="privacy.html">Privacy</a>
   </nav>
-  <p>Licensed under <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> or <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a>. Not affiliated with Anthropic, OpenAI, OpenCode, xAI, Google or GitHub.</p>
+  <p>Licensed under <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> or <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a>. Not affiliated with Anthropic, OpenAI, OpenCode, xAI, Google, GitHub or Block.</p>
 </footer>
 </body>
 </html>

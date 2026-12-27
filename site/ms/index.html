@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentPulse | Pemantau Ejen Pengekodan AI untuk macOS</title>
-<meta name="description" content="Pantau Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code dan Gemini CLI secara langsung, serta sejarah tamat GitHub Copilot CLI pada Mac anda dengan AgentPulse, pemantau setempat percuma.">
+<meta name="description" content="Pantau Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code dan Gemini CLI secara langsung, serta sejarah tamat GitHub Copilot CLI dan sejarah token Goose pada Mac anda. Lihat status sesi, penggunaan token dan kos apabila tersedia dengan AgentPulse, pemantau setempat percuma.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://agentpulse.snitco.com/ms/">
 <link rel="alternate" hreflang="en" href="https://agentpulse.snitco.com/">
@@ -19,7 +19,7 @@
 <script defer src="../install.js"></script>
 <meta property="og:type" content="website">
 <meta property="og:title" content="AgentPulse | Pemantau Ejen Pengekodan AI untuk macOS">
-<meta property="og:description" content="Pantau Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code dan Gemini CLI secara langsung, serta sejarah tamat GitHub Copilot CLI pada Mac anda dengan AgentPulse, pemantau setempat percuma.">
+<meta property="og:description" content="Pantau Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code dan Gemini CLI secara langsung, serta sejarah tamat GitHub Copilot CLI dan sejarah token Goose pada Mac anda. Lihat status sesi, penggunaan token dan kos apabila tersedia dengan AgentPulse, pemantau setempat percuma.">
 <meta property="og:url" content="https://agentpulse.snitco.com/ms/">
 <meta property="og:image" content="https://agentpulse.snitco.com/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -42,7 +42,7 @@
     <img class="icon" src="../img/icon-light.png" width="96" height="96" alt="Ikon AgentPulse: wajah kucing piksel mengintai dari bahagian bawah">
   </picture>
   <h1>Pantau ejen pengekodan AI pada Mac anda</h1>
-  <p class="lede">AgentPulse memaparkan aktiviti langsung bagi <strong>Claude Code</strong>, <strong>Codex CLI</strong>, <strong>OpenCode</strong>, <strong>Grok CLI</strong>, <strong>Qwen Code</strong> dan <strong>Gemini CLI</strong>, serta sejarah tamat bagi <strong>GitHub Copilot CLI</strong>. Lihat status, penggunaan token, anggaran kos dan metrik sumber apabila tersedia, dengan seekor kucing piksel bagi setiap sesi.</p>
+  <p class="lede">AgentPulse memaparkan aktiviti langsung bagi <strong>Claude Code</strong>, <strong>Codex CLI</strong>, <strong>OpenCode</strong>, <strong>Grok CLI</strong>, <strong>Qwen Code</strong> dan <strong>Gemini CLI</strong>, serta sejarah tamat bagi <strong>GitHub Copilot CLI</strong> dan sejarah token bagi <strong>Goose</strong>. Lihat status, penggunaan token, anggaran kos dan metrik sumber apabila tersedia, dengan seekor kucing piksel bagi setiap sesi.</p>
   <div class="install-command" role="group" aria-label="Pasang daripada Terminal">
     <pre><code id="install-command">curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &amp;&amp;
   sh install-agentpulse.sh</code></pre>
@@ -255,8 +255,10 @@
   <table>
     <thead><tr><th scope="col">Angka</th><th scope="col">Kepastian</th><th scope="col">Sumber</th></tr></thead>
     <tbody>
-      <tr><th scope="row">Token, model, masa mula dan aktiviti terakhir</th><td><span class="tag measured">diukur</span></td><td>Rekod penggunaan ejen itu sendiri. Bagi GitHub Copilot CLI, pertambahan token diperoleh daripada ringkasan tamat sahaja (tiada nama model, pemasaan permintaan atau kos; sesi yang disambung semula boleh terkurang kira apabila pembilang ditetapkan semula).</td></tr>
-      <tr><th scope="row">Sedang bekerja, menunggu anda, melahu</th><td><span class="tag measured">diukur</span></td><td>Status sesi ejen sendiri. Codex CLI, OpenCode, Qwen Code dan Gemini CLI tidak merekodkan status menunggu anda, jadi sesinya tidak pernah dipaparkan sebagai menunggu. GitHub Copilot CLI hanya mengimport sejarah tamat (selesai atau gagal, tiada status langsung).</td></tr>
+      <tr><th scope="row">Token, model, masa mula dan aktiviti terakhir</th><td><span class="tag measured">diukur</span></td><td>Rekod penggunaan ejen itu sendiri (Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code dan Gemini CLI).</td></tr>
+      <tr><th scope="row">Token GitHub Copilot CLI</th><td><span class="tag estimated">anggaran delta</span></td><td>Delta heuristik daripada ringkasan tamat sahaja (tiada nama model, pemasaan permintaan, status langsung, CPU/memori atau kos). Boleh terkurang kira (ringkasan hilang, rekod sub-ejen dilangkau, sesi disambung semula/terpisah apabila ditetapkan semula) atau terlebih kira (pelarasan pembilang memulakan segmen baharu); tulisan cache kekal dalam input.</td></tr>
+      <tr><th scope="row">Sejarah token Goose</th><td><span class="tag estimated">sejarah lejar</span></td><td>Baris Penggunaan baca sahaja daripada lejar penggunaan SQLite kongsi CLI/Desktop Goose (skema 18), hanya dibaca selepas titik semak (mungkin tertangguh sehingga Goose ditutup). Tiada status langsung, atribusi klien, pembersihan, proses/CPU/memori, masa jalan, lorong aktiviti, kadar output, carta permintaan, nama model, laluan atau kos; tulisan cache kekal dalam input. Kerja yang turut disimpan oleh Claude Code atau Codex CLI dikira dua kali dalam jumlah gabungan melainkan Goose dimatikan dalam Tetapan.</td></tr>
+      <tr><th scope="row">Sedang bekerja, menunggu anda, melahu</th><td><span class="tag measured">diukur</span></td><td>Status sesi ejen sendiri. Codex CLI, OpenCode, Qwen Code dan Gemini CLI tidak merekodkan status menunggu anda, jadi sesinya tidak pernah dipaparkan sebagai menunggu. GitHub Copilot CLI hanya merekodkan status tamat (selesai atau gagal, tiada status langsung); Goose hanya merekodkan sejarah Penggunaan (tiada status langsung).</td></tr>
       <tr><th scope="row">CPU dan memori bagi setiap sesi</th><td><span class="tag measured">diukur</span></td><td>Jadual proses macOS.</td></tr>
       <tr><th scope="row">Kos Claude Code dan Codex CLI</th><td><span class="tag estimated">anggaran</span></td><td>Token × harga senarai API daripada jadual harga yang boleh disunting. Pelan langganan tidak dicerminkan.</td></tr>
       <tr><th scope="row">Kos OpenCode dan Grok CLI</th><td><span class="tag measured">direkodkan</span></td><td>Caj yang direkodkan ejen bagi setiap respons; harga senarai digunakan jika tiada rekod.</td></tr>
@@ -286,8 +288,9 @@
     <li>Qwen Code</li>
     <li>Gemini CLI</li>
     <li>GitHub Copilot CLI</li>
+    <li>Goose</li>
   </ul>
-  <p class="intro">Termasuk sub-ejen apabila disokong. GitHub Copilot CLI hanya mengimport sejarah tamat dan pertambahan token (tiada status langsung, pemasaan permintaan atau kos). Tiada apa-apa untuk dipasang atau dikonfigurasi dalam ejen tersebut.</p>
+  <p class="intro">Termasuk sub-ejen apabila disokong. GitHub Copilot CLI hanya mengimport sejarah tamat dan delta token heuristik; Goose hanya membaca sejarah penggunaan bertitik semak (kedua-duanya tanpa status langsung, pemasaan permintaan, CPU/memori atau kos, dan penggunaan Goose bersama Claude Code atau Codex CLI boleh dikira dua kali melainkan disembunyikan dalam Tetapan). Tiada apa-apa untuk dipasang atau dikonfigurasi dalam ejen tersebut.</p>
 </section>
 
 <section id="download" aria-labelledby="download-h">
@@ -309,7 +312,7 @@
       <h3 id="requirements">Keperluan</h3>
       <ul>
         <li>macOS 14 atau lebih baharu pada Mac Apple Silicon.</li>
-        <li>Sekurang-kurangnya satu daripada Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code, Gemini CLI atau GitHub Copilot CLI pada Mac yang sama.</li>
+        <li>Sekurang-kurangnya satu daripada Claude Code, Codex CLI, OpenCode, Grok CLI, Qwen Code, Gemini CLI, GitHub Copilot CLI atau Goose pada Mac yang sama.</li>
       </ul>
     </div>
     <div class="faq">
@@ -339,7 +342,7 @@
     <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/roadmap.md">Pelan hala tuju</a>
     <a href="privacy.html">Privasi</a>
   </nav>
-  <p>Dilesenkan di bawah <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> atau <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a>. Tidak bergabung dengan Anthropic, OpenAI, OpenCode, xAI, Google atau GitHub.</p>
+  <p>Dilesenkan di bawah <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> atau <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a>. Tidak bergabung dengan Anthropic, OpenAI, OpenCode, xAI, Google, GitHub atau Block.</p>
 </footer>
 </body>
 </html>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentPulse | Mac 上的 AI 编程助手监控工具</title>
-<meta name="description" content="用 AgentPulse 在 Mac 上实时查看 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的会话状态、Token 用量和预估费用，并导入 GitHub Copilot CLI 结束历史。免费开源，在本机运行。">
+<meta name="description" content="用 AgentPulse 在 Mac 上实时查看 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的会话状态、Token 用量和预估费用，并导入 GitHub Copilot CLI 结束历史和 Goose Token 历史。免费开源，在本机运行。">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://agentpulse.snitco.com/zh/">
 <link rel="alternate" hreflang="en" href="https://agentpulse.snitco.com/">
@@ -19,7 +19,7 @@
 <script defer src="../install.js"></script>
 <meta property="og:type" content="website">
 <meta property="og:title" content="AgentPulse | Mac 上的 AI 编程助手监控工具">
-<meta property="og:description" content="用 AgentPulse 在 Mac 上实时查看 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的会话状态、Token 用量和预估费用，并导入 GitHub Copilot CLI 结束历史。免费开源，在本机运行。">
+<meta property="og:description" content="用 AgentPulse 在 Mac 上实时查看 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的会话状态、Token 用量和预估费用，并导入 GitHub Copilot CLI 结束历史和 Goose Token 历史。免费开源，在本机运行。">
 <meta property="og:url" content="https://agentpulse.snitco.com/zh/">
 <meta property="og:image" content="https://agentpulse.snitco.com/video/agentpulse-zh.png">
 <meta property="og:image:width" content="1920">
@@ -42,7 +42,7 @@
     <img class="icon" src="../img/icon-light.png" width="96" height="96" alt="AgentPulse 图标，一只从下方探出头的像素猫">
   </picture>
   <h1><span>在 Mac 上实时查看</span> <span>AI 编程助手的状态</span></h1>
-  <p class="lede">AgentPulse 为每个会话配了一只像素猫。谁在忙，谁在等你，一眼就能看出来。还能查看 Token 用量、预估费用，以及能采集到的 CPU 和内存占用。实时支持 <strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>OpenCode</strong>、<strong>Grok CLI</strong>、<strong>Qwen Code</strong> 和 <strong>Gemini CLI</strong>，并支持导入 <strong>GitHub Copilot CLI</strong> 的结束历史。</p>
+  <p class="lede">AgentPulse 为每个会话配了一只像素猫。谁在忙，谁在等你，一眼就能看出来。还能查看 Token 用量、预估费用，以及能采集到的 CPU 和内存占用。实时支持 <strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>OpenCode</strong>、<strong>Grok CLI</strong>、<strong>Qwen Code</strong> 和 <strong>Gemini CLI</strong>，并支持导入 <strong>GitHub Copilot CLI</strong> 的结束历史与 <strong>Goose</strong> 的 Token 历史。</p>
   <div class="install-command" role="group" aria-label="在终端中安装">
     <pre><code id="install-command">curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &amp;&amp;
   sh install-agentpulse.sh</code></pre>
@@ -255,8 +255,10 @@
   <table>
     <thead><tr><th scope="col">指标</th><th scope="col">数据类型</th><th scope="col">来源</th></tr></thead>
     <tbody>
-      <tr><th scope="row">Token 用量、模型、开始和最后活动时间</th><td><span class="tag measured">实测</span></td><td>助手自身的用量记录。GitHub Copilot CLI 仅从结束摘要导入 Token 增量（无模型名称、请求耗时或费用估算；恢复的会话在计数器重置时可能会少计）。</td></tr>
-      <tr><th scope="row">工作中、等待回应、空闲</th><td><span class="tag measured">实测</span></td><td>来自助手自身的会话状态。Codex CLI、OpenCode、Qwen Code 和 Gemini CLI 不记录等待用户回应的状态，因此不会显示为等待中。GitHub Copilot CLI 仅导入结束历史（已完成或失败，无实时状态）。</td></tr>
+      <tr><th scope="row">Token 用量、模型、开始和最后活动时间</th><td><span class="tag measured">实测</span></td><td>助手自身的用量记录（Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI）。</td></tr>
+      <tr><th scope="row">GitHub Copilot CLI Token</th><td><span class="tag estimated">启发式推断</span></td><td>仅根据结束摘要做启发式增量推断（无模型名称、请求时间、实时状态、CPU/内存或费用估算）。缺失摘要、跳过子智能体记录或恢复/分段会话时重置可能导致少计；计数器下调触发新分段时也可能多计；缓存写入保留在输入中。</td></tr>
+      <tr><th scope="row">Goose Token 历史</th><td><span class="tag estimated">账本历史</span></td><td>仅在 SQLite 完成检查点后，从 Goose CLI 与桌面版共用的用量账本（schema 18）只读获取记录（可能要等 Goose 关闭后才显示）。不提供实时状态、客户端归属、清理操作、进程/CPU/内存、运行时长、活动时间线、输出速率、请求图表、模型名、路径或费用；缓存写入保留在输入中。若同一笔工作也被 Claude Code 或 Codex CLI 记录，合计总量会重复计算，除非在设置中关闭 Goose。</td></tr>
+      <tr><th scope="row">工作中、等待回应、空闲</th><td><span class="tag measured">实测</span></td><td>来自助手自身的会话状态。Codex CLI、OpenCode、Qwen Code 和 Gemini CLI 不记录等待用户回应的状态，因此不会显示为等待中。GitHub Copilot CLI 仅记录结束状态（已完成或失败，无实时状态）；Goose 仅记录用量历史（无实时状态）。</td></tr>
       <tr><th scope="row">每个会话的 CPU 和内存占用</th><td><span class="tag measured">实测</span></td><td>macOS 进程表。</td></tr>
       <tr><th scope="row">Claude Code 和 Codex CLI 的费用</th><td><span class="tag estimated">估算</span></td><td>Token 用量乘以 API 标价。可自行编辑价格表。估算时不考虑订阅套餐。</td></tr>
       <tr><th scope="row">OpenCode 和 Grok CLI 的费用</th><td><span class="tag measured">助手记录</span></td><td>优先使用助手记录的每次回复费用。缺少记录时按 API 标价估算。</td></tr>
@@ -286,8 +288,9 @@
     <li>Qwen Code</li>
     <li>Gemini CLI</li>
     <li>GitHub Copilot CLI</li>
+    <li>Goose</li>
   </ul>
-  <p class="intro">支持的情况包含子助手。GitHub Copilot CLI 仅导入结束历史与 Token 增量（不提供实时状态、请求耗时或费用估算）。无需为助手额外安装或配置任何东西。</p>
+  <p class="intro">支持的情况包含子助手。GitHub Copilot CLI 仅导入结束历史与推断的 Token 增量；Goose 仅只读获取已完成检查点的用量历史（两者均不提供实时状态、请求时间、CPU/内存或费用估算；Goose 与 Claude Code 或 Codex CLI 共用记录时可能重复计入总量，可在设置中隐藏）。无需为助手额外安装或配置任何东西。</p>
 </section>
 
 <section id="download" aria-labelledby="download-h">
@@ -309,7 +312,7 @@
       <h3 id="requirements">系统要求</h3>
       <ul>
         <li>搭载 Apple 芯片的 Mac，运行 macOS 14 或更高版本。</li>
-        <li>同一台 Mac 上至少安装了 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI 或 GitHub Copilot CLI 中的一款。</li>
+        <li>同一台 Mac 上至少安装了 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI、GitHub Copilot CLI 或 Goose 中的一款。</li>
       </ul>
     </div>
     <div class="faq">
@@ -339,7 +342,7 @@
     <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/roadmap.md">开发计划</a>
     <a href="privacy.html">隐私政策</a>
   </nav>
-  <p>采用 <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> 或 <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a> 许可证。AgentPulse 与 Anthropic、OpenAI、OpenCode、xAI、Google 或 GitHub 无隶属关系。</p>
+  <p>采用 <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> 或 <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a> 许可证。AgentPulse 与 Anthropic、OpenAI、OpenCode、xAI、Google、GitHub 或 Block 无隶属关系。</p>
 </footer>
 </body>
 </html>
