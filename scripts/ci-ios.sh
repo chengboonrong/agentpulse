@@ -36,13 +36,25 @@ run_suite() (
     minimum=$2
     work=$(mktemp -d "${TMPDIR:-/tmp}/agentpulse-ios.XXXXXX")
     export AGENT_DEVICE_STATE_DIR="$work"
+    output=".e2e/ci-$suite"
     sim=""
     cleanup() {
         local status=$?
-        ios/e2e/node_modules/.bin/agent-device daemon stop --clean || status=1
+        # A failed cleanup must not replace the exit code of a failed suite.
+        ios/e2e/node_modules/.bin/agent-device daemon stop --clean || (( status )) || status=1
         if [[ -n "$sim" ]]; then
             xcrun simctl shutdown "$sim" 2>/dev/null || true
-            xcrun simctl delete "$sim" || status=1
+            xcrun simctl delete "$sim" || (( status )) || status=1
+        fi
+        # CI uploads this directory when the suite fails. Copy only runner.log: other
+        # agent-device state can hold the daemon's token.
+        if (( status )); then
+            for log in "$work"/sessions/*/runner.log; do
+                [[ -f "$log" ]] || continue
+                session=$(basename "$(dirname "$log")")
+                mkdir -p "ios/e2e/$output/runner" &&
+                    cp "$log" "ios/e2e/$output/runner/$session.log" || true
+            done
         fi
         rm -rf "$work"
         exit "$status"
@@ -70,7 +82,6 @@ run_suite() (
         done
     fi
     # Cold hosted simulators can take longer than e2e's 5s to read the first screen.
-    output=".e2e/ci-$suite"
     npm --prefix ios/e2e run "test:$suite" -- --retries 0 --action-timeout 90000 \
         --assertion-timeout 30000 --output "$output" || {
         result=$?
