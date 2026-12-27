@@ -20,13 +20,18 @@ use crate::tail::{Groups, Tailer, TranscriptFile, ts_ms};
 pub struct CopilotAdapter {
     root: PathBuf,
     tail: Tailer,
+    now: fn() -> i64,
 }
 
 impl CopilotAdapter {
     pub fn new(root: PathBuf) -> Self {
         let mut tail = Tailer::new();
         tail.strict_paths = true;
-        Self { root, tail }
+        Self {
+            root,
+            tail,
+            now: || chrono::Utc::now().timestamp_millis(),
+        }
     }
 
     pub fn default_root() -> Option<PathBuf> {
@@ -174,7 +179,7 @@ struct Usage {
     cache_write_tokens: u32,
 }
 
-fn shutdown(line: &[u8], sid: &str, now: i64) -> Option<(UsageEvent, i64, bool)> {
+fn shutdown(line: &[u8], sid: &str, now: fn() -> i64) -> Option<(UsageEvent, i64, bool)> {
     let r: Record = serde_json::from_slice(line).ok()?;
     if r.ephemeral || r.checkpoint || r.agent_id.is_some() || !uuid(r.id) {
         return None;
@@ -186,7 +191,7 @@ fn shutdown(line: &[u8], sid: &str, now: i64) -> Option<(UsageEvent, i64, bool)>
     };
     let start = r.data.session_start_time;
     let end = ts_ms(r.timestamp)?;
-    if start <= 0 || start > end || end > now {
+    if start <= 0 || start > end || end > now() {
         return None;
     }
     let mut usage = TokenUsage::default();
@@ -206,7 +211,7 @@ fn shutdown(line: &[u8], sid: &str, now: i64) -> Option<(UsageEvent, i64, bool)>
     }
     Some((
         UsageEvent {
-            event_id: format!("copilot:{sid}:{}", r.id),
+            event_id: format!("copilot:{}", r.id.to_ascii_lowercase()),
             session_id: sid.to_owned(),
             model: String::new(),
             ts_ms: end,
@@ -243,7 +248,7 @@ impl AgentAdapter for CopilotAdapter {
         if !real_dir(&state) {
             return Ok(batch);
         }
-        let now = chrono::Utc::now().timestamp_millis();
+        let now = self.now;
         (batch.files, batch.more) = self.tail.poll(
             &HashSet::new(),
             offsets,
@@ -298,5 +303,30 @@ mod tests {
         assert_eq!(root_from(s("/custom"), s("/home")), Some("/custom".into()));
         assert_eq!(root_from(s(""), s("/home")), Some("/home/.copilot".into()));
         assert_eq!(root_from(None, None), None);
+    }
+    #[test]
+    fn later_file_can_finish_after_poll_begins() {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        static TIME: AtomicI64 = AtomicI64::new(1794906000000);
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for n in 0..2 {
+            let path = root
+                .join("session-state")
+                .join(format!("{n:08}-1111-4222-8333-444444444444"));
+            fs::create_dir_all(&path).unwrap();
+            let line = serde_json::json!({
+                "type":"session.shutdown","id":format!("{n:08}-1111-4222-8333-444444444444"),
+                "timestamp":format!("2026-11-17T09:00:0{n}Z"),
+                "data":{"sessionStartTime":1794906000000i64,"shutdownType":"routine",
+                    "modelMetrics":{"test":{"usage":{"inputTokens":10,"outputTokens":2,"cacheReadTokens":0,"cacheWriteTokens":0}}}}
+            });
+            fs::write(path.join("events.jsonl"), format!("{line}\n")).unwrap();
+        }
+        let mut adapter = CopilotAdapter::new(root);
+        adapter.now = || TIME.fetch_add(1000, Ordering::Relaxed);
+        let b = adapter.poll(&HashMap::new(), 0).unwrap();
+        assert_eq!(b.files.len(), 2);
+        assert_eq!(b.events.len(), 2);
     }
 }

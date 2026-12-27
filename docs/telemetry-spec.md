@@ -445,6 +445,15 @@ request charts, activity lanes, plan limits or dollar estimates for Copilot. Hid
   [1.0.67](https://github.com/github/copilot-cli/issues/3994) and
   [1.0.89](https://github.com/github/copilot-cli/issues/5053) describe
   `session.shutdown` on disk and cases where a summary or index entry is missing.
+- Static inspection of [GitHub's CLI 1.0.40 npm archive](https://registry.npmjs.org/@github/copilot/-/copilot-1.0.40.tgz)
+  (`package/app.js`, SHA-256 of archive
+  `cbe7c54a4893239424754800becbca0578e29c2439cc8594ae20ce77f289791f`)
+  shows that `fromEvents` creates a fresh tracker using the original start time.
+  The tracker consumes transient usage but ignores prior shutdown totals on replay.
+  A resumed process can therefore report just its own segment. The creating
+  `copilotVersion` cannot identify a later writer. The newer
+  [checkpoint schema](https://github.com/microsoft/copilot-sdk/blob/82226c0df8d1eef20b38c42a00b46869c9f3e6cc/nodejs/src/generated/session-events.ts#L4564-L4637)
+  supports restoring aggregate accounting. There is no assumed version cutoff.
 - The [pinned event definitions](https://github.com/microsoft/copilot-sdk/blob/82226c0df8d1eef20b38c42a00b46869c9f3e6cc/nodejs/src/generated/session-events.ts#L4058-L4179)
   describe the shutdown envelope and [usage counters](https://github.com/microsoft/copilot-sdk/blob/82226c0df8d1eef20b38c42a00b46869c9f3e6cc/nodejs/src/generated/session-events.ts#L4336-L4359).
   [assistant.usage](https://github.com/microsoft/copilot-sdk/blob/82226c0df8d1eef20b38c42a00b46869c9f3e6cc/nodejs/src/generated/session-events.ts#L8361-L8376)
@@ -459,22 +468,30 @@ version was exercised, and GitHub does not guarantee a stable log schema across 
   or the default `~/.copilot`. Relative overrides, custom session names and symlinks
   are skipped. macOS transcript opens use `O_NOFOLLOW_ANY`. Settings, credentials,
   lock files, workspace files, command history and the SQLite index are never opened.
+  Numbered journals, separate editor logs and per-call-only streams are outside
+  this adapter. A compatible log in the CLI root does not identify the client.
 - Use the shared discovery interval, age window, per-session read budget and file
   identity checks. Only newline-terminated records advance the cursor. Drain lines
   over 1 MiB in chunks and ignore them. Skip malformed, future, ephemeral, forwarded
-  and replay-checkpoint records. Skipped events cannot create activity.
+  and replay-checkpoint records. Check the clock when parsing each shutdown so a
+  later file can finish during a poll. Skipped events cannot create activity.
 - Keep only the directory UUID, shutdown event UUID, timestamp, `sessionStartTime`
   in milliseconds, exit kind and summed `modelMetrics.*.usage`. Ignore model names,
   context sizes, credits, errors, message contents and tool data. Each model must
   supply nonnegative 32-bit input, output, cache-read and cache-write counts.
   Subtract reads from inclusive input and report them separately. Writes stay in
   input because the summary gives no cache lifetime. Reasoning is part of output.
-- Only positive summaries count. The store treats counters as cumulative per session.
-  It records the first total on its shutdown day and subsequent increases on their
-  respective shutdown days. Duplicate IDs, older timestamps and decreasing counters
-  add nothing. If counters reset or the CLI omits a shutdown, usage may be understated.
-  A resumed session keeps its last known exit until another summary arrives. Forks
-  with distinct session UUIDs are separate. Unpriced event counts represent summaries.
+- Only positive summaries count. Migration 6 stores raw counters by directory UUID
+  and event UUID. A shared shutdown UUID contributes usage once, attributed to
+  the first directory seen. Each fork still gets its own baseline. Snapshots sort
+  by timestamp then UUID. A late insert recalculates its delta and its next
+  neighbor's delta in the same transaction as the cursor, including after restart.
+- The first summary and any summary with a lower counter start a segment. Otherwise
+  only the increase counts. This is a heuristic. A larger independent segment can
+  look cumulative, and summing models to avoid retaining custom names can mask a
+  reset. Corrected counters can look like a new segment. Missing shutdowns and
+  partial histories also limit accuracy. Usage lands on the shutdown day. Unpriced
+  event counts represent summaries. The last exit remains until another is recorded.
 
 ## OpenCode
 

@@ -105,7 +105,8 @@ paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple
   Each row says which agent it is.
 - Imports [GitHub Copilot CLI shutdown summaries](docs/telemetry-spec.md#github-copilot-cli)
   for completed and failed sessions. Token increases count on the day of shutdown.
-  Live status, request timing and cost are unavailable.
+  Resumed sessions can undercount when counters reset. Live status, request timing
+  and cost are unavailable.
 - Counts tokens once per API response (Claude Code logs each response several times).
   From Codex rollouts it reads only metadata records; message, tool and reasoning lines are
   skipped without being parsed.

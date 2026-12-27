@@ -64,7 +64,7 @@ not been measured.
   plain/compressed twin handling (no plain archived rollouts or twins exist locally).
 - GitHub Copilot CLI [shutdown history](telemetry-spec.md#github-copilot-cli) from
   `session-state/<UUID>/events.jsonl` supports completed and failed sessions and
-  cumulative tokens. No live state, process attribution or USD. Tested with synthetic
+  shutdown token deltas. No live state, process attribution or USD. Tested with synthetic
   records only. Part of [#59](https://github.com/chengboonrong/agentpulse/issues/59).
 - Done: Gemini CLI adapter. Metadata-only JSONL tailing under `$GEMINI_CLI_HOME/.gemini`
   (or `~/.gemini`), deduplicated token buckets, subagents toward their parent, project paths

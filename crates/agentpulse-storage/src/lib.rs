@@ -63,6 +63,13 @@ CREATE TABLE cleanup_log (
 ",
     "ALTER TABLE ingest_files ADD COLUMN birth INTEGER;
      ALTER TABLE ingest_files ADD COLUMN ino INTEGER;",
+    // Forks share shutdown IDs, but each branch needs its own raw predecessors.
+    "CREATE TABLE copilot_snapshots (
+        session_id TEXT NOT NULL, event_id TEXT NOT NULL, ts INTEGER NOT NULL,
+        input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL,
+        PRIMARY KEY (session_id, event_id)
+     );
+     CREATE INDEX copilot_order ON copilot_snapshots (session_id, ts, event_id);",
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -267,6 +274,81 @@ fn migrate(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
         tx.execute_batch(sql)?;
         tx.execute_batch(&format!("PRAGMA user_version = {}", i + 1))?;
         tx.commit()?;
+    }
+    Ok(())
+}
+
+/// Store raw counters per branch, but charge a shared shutdown UUID only once.
+/// A late insert can change only its own delta and its immediate successor's.
+/// This runs inside the transaction that commits the transcript cursor.
+fn apply_copilot(tx: &rusqlite::Transaction<'_>, e: &UsageEvent) -> Result<()> {
+    let id = &e.session_id;
+    let u = e.usage;
+    if tx.execute(
+        "INSERT INTO copilot_snapshots (session_id, event_id, ts, input, output, cache_read)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING",
+        params![
+            id,
+            e.event_id,
+            e.ts_ms,
+            u.input as i64,
+            u.output as i64,
+            u.cache_read as i64
+        ],
+    )? == 0
+    {
+        return Ok(());
+    }
+
+    let key = params![id, e.ts_ms, e.event_id];
+    let counters = |row: &rusqlite::Row<'_>| -> rusqlite::Result<[i64; 3]> {
+        Ok([row.get(0)?, row.get(1)?, row.get(2)?])
+    };
+    let mut previous = tx
+        .query_row(
+            "SELECT input, output, cache_read FROM copilot_snapshots
+             WHERE session_id = ?1 AND (ts, event_id) < (?2, ?3)
+             ORDER BY ts DESC, event_id DESC LIMIT 1",
+            key,
+            counters,
+        )
+        .optional()?
+        .unwrap_or_default();
+    let mut stmt = tx.prepare(
+        "SELECT input, output, cache_read, ts, event_id FROM copilot_snapshots
+         WHERE session_id = ?1 AND (ts, event_id) >= (?2, ?3)
+         ORDER BY ts, event_id LIMIT 2",
+    )?;
+    let mut rows = stmt.query(key)?;
+    while let Some(row) = rows.next()? {
+        let current = counters(row)?;
+        let ts: i64 = row.get(3)?;
+        let event: String = row.get(4)?;
+        // A regression marks a fresh segment. Without one, only the increase
+        // is safe to count: session.start cannot identify a resume's writer.
+        let delta = if current.iter().zip(previous).any(|(a, b)| *a < b) {
+            current
+        } else {
+            std::array::from_fn(|i| current[i] - previous[i])
+        };
+        previous = current;
+        tx.execute(
+            "INSERT INTO usage_events (provider, event_id, session_id, model, ts,
+                input, output, cache_write_5m, cache_write_1h, cache_read, cost_usd)
+             VALUES (?1, ?2, ?3, '', ?4, ?5, ?6, 0, 0, ?7, NULL)
+             ON CONFLICT (provider, event_id) DO UPDATE SET input = excluded.input,
+                output = excluded.output, cache_read = excluded.cache_read
+             WHERE usage_events.session_id = excluded.session_id",
+            params![
+                Provider::Copilot.as_str(),
+                event,
+                id,
+                ts,
+                delta[0],
+                delta[1],
+                delta[2]
+            ],
+        )?;
     }
     Ok(())
 }
@@ -480,22 +562,7 @@ impl Store {
         for e in &batch.events {
             let u = &e.usage;
             if batch.provider == Provider::Copilot {
-                // A resumed session can report its whole lifetime again. Store only
-                // monotone increases on each shutdown day, atomically with the cursor.
-                // Ignore replay, out-of-order or reset counters, and duplicate IDs.
-                tx.execute(
-                    "INSERT INTO usage_events (provider, event_id, session_id, model, ts,
-                        input, output, cache_write_5m, cache_write_1h, cache_read, cost_usd)
-                     SELECT ?1, ?2, ?3, ?4, ?5, ?6 - prev_in, ?7 - prev_out, 0, 0, ?8 - prev_read, NULL
-                     FROM (SELECT COALESCE(SUM(input), 0) prev_in, COALESCE(SUM(output), 0) prev_out,
-                                  COALESCE(SUM(cache_read), 0) prev_read, COALESCE(MAX(ts), 0) last_ts
-                           FROM usage_events WHERE provider = ?1 AND session_id = ?3)
-                     WHERE ?5 > last_ts AND ?6 >= prev_in AND ?7 >= prev_out AND ?8 >= prev_read
-                       AND ?6 + ?7 + ?8 > prev_in + prev_out + prev_read
-                     ON CONFLICT (provider, event_id) DO NOTHING",
-                    params![provider, e.event_id, e.session_id, e.model, e.ts_ms,
-                        u.input as i64, u.output as i64, u.cache_read as i64],
-                )?;
+                apply_copilot(&tx, e)?;
                 continue;
             }
             // A re-read of the same response may carry fuller usage (streaming
@@ -531,6 +598,13 @@ impl Store {
         }
 
         for d in &batch.sessions {
+            // A fork containing only copied history has no independent exit yet.
+            if batch.provider == Provider::Copilot && !tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM usage_events WHERE provider = ?1 AND session_id = ?2)",
+                params![provider, d.session_id], |row| row.get::<_, bool>(0),
+            )? {
+                continue;
+            }
             let stored = tx
                 .query_row(
                     "SELECT project_path, model, started_at, last_activity_at, active_ms, last_error
@@ -986,6 +1060,39 @@ mod tests {
             t += p;
         }
         t
+    }
+
+    #[test]
+    fn copilot_baseline_and_charge_roll_back_if_cursor_cannot_commit() {
+        let mut store = Store::open_in_memory().unwrap();
+        let mut b = batch(
+            vec![ev("shutdown", "s", 1, tokens(100, 20))],
+            vec![delta("s", &[1])],
+        );
+        b.provider = Provider::Copilot;
+        store
+            .conn
+            .execute_batch(
+                "CREATE TRIGGER reject_cursor BEFORE INSERT ON ingest_files
+             BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END;",
+            )
+            .unwrap();
+        assert!(store.apply(&b, &flat).is_err());
+        assert!(store.offsets().unwrap().is_empty());
+        assert_eq!(all(&store, 0).tokens.total(), 0);
+        assert!(
+            store
+                .sessions_since(Provider::Copilot, 0)
+                .unwrap()
+                .is_empty()
+        );
+        store
+            .conn
+            .execute_batch("DROP TRIGGER reject_cursor")
+            .unwrap();
+        store.apply(&b, &flat).unwrap();
+        assert_eq!(all(&store, 0).tokens.total(), 120);
+        assert_eq!(store.offsets().unwrap()["/a.jsonl"].offset, 42);
     }
 
     #[test]

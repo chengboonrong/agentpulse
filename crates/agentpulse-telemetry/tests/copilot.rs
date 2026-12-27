@@ -112,13 +112,6 @@ fn resumed_totals_only_add_deltas_even_after_rotation_truncation_and_replay() {
         .replace("routine", "error");
     append(&path, &later);
     poll(&mut a, &mut store);
-    let reset = END
-        .replace("11111111-", "33333333-")
-        .replace("17T09", "19T09")
-        .replace("routine", "error");
-    append(&path, &reset);
-    poll(&mut a, &mut store);
-    assert_eq!(store.sessions_since(P, 0).unwrap()[0].tokens.total(), 235);
     let replacement = path.with_extension("new");
     write(&replacement, &format!("{later}{END}{later}"));
     fs::rename(replacement, &path).unwrap();
@@ -227,7 +220,7 @@ fn backfill_honors_since_and_shared_read_budget() {
     write(&path, END);
     write(
         &root.join("session-state").join(OTHER).join("events.jsonl"),
-        END,
+        &END.replace("11111111-", "22222222-"),
     );
     let mut a = CopilotAdapter::new(root)
         .with_read_budget(1)
@@ -244,4 +237,88 @@ fn backfill_honors_since_and_shared_read_budget() {
     let b = a.poll(&store.offsets().unwrap(), 0).unwrap();
     assert!(b.is_empty() && !b.more);
     assert_eq!(store.totals_by_provider(0).unwrap()[&P].tokens.total(), 340);
+}
+
+fn snapshot(n: u32, input: u32, output: u32) -> String {
+    format!(
+        "{}\n",
+        serde_json::json!({
+            "id": format!("{n:08}-1111-4222-8333-444444444444"),
+            "type": "session.shutdown",
+            "timestamp": format!("2026-11-17T09:00:{n:02}Z"),
+            "data": {
+                "sessionStartTime": 1794906000000i64, "shutdownType": "routine",
+                "modelMetrics": {"PRIVATE": {"usage": {
+                    "inputTokens": input, "outputTokens": output,
+                    "cacheReadTokens": 0, "cacheWriteTokens": 0
+                }}}
+            }
+        })
+    )
+}
+
+// Reopen both the collector's store and adapter every time.
+fn ingest(root: &Path) -> u64 {
+    let mut store = Store::open(&root.join("synthetic.db")).unwrap();
+    let batch = CopilotAdapter::new(root.to_owned())
+        .poll(&store.offsets().unwrap(), 0)
+        .unwrap();
+    store.apply(&batch, &|_| panic!()).unwrap();
+    store.totals_by_provider(0).unwrap()[&P].tokens.total()
+}
+
+#[test]
+fn reset_reanchors_across_restart_late_ingestion_and_replay() {
+    for (first, last, expected) in [(100, (75, 15), 210), (1000, (1050, 30), 2100)] {
+        for late in [false, true] {
+            let (_dir, root, path) = setup();
+            let a = snapshot(1, first, 20);
+            let b = snapshot(2, 50, 10);
+            let c = snapshot(3, last.0, last.1);
+            write(&path, &a);
+            assert_eq!(ingest(&root), u64::from(first + 20));
+            append(&path, if late { &c } else { &b });
+            ingest(&root);
+            append(&path, if late { &b } else { &c });
+            assert_eq!(ingest(&root), expected, "late={late}");
+            append(&path, &format!("{a}{b}{c}"));
+            assert_eq!(ingest(&root), expected);
+        }
+    }
+}
+
+#[test]
+fn copied_shutdown_is_unique_but_seeds_both_branches_in_either_order() {
+    for fork_first in [false, true] {
+        let (_dir, root, path) = setup();
+        let other = root.join("session-state").join(OTHER).join("events.jsonl");
+        let fork = if fork_first { &path } else { &other };
+        let shared = snapshot(1, 100, 20);
+        write(&path, &shared);
+        write(&other, &shared);
+        assert_eq!(ingest(&root), 120);
+        append(fork, &snapshot(2, 110, 22));
+        assert_eq!(ingest(&root), 132);
+        append(fork, &shared);
+        assert_eq!(ingest(&root), 132);
+    }
+}
+
+#[test]
+fn ambiguous_larger_segment_counts_only_the_increase() {
+    let (_dir, root, path) = setup();
+    write(&path, &snapshot(1, 100, 20));
+    append(&path, &snapshot(2, 110, 22));
+    assert_eq!(ingest(&root), 132);
+}
+
+#[test]
+fn late_copied_history_corrects_the_forks_previously_counted_total() {
+    let (_dir, root, path) = setup();
+    let fork = root.join("session-state").join(OTHER).join("events.jsonl");
+    write(&path, &snapshot(1, 100, 20));
+    write(&fork, &snapshot(2, 110, 22));
+    assert_eq!(ingest(&root), 252);
+    append(&fork, &snapshot(1, 100, 20));
+    assert_eq!(ingest(&root), 132);
 }
