@@ -27,6 +27,7 @@ echo "Selected $runtime, $phone, $pad"
 python3 ios/check-localization.py
 npm ci --prefix ios/e2e --no-audit --no-fund
 if [[ ${1:-both} == ipad ]]; then
+    unset AGENTPULSE_ORIENTATION_APP
     project=ios/AgentPulsePhone.xcodeproj
     build=target/ios
     xcodegen generate --spec ios/project.yml --project ios

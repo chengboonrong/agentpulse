@@ -12,7 +12,8 @@ const bundleId = 'io.github.chengboonrong.AgentPulse.phone';
 // Xcode 26's simctl io enumerate omits UI orientation. Ask the Debug harness
 // for a new foreground scene sample, never a cached or inferred orientation.
 async function sampleOrientation(path: string, expected: 'initial' | 'portrait') {
-  const deadline = performance.now() + 5000;
+  // Allow the same cold start as the first UI assertion, but keep rotation bounded.
+  const deadline = performance.now() + (expected === 'initial' ? 30_000 : 5_000);
   await writeFile(path, '?');
   let value: string;
   do {
