@@ -341,9 +341,10 @@ fn rotation_recovers_the_same_shutdown_as_an_unrotated_log() {
         write(&path, &format!("{IGNORED}{END}"));
         if rotated {
             fs::rename(&path, path.with_file_name("events.1.jsonl")).unwrap();
-            let replay =
-                snapshot(28, 700, 50).replace("{\"data\":", "{\"checkpoint\":true,\"data\":");
-            write(&path, &format!("{}{replay}", link(SID, "events.1.jsonl")));
+            let mut replay: serde_json::Value =
+                serde_json::from_str(&snapshot(28, 700, 50)).unwrap();
+            replay["checkpoint"] = true.into();
+            write(&path, &format!("{}{replay}\n", link(SID, "events.1.jsonl")));
         }
         assert_eq!(ingest(&root), 170);
         assert_eq!(ingest(&root), 170);
