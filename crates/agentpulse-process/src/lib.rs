@@ -818,6 +818,52 @@ mod tests {
     }
 
     #[test]
+    fn known_child_counts_only_cpu_since_the_last_sample() {
+        let mut c = Child::busy();
+        c.wait_for_work();
+        let pid = c.0.id();
+        let key = (pid, bsd_info(pid).unwrap().1);
+
+        let mut s = Sampler::new();
+        // Use whole nanoseconds per tick so an unchanged counter gives exactly zero.
+        let ns_per_tick = 2.0;
+        s.ns_per_tick = ns_per_tick;
+        let total_ns = || (rusage(pid).unwrap().0 * ns_per_tick) as u64;
+        let mut sample = || {
+            let before = total_ns();
+            let cpu = s.sample().procs[&pid].cpu_percent;
+            let after = total_ns();
+            let total = s.prev_cpu_ns[&key];
+            assert!(
+                (before..=after).contains(&total),
+                "saved {total} ns, expected {before}..={after}"
+            );
+            (s.prev_at.unwrap(), total, cpu)
+        };
+
+        let (mut start, baseline, _) = sample();
+        assert!(baseline > 0);
+
+        c.wait_for_work();
+        // Stop draining the pipe. Allow yes to finish filling it before
+        // requiring an interval with no new CPU.
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        let mut prev = baseline;
+        loop {
+            let (now, total, cpu) = sample();
+            assert!(total > baseline);
+            let wall_ns = (now - start).as_nanos() as f64;
+            assert_eq!(cpu, ((total - prev) as f64 / wall_ns * 100.0) as f32);
+            if total == prev {
+                break;
+            }
+            assert!(Instant::now() < deadline, "yes never became idle");
+            start = now;
+            prev = total;
+        }
+    }
+
+    #[test]
     fn child_started_between_samples_counts_its_cpu() {
         let mut s = Sampler::new();
         s.sample();
