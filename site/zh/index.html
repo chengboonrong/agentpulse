@@ -258,7 +258,7 @@
       <tr><th scope="row">Token 用量、模型、开始和最后活动时间</th><td><span class="tag measured">实测</span></td><td>助手自身的用量记录（Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI）。</td></tr>
       <tr><th scope="row">GitHub Copilot CLI Token</th><td><span class="tag estimated">启发式推断</span></td><td>仅根据结束摘要做启发式增量推断（无模型名称、请求时间、实时状态、CPU/内存或费用估算）。缺失摘要、跳过子智能体记录或恢复/分段会话时重置可能导致少计；计数器下调触发新分段时也可能多计；缓存写入保留在输入中。</td></tr>
       <tr><th scope="row">Goose Token 历史</th><td><span class="tag estimated">账本历史</span></td><td>仅在 SQLite 完成检查点后，从 Goose CLI 与桌面版共用的用量账本（schema 18）只读获取记录（可能要等 Goose 关闭后才显示）。不提供实时状态、客户端归属、清理操作、进程/CPU/内存、运行时长、活动时间线、输出速率、请求图表、模型名、路径或费用；缓存写入保留在输入中。若同一笔工作也被 Claude Code 或 Codex CLI 记录，合计总量会重复计算，除非在设置中关闭 Goose。</td></tr>
-      <tr><th scope="row">工作中、等待回应、空闲</th><td><span class="tag measured">实测</span></td><td>来自助手自身的会话状态。Codex CLI、OpenCode、Qwen Code 和 Gemini CLI 不记录等待用户回应的状态，因此不会显示为等待中。GitHub Copilot CLI 仅记录结束状态（已完成或失败，无实时状态）；Goose 仅记录用量历史（无实时状态）。</td></tr>
+      <tr><th scope="row">工作中、等待回应、空闲</th><td><span class="tag measured">实测</span></td><td>来自助手自身的会话状态。Codex CLI、OpenCode、Qwen Code 和 Gemini CLI 不记录等待用户回应的状态，因此不会显示为等待中。对于 GitHub Copilot CLI，AgentPulse 仅显示已完成或失败的结束状态；对于 Goose，AgentPulse 仅显示用量历史。两者在 AgentPulse 中均不提供实时状态。</td></tr>
       <tr><th scope="row">每个会话的 CPU 和内存占用</th><td><span class="tag measured">实测</span></td><td>macOS 进程表。</td></tr>
       <tr><th scope="row">Claude Code 和 Codex CLI 的费用</th><td><span class="tag estimated">估算</span></td><td>Token 用量乘以 API 标价。可自行编辑价格表。估算时不考虑订阅套餐。</td></tr>
       <tr><th scope="row">OpenCode 和 Grok CLI 的费用</th><td><span class="tag measured">助手记录</span></td><td>优先使用助手记录的每次回复费用。缺少记录时按 API 标价估算。</td></tr>
@@ -290,7 +290,7 @@
     <li>GitHub Copilot CLI</li>
     <li>Goose</li>
   </ul>
-  <p class="intro">支持的情况包含子助手。GitHub Copilot CLI 仅导入结束历史与推断的 Token 增量；Goose 仅只读获取已完成检查点的用量历史（两者均不提供实时状态、请求时间、CPU/内存或费用估算；Goose 与 Claude Code 或 Codex CLI 共用记录时可能重复计入总量，可在设置中隐藏）。无需为助手额外安装或配置任何东西。</p>
+  <p class="intro">支持的情况包含子助手。对于 GitHub Copilot CLI，AgentPulse 仅导入结束历史与推断的 Token 增量；对于 Goose，仅只读获取已完成检查点的用量历史（AgentPulse 均不显示两者的实时状态、请求时间、CPU/内存或费用估算；Goose 与 Claude Code 或 Codex CLI 共用记录时可能重复计入总量，可在设置中隐藏）。无需为助手额外安装或配置任何东西。</p>
 </section>
 
 <section id="download" aria-labelledby="download-h">

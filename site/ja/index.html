@@ -258,7 +258,7 @@
       <tr><th scope="row">トークン、モデル、開始・最終活動時刻</th><td><span class="tag measured">実測</span></td><td>各エージェント自身の使用量レコード（Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI）。</td></tr>
       <tr><th scope="row">GitHub Copilot CLI のトークン</th><td><span class="tag estimated">推定差分</span></td><td>終了サマリーからのヒューリスティックな差分集計のみ（モデル名・リクエストのタイミング・リアルタイム状態・CPU／メモリ・コストは対象外）。サマリー欠落・サブエージェント記録スキップ・再開や分割セッションのリセットで過少集計になる場合がある一方、カウンター補正が新区間とみなされると過大集計になる場合もあります（キャッシュ書き込みは入力に含まれます）。</td></tr>
       <tr><th scope="row">Goose のトークン履歴</th><td><span class="tag estimated">台帳履歴</span></td><td>CLI とデスクトップ版で共有される SQLite 使用量台帳（スキーマ 18）をチェックポイント済みの場合のみ読み取り専用で取得（Goose 終了後に反映される場合があります）。リアルタイム状態・クライアント種別・クリーンアップ・プロセス／CPU／メモリ・稼働時間・アクティビティレーン・出力速度・リクエストチャート・モデル名・パス・コストは対象外（キャッシュ書き込みは入力に含まれます）。Claude Code や Codex CLI でも同じ作業が記録される場合、設定で Goose をオフにしない限り合計で二重計上されます。</td></tr>
-      <tr><th scope="row">作業中、対応待ち、アイドル</th><td><span class="tag measured">実測</span></td><td>各エージェント自身のセッション状態。Codex CLI、OpenCode、Qwen Code、Gemini CLI は対応待ち状態を記録しないため、対応待ちは表示されません。GitHub Copilot CLI は終了状態のみ（完了または失敗、リアルタイム状態なし）、Goose は使用量履歴のみ（リアルタイム状態なし）を記録します。</td></tr>
+      <tr><th scope="row">作業中、対応待ち、アイドル</th><td><span class="tag measured">実測</span></td><td>各エージェント自身のセッション状態。Codex CLI、OpenCode、Qwen Code、Gemini CLI は対応待ち状態を記録しないため、対応待ちは表示されません。AgentPulse が表示するのは、GitHub Copilot CLI は完了または失敗の終了状態のみ、Goose は使用量履歴のみです。どちらも AgentPulse 上でリアルタイム状態は表示されません。</td></tr>
       <tr><th scope="row">セッションごとの CPU・メモリ</th><td><span class="tag measured">実測</span></td><td>macOS プロセステーブル。</td></tr>
       <tr><th scope="row">Claude Code と Codex CLI のコスト</th><td><span class="tag estimated">推定</span></td><td>トークン数 × API 公開価格（編集可能な価格表を使用）。サブスクリプションプランは反映されません。</td></tr>
       <tr><th scope="row">OpenCode と Grok CLI のコスト</th><td><span class="tag measured">記録値</span></td><td>各応答に対するエージェント自身の記録額。記録がない場合は公開価格で推定します。</td></tr>
@@ -290,7 +290,7 @@
     <li>GitHub Copilot CLI</li>
     <li>Goose</li>
   </ul>
-  <p class="intro">対応エージェントではサブエージェントも表示。GitHub Copilot CLI は終了履歴と推定トークン差分のみ、Goose はチェックポイント済みの使用量履歴のみを取り込みます（どちらもリアルタイム状態・リクエストのタイミング・CPU／メモリ・コストは利用不可。Goose と Claude Code や Codex CLI の重複記録は設定で非表示にしない限り二重計上されます）。各エージェント側での追加インストールや設定は不要です。</p>
+  <p class="intro">対応エージェントではサブエージェントも表示。AgentPulse は、GitHub Copilot CLI では終了履歴と推定トークン差分のみを取り込み、Goose ではチェックポイント済みの使用量履歴のみを読み取ります（どちらも AgentPulse ではリアルタイム状態・リクエストのタイミング・CPU／メモリ・コストを表示せず、Goose と Claude Code や Codex CLI の重複記録は設定で非表示にしない限り二重計上されます）。各エージェント側での追加インストールや設定は不要です。</p>
 </section>
 
 <section id="download" aria-labelledby="download-h">
