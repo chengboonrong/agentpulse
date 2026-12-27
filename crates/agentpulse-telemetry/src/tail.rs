@@ -49,6 +49,8 @@ pub(crate) struct Tailer {
     backfilling: bool,
     pub rescan_interval: Duration,
     pub read_budget: u64,
+    /// Bound simultaneous appends to cached hot files as well as backfill.
+    pub file_budget: usize,
     pub full_scans: u64,
     /// Also reject symlinks in directory components, including the root.
     pub strict_paths: bool,
@@ -61,6 +63,7 @@ impl Tailer {
             backfilling: false,
             rescan_interval: RESCAN_INTERVAL,
             read_budget: READ_BUDGET,
+            file_budget: usize::MAX,
             full_scans: 0,
             strict_paths: false,
         }
@@ -224,7 +227,7 @@ impl Tailer {
                     Err(_) => tracing::warn!(path = %key, "cannot read transcript"),
                 }
             }
-            if bytes >= self.read_budget {
+            if bytes >= self.read_budget || cursors.len() >= self.file_budget {
                 more = true;
                 break;
             }

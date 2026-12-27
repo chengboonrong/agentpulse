@@ -553,3 +553,129 @@ fn detached_archives_are_not_polled_from_a_cached_scan() {
     append(&archive, END);
     assert!(a.poll(&HashMap::new(), 0).unwrap().is_empty());
 }
+
+#[test]
+fn plain_heads_stay_hot_across_pages_and_idle_rescans_do_not_index() {
+    let (_dir, root, _) = setup();
+    let head = |n: usize| {
+        root.join("session-state")
+            .join(format!("{n:08}-1111-4222-8333-444444444444/events.jsonl"))
+    };
+    for n in 0..400 {
+        write(&head(n), IGNORED);
+    }
+    let mut a = CopilotAdapter::new(root.clone());
+    let mut offsets = HashMap::new();
+    for _ in 0..5 {
+        let b = a.poll(&offsets, 0).unwrap();
+        for f in b.files {
+            offsets.insert(f.path.clone(), f);
+        }
+        if !b.more {
+            break;
+        }
+    }
+    assert_eq!(offsets.len(), 400);
+    for n in [0, 128, 399] {
+        append(&head(n), &snapshot((n % 20 + 1) as u32, 10, 2));
+    }
+    let b = a.poll(&offsets, 0).unwrap();
+    let prompt = b.events.len();
+    for f in b.files {
+        offsets.insert(f.path.clone(), f);
+    }
+    let mut a = a.with_rescan_interval(Duration::ZERO);
+    assert_eq!(prompt, 3);
+    for _ in 0..3 {
+        let b = a.poll(&offsets, 0).unwrap();
+        assert!(b.is_empty() && !b.more);
+    }
+
+    // A burst must still page data reads, even on the hot path.
+    let mut a = a.with_rescan_interval(Duration::from_secs(60));
+    for n in 0..400 {
+        append(&head(n), IGNORED);
+    }
+    let mut updated = 0;
+    for _ in 0..6 {
+        let b = a.poll(&offsets, 0).unwrap();
+        assert!(b.files.len() <= 128);
+        updated += b.files.len();
+        for f in b.files {
+            offsets.insert(f.path.clone(), f);
+        }
+        if !b.more {
+            break;
+        }
+    }
+    assert_eq!(updated, 400);
+    let b = a.poll(&offsets, 0).unwrap();
+    assert!(b.is_empty() && !b.more);
+
+    // Header rechecks on an already indexed tree are not a backfill.
+    let mut a = a.with_rescan_interval(Duration::ZERO);
+    for n in 0..129 {
+        // Backdating before creation can also change birth time on macOS.
+        let file = fs::File::open(head(n)).unwrap();
+        let modified = file.metadata().unwrap().modified().unwrap();
+        file.set_modified(modified + Duration::from_secs(10))
+            .unwrap();
+    }
+    for _ in 0..2 {
+        let b = a.poll(&offsets, 0).unwrap();
+        assert!(b.is_empty() && !b.more);
+    }
+}
+
+#[test]
+fn unrelated_directory_changes_cannot_starve_history_or_later_sessions() {
+    let (_dir, root, path) = setup();
+    let other = root.join("session-state").join(OTHER).join("events.jsonl");
+    write(&other, &snapshot(2, 75, 15));
+    let mut prev = END.to_owned();
+    for n in 1..=140 {
+        let name = format!("events.{n}.jsonl");
+        write(&path.with_file_name(&name), &prev);
+        prev = link(SID, &name);
+    }
+    write(&path, &prev);
+    let mut offsets = HashMap::new();
+    for (budget, polls) in [(u64::MAX, 2), (1, 142)] {
+        offsets.clear();
+        let mut a = CopilotAdapter::new(root.clone()).with_read_budget(budget);
+        let mut events = vec![];
+        for i in 0..polls {
+            let b = a.poll(&offsets, 0).unwrap();
+            assert!(b.files.len() <= 128);
+            for f in b.files {
+                offsets.insert(f.path.clone(), f);
+            }
+            events.extend(b.events.into_iter().map(|e| e.session_id));
+            if !b.more {
+                break;
+            }
+            write(&path.with_file_name(format!("unrelated-{budget}-{i}")), END);
+            append(&path, IGNORED);
+        }
+        assert_eq!(
+            (offsets.len(), events),
+            (142, vec![SID.to_owned(), OTHER.to_owned()]),
+            "budget={budget}"
+        );
+    }
+
+    // Deleting an actual link during the same backfill must still detach
+    // the suffix, even if the missing file was on the previous page.
+    let mut a = CopilotAdapter::new(root);
+    offsets.clear();
+    let first = a.poll(&offsets, 0).unwrap();
+    assert!(first.more && first.events.is_empty());
+    for f in first.files {
+        offsets.insert(f.path.clone(), f);
+    }
+    fs::remove_file(path.with_file_name("events.100.jsonl")).unwrap();
+    let next = a.poll(&offsets, 0).unwrap();
+    assert!(!next.more);
+    assert_eq!(next.events.len(), 1);
+    assert_eq!(next.events[0].session_id, OTHER);
+}

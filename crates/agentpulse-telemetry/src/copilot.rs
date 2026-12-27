@@ -28,6 +28,7 @@ impl CopilotAdapter {
     pub fn new(root: PathBuf) -> Self {
         let mut tail = Tailer::new();
         tail.strict_paths = true;
+        tail.file_budget = PAGE;
         // Reserve at most 1 MiB of the shared budget for predecessor probes.
         tail.read_budget -= PAGE as u64 * HEADER_BYTES;
         Self {
@@ -151,6 +152,7 @@ struct Header {
 struct Journals {
     headers: HashMap<PathBuf, Header>,
     next: Option<Position>,
+    caught_up: bool,
 }
 
 // Archive numbers are never reused. A rename, deletion or new rotation
@@ -161,18 +163,26 @@ struct Position {
     directory: (FileIdentity, SystemTime),
 }
 
+// On case-insensitive volumes a different spelling may resolve to a
+// regular file. Never open the resolved path itself.
+fn journal_metadata(path: &Path) -> Option<fs::Metadata> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    (meta.is_file() && path.canonicalize().ok()?.file_name() == path.file_name()).then_some(meta)
+}
+
 impl Journals {
-    fn previous(&mut self, path: &Path, sid: &str, meta: &fs::Metadata) -> Option<u64> {
+    fn cached(&self, path: &Path, meta: &fs::Metadata) -> Option<&Header> {
+        self.headers.get(path).filter(|h| {
+            h.identity == identity_of(meta)
+                && h.size == meta.len()
+                && Some(h.modified) == meta.modified().ok()
+        })
+    }
+
+    fn probe(&mut self, path: &Path, sid: &str, meta: &fs::Metadata) -> Option<u64> {
         let identity = identity_of(meta);
         let size = meta.len();
         let modified = meta.modified().ok()?;
-        if let Some(h) = self.headers.get(path)
-            && h.identity == identity
-            && h.size == size
-            && h.modified == modified
-        {
-            return h.previous;
-        }
         let (file, opened, _) = open_checked(path, None, true).ok()?;
         if identity_of(&opened) != identity {
             return None;
@@ -218,10 +228,8 @@ impl Journals {
         ids.sort_unstable();
         let start = self.next.take();
         let mut groups = vec![];
+        let mut hot_heads = vec![];
         for id in ids {
-            if start.as_ref().is_some_and(|s| id < s.sid) {
-                continue;
-            }
             let dir = state.join(&id);
             let Ok(meta) = fs::symlink_metadata(&dir) else {
                 continue;
@@ -237,52 +245,83 @@ impl Journals {
                 .as_ref()
                 .filter(|s| s.sid == id && s.directory == directory)
                 .and_then(|s| s.number);
+            let skipped = start.as_ref().is_some_and(|s| id < s.sid);
+            if number.is_some() || skipped {
+                let path = dir.join("events.jsonl");
+                if self.headers.contains_key(&path) && journal_metadata(&path).is_some() {
+                    hot_heads.push((
+                        id.clone(),
+                        vec![TranscriptFile {
+                            path,
+                            is_main: true,
+                        }],
+                    ));
+                }
+                if skipped {
+                    continue;
+                }
+            }
             loop {
                 let path = match number {
                     None => dir.join("events.jsonl"),
                     Some(n) => dir.join(format!("events.{n}.jsonl")),
                 };
-                let Ok(meta) = fs::symlink_metadata(&path) else {
+                let Some(meta) = journal_metadata(&path) else {
                     break;
                 };
-                // On case-insensitive volumes a different spelling may resolve
-                // to a regular file. Never open the resolved path itself.
-                if !meta.is_file()
-                    || !path
-                        .canonicalize()
-                        .is_ok_and(|p| p.file_name() == path.file_name())
-                {
-                    break;
-                }
                 let mtime = meta
                     .modified()
                     .ok()
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok());
-                if !offsets.contains_key(path.to_string_lossy().as_ref())
-                    && mtime.map_or(0, |d| d.as_millis() as i64) < since_ms
-                {
+                let cursor = offsets.get(path.to_string_lossy().as_ref());
+                if cursor.is_none() && mtime.map_or(0, |d| d.as_millis() as i64) < since_ms {
                     break;
                 }
-                let position = Position {
-                    sid: id.clone(),
-                    number,
-                    directory,
-                };
-                if groups.len() == PAGE {
-                    self.next = Some(position);
-                    return Ok(groups);
+                // Revalidating an already committed link needs only metadata.
+                // Directory churn can force us to retrace the chain from its
+                // head. Charge only probes and files with work left to do.
+                let cached = self.cached(&path, &meta);
+                let settled = cached
+                    .zip(cursor)
+                    .is_some_and(|(h, c)| c.identity == Some(h.identity) && c.offset == h.size);
+                if !settled {
+                    let position = Position {
+                        sid: id.clone(),
+                        number,
+                        directory,
+                    };
+                    if positions.len() == PAGE {
+                        self.next = Some(position);
+                        return Ok(groups);
+                    }
+                    positions.push((path.clone(), position));
                 }
-                positions.push((path.clone(), position));
-                // The shared tailer checks the byte budget between groups.
-                // One group per journal keeps a long chain from bypassing it.
-                let previous = self.previous(&path, &id, &meta);
-                groups.push((
-                    id.clone(),
-                    vec![TranscriptFile {
-                        path,
-                        is_main: number.is_none(),
-                    }],
-                ));
+                let previous = match cached {
+                    Some(h) => h.previous,
+                    None => self.probe(&path, &id, &meta),
+                };
+                // Keep already visited heads hot, but behind unfinished work.
+                // A growing head must not spend a small byte budget every
+                // time an unrelated directory write forces revalidation.
+                let head = number.is_none();
+                let revisiting = head
+                    && start
+                        .as_ref()
+                        .is_some_and(|s| s.sid == id && s.number.is_some());
+                if !settled || head {
+                    let target = if settled || revisiting {
+                        &mut hot_heads
+                    } else {
+                        &mut groups
+                    };
+                    target.push((
+                        id.clone(),
+                        vec![TranscriptFile {
+                            path,
+                            is_main: head,
+                        }],
+                    ));
+                }
                 // Forks can skip numbers. Never infer adjacency or follow a
                 // path provided by an event.
                 let Some(n) = previous.filter(|&n| number.is_none_or(|current| n < current)) else {
@@ -291,6 +330,9 @@ impl Journals {
                 number = Some(n);
             }
         }
+        // The shared tailer checks budgets between groups. Each physical
+        // journal has its own group, even within one session.
+        groups.extend(hot_heads);
         Ok(groups)
     }
 }
@@ -495,8 +537,13 @@ impl AgentAdapter for CopilotAdapter {
         {
             self.journals.next = Some(next);
         }
-        batch.more |= self.journals.next.is_some();
-        self.tail.finish_linked_scan(batch.more);
+        // After backfill, an empty page (for example after header eviction)
+        // is maintenance. Continue on the next regular tick without making
+        // the collector spin or showing the indexing banner.
+        let pending = batch.more || self.journals.next.is_some();
+        batch.more = pending && (!self.journals.caught_up || !batch.files.is_empty());
+        self.journals.caught_up = !batch.more;
+        self.tail.finish_linked_scan(pending);
         Ok(batch)
     }
 

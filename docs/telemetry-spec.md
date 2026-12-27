@@ -484,12 +484,17 @@ version was exercised, and GitHub does not guarantee a stable log schema across 
   (version 1, up to 8 KiB). Visit strictly decreasing numbered journals in that
   directory. Stop at a missing, ineligible or invalid predecessor. Detached
   archives are ignored. Previously committed usage remains if a file disappears.
-- Discover up to 128 journals per page. Reserve 1 MiB of the shared 64 MiB
-  budget for link checks. As with other transcripts the byte budget is checked
-  between files, so one large file can exceed it. Resume at the next journal
-  even if the head keeps growing. Only heads are polled between full scans.
-  Each journal has its own age check, file identity and cursor. On restart the
-  first line can be read again even at EOF to recover the chain.
+- Each page covers up to 128 journals needing header probes or unfinished
+  reads. Up to 4,096 cached headers allow unchanged journals at EOF to be
+  rechecked using metadata alone. If the directory changes between pages,
+  trace links again from the head so deleted predecessors stay detached.
+  Recent heads from earlier pages remain eligible between scans while cached.
+  An evicted header may need another probe on a later tick. At most 128
+  cursors advance per poll, including when many heads grow together.
+- Reserve 1 MiB of the shared 64 MiB budget for link checks. The byte budget
+  is checked between files, so one large file can exceed it. Each journal has
+  its own age check, file identity and cursor. On restart the first line can
+  be read again even at EOF to recover the chain.
 - Only newline-terminated records advance the cursor. Drain lines
   over 1 MiB in chunks and ignore them. Skip malformed, future, ephemeral, forwarded
   and replay-checkpoint records. Check the clock when parsing each shutdown so a
