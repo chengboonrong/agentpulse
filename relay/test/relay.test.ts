@@ -428,11 +428,38 @@ describe("push", () => {
       expect(((await stored(p.id)).get("meta") as { push: { activity: string } }).push.activity).toBe(activity);
     });
 
-    it("shares hourly limits between alerts and Live Activity", async () => {
+    // Exercise every push, keeping the repeated setup inside one Durable Object
+    // call. Go through HTTP for the last allowed push and the requests over quota.
+    async function fillQuota(
+      signal: AbortSignal,
+      p: { id: string; mac: string },
+      urgent: boolean,
+      limit: number,
+      alternate: "update" | "alert" = "update",
+    ) {
+      // Stop the loop on timeout before it can use the next test's APNs mock.
+      // The test's AbortSignal can't be read inside a different Durable Object.
+      let aborted = signal.aborted;
+      signal.addEventListener("abort", () => { aborted = true; }, { once: true });
+      await runInDurableObject(stub(p.id), async (pairing) => {
+        for (let i = 0; i < limit - 1; i++) {
+          if (aborted) return;
+          clock += 1000;
+          const body = { event: i % 2 ? alternate : "update", message: "m", urgent };
+          const r = await pairing.handle({ id: p.id, method: "POST", action: "push", token: p.mac, body, etag: null });
+          expect(r.status).toBe(200);
+        }
+      });
+      signal.throwIfAborted();
+      expect((await push(p, { event: alternate, message: "m", urgent })).status).toBe(200);
+      signal.throwIfAborted();
+    }
+
+    it("shares hourly limits between alerts and Live Activity", async ({ signal }) => {
       mockApns();
       const p = await withTokens("development", { activity, alert: "ef".repeat(40) });
       for (const [urgent, limit] of [[false, 60], [true, 12]] as const) {
-        for (let i = 0; i < limit; i++) expect((await push(p, { event: i % 2 ? "alert" : "update", message: "m", urgent })).status).toBe(200);
+        await fillQuota(signal, p, urgent, limit, "alert");
         for (const event of ["alert", "update"]) expect((await push(p, { event, message: "m", urgent })).status).toBe(429);
       }
     });
@@ -454,43 +481,39 @@ describe("push", () => {
       expect((await req("POST", `/v1/pairings/${p.id}/push`, { token: p.mac, body: { event: "update", message: "m", urgent: false }, tick: false })).status).toBe(200);
     });
 
-    it("allows 60 regular and 12 urgent pushes an hour, counted apart", async () => {
+    it("allows 60 regular and 12 urgent pushes an hour, counted apart", async ({ signal }) => {
       const apns = mockApns();
       const p = await withTokens("production");
-      for (let i = 0; i < 12; i++) expect((await push(p, { event: "update", message: "m", urgent: true })).status).toBe(200);
+      await fillQuota(signal, p, true, 12);
       expect((await push(p, { event: "update", message: "m", urgent: true })).status).toBe(429);
-      for (let i = 0; i < 60; i++) expect((await push(p, { event: "update", message: "m", urgent: false })).status).toBe(200);
+      await fillQuota(signal, p, false, 60);
       expect((await push(p, { event: "update", message: "m", urgent: false })).status).toBe(429);
       expect(apns).toHaveBeenCalledTimes(72);
       clock += 60 * MIN;
       expect((await push(p, { event: "update", message: "m", urgent: true })).status).toBe(200);
     });
 
-    it("doesn't bring a pairing deleted during a push back, nor drop a token replaced meanwhile", async () => {
-      // APNs answers from inside the Durable Object: promises and I/O objects can't cross
-      // between it and the test, so the test releases the answer with runInDurableObject.
-      let gone!: () => void;
+    it.each(["delete pairing", "replace token"])("preserves a change during a push: %s", async (change) => {
+      const p = await withTokens("production");
+      const path = `/v1/pairings/${p.id}`;
+      const fresh = "ef".repeat(40);
+      let status: number | undefined;
+      // Make the change while the push is waiting on APNs. Keep the response and
+      // its promise in the calling Durable Object, even if the change fails.
       const apns = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
-        await new Promise<void>((r) => (gone = r));
+        const r = change === "delete pairing"
+          ? await req("DELETE", path, { token: p.phone })
+          : await req("PUT", `${path}/push-tokens`, { token: p.phone, body: { activity: fresh, environment: "production" } });
+        status = r.status;
         return Response.json({ reason: "Unregistered" }, { status: 410 });
       });
 
-      const deleted = await withTokens("production");
-      let pending = push(deleted, { event: "update", message: "m", urgent: false });
-      await vi.waitFor(() => expect(apns).toHaveBeenCalledTimes(1));
-      expect((await req("DELETE", `/v1/pairings/${deleted.id}`, { token: deleted.phone })).status).toBe(204);
-      await runInDurableObject(stub(deleted.id), () => gone());
-      expect((await pending).status).toBe(410);
-      expect((await stored(deleted.id)).size).toBe(0);
-
-      const replaced = await withTokens("production");
-      pending = push(replaced, { event: "update", message: "m", urgent: false });
-      await vi.waitFor(() => expect(apns).toHaveBeenCalledTimes(2));
-      const fresh = "ef".repeat(40);
-      expect((await req("PUT", `/v1/pairings/${replaced.id}/push-tokens`, { token: replaced.phone, body: { activity: fresh, environment: "production" } })).status).toBe(204);
-      await runInDurableObject(stub(replaced.id), () => gone());
-      expect((await pending).status).toBe(410);
-      expect(((await stored(replaced.id)).get("meta") as { push: { activity: string } }).push.activity).toBe(fresh);
+      expect((await push(p, { event: "update", message: "m", urgent: false })).status).toBe(410);
+      expect(apns).toHaveBeenCalledTimes(1);
+      expect(status).toBe(204);
+      const data = await stored(p.id);
+      if (change === "delete pairing") expect(data.size).toBe(0);
+      else expect((data.get("meta") as { push: { activity: string } }).push.activity).toBe(fresh);
     });
 
     it("signs a new JWT after APNs calls the cached one expired or invalid", async () => {
