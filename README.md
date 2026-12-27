@@ -111,7 +111,12 @@ paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple
 - Reads [Goose token history](docs/telemetry-spec.md#goose) from the shared
   CLI and Desktop usage ledger (schema 18, verified against v1.64.0). History
   may only appear after Goose closes. No live status, client attribution or cost.
-- Counts tokens once per API response (Claude Code logs each response several times).
+  **Using Goose with Claude Code or Codex CLI?** If both tools save the same
+  usage, combined token totals count it twice, including on widgets and phones.
+  Goose adds no cost. Turn off **Goose** in **Settings → Agents** to exclude
+  all Goose usage from totals. Collection continues, and turning it back on
+  restores the full history, including any overlap.
+- Counts repeated copies of a response within a Claude Code transcript once.
   From Codex rollouts it reads only metadata records; message, tool and reasoning lines are
   skipped without being parsed.
 - Estimates cost from an editable price table. Costs are always labelled as estimates.

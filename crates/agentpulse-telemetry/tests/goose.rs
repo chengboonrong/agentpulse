@@ -182,11 +182,18 @@ fn bounded_pages_advance_even_with_only_invalid_rows() {
         SELECT i,'20261001_1',1790812800,'PRIVATE',i,1 FROM ids;
         UPDATE usage_ledger SET model=NULL WHERE id<=512;",
     );
-    let mut a = GooseAdapter::new(db);
+    let mut a = GooseAdapter::new(db.clone());
     let b = a.poll(&Default::default(), 0).unwrap();
     assert!(b.more && b.events.is_empty());
     let mut store = Store::open_in_memory().unwrap();
     store.apply(&b, &|_| None).unwrap();
+    // A schema change between pages must not consume or lose the pending row.
+    write(&db, "INSERT INTO schema_version(version) VALUES (19)");
+    let offsets = store.offsets().unwrap();
+    for _ in 0..2 {
+        assert!(a.poll(&offsets, 0).is_err());
+    }
+    write(&db, "DELETE FROM schema_version WHERE version=19");
     let b = a.poll(&store.offsets().unwrap(), 0).unwrap();
     assert!(!b.more);
     assert_eq!(b.events[0].usage.total(), 514);

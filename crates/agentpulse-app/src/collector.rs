@@ -393,8 +393,12 @@ impl Collector {
                     }
                 }
                 Err(e) => {
-                    tracing::warn!(error = %format!("{e:#}"), provider = provider.label(), "adapter poll failed");
-                    src.poll_error = Some(format!("{}: {e:#}", provider.label()));
+                    // Goose keeps returning its schema error during retry backoff.
+                    let message = format!("{}: {e:#}", provider.label());
+                    if provider != Provider::Goose || src.poll_error.as_ref() != Some(&message) {
+                        tracing::warn!(error = %format!("{e:#}"), provider = provider.label(), "adapter poll failed");
+                    }
+                    src.poll_error = Some(message);
                     src.more = false;
                 }
             }
@@ -1722,6 +1726,51 @@ mod tests {
         assert!(payload.sessions.is_empty());
         assert_eq!(payload.cat.state, "sleeping");
         assert_eq!(payload.today.tokens, crate::format::wire_tokens(60));
+    }
+
+    #[test]
+    fn goose_usage_overlapping_claude_counts_twice_until_hidden() {
+        let claude = Fake::new(Provider::ClaudeCode);
+        let goose = Fake::new(Provider::Goose);
+        let t = now_ms();
+        for (source, id, model) in [
+            (&claude, "cli", "claude-sonnet-5-5"),
+            (&goose, "20261001_1", ""),
+        ] {
+            let mut e = event(id, id, model, t, 20);
+            e.usage.input = 100;
+            e.unknown_tier = source.provider == Provider::Goose;
+            let mut b = batch(vec![e], vec![delta(id, &[t])]);
+            b.provider = source.provider;
+            b.files.clear();
+            source.polls.lock().unwrap().push_back(Ok(b));
+        }
+        let mut c = Collector::new(
+            vec![Box::new(claude), Box::new(goose)],
+            Store::open_in_memory().unwrap(),
+            PriceBook::builtin(),
+            vec![],
+        )
+        .unwrap();
+        let both = c.tick();
+        assert_eq!(both.today_tokens.total(), 240);
+        assert_eq!(both.today_unpriced_events, 1);
+        c.set_hidden(BTreeSet::from([Provider::Goose]));
+        let cli = c.tick();
+        assert_eq!(cli.today_tokens.total(), 120);
+        assert_eq!(cli.today_unpriced_events, 0);
+        assert!(matches!(cli.today_cost_usd, Reading::Estimated(usd) if usd > 0.));
+        c.set_hidden(BTreeSet::new());
+        let restored = c.tick();
+        assert_eq!(restored.today_tokens, both.today_tokens);
+        for s in [&both, &cli, &restored] {
+            assert_eq!(s.today_cost_usd, cli.today_cost_usd);
+            let payload = widget_export::phone_payload(s, &Default::default(), Default::default());
+            assert_eq!(
+                payload.today.tokens,
+                crate::format::wire_tokens(s.today_tokens.total())
+            );
+        }
     }
 
     #[test]

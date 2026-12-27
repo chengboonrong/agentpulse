@@ -499,9 +499,26 @@ AgentPulse reads shared Goose token history. A recent row labelled **Usage** sho
 the last ledger time. Goose can resume it. No exit, live state, process identity,
 runtime, rate, plan or request timeline is inferred. Goose stores optional
 provider-reported or estimated costs. AgentPulse leaves all entries unpriced
-and counts unpriced ledger records in aggregate usage notes. Hiding
-`goose` removes the rows and their share of totals, including widget totals, while
-collection continues. Goose never contributes to live counts.
+and counts unpriced ledger records in aggregate usage notes. Goose never
+contributes to live counts.
+
+### Overlap with other agents
+
+**One request can count twice across agents.** Goose v1.64.0 can invoke
+[Claude Code](https://github.com/block/goose/blob/360f14ee4502bc815f57a632632dd516c983e816/crates/goose/src/providers/claude_code.rs#L311-L380)
+or [Codex CLI](https://github.com/block/goose/blob/360f14ee4502bc815f57a632632dd516c983e816/crates/goose/src/providers/codex.rs#L125-L180).
+If both the CLI and Goose record the same work, AgentPulse counts each source
+independently. The ledger has no shared request ID. Matching by time or token
+count could discard unrelated work. In a synthetic example, a 120-token Claude
+response also recorded by Goose produced 240 tokens in combined totals.
+Whether both stores receive records depends on the client and configuration.
+No live provider was tested. Only the CLI entry can add to estimated cost
+because Goose entries are unpriced.
+
+Turn off **Goose** in **Settings → Agents** to remove all Goose rows and their
+contribution to daily, widget and phone totals, including Goose-only usage.
+The example then shows 120 tokens. Collection continues while hidden. Turning
+Goose back on restores its history and returns the example total to 240.
 
 ### Source and privacy
 
@@ -511,6 +528,9 @@ requires **schema 18** (`max(schema_version.version)`), verified against
 [Goose v1.64.0](https://github.com/block/goose/releases/tag/v1.64.0).
 [Migration 15](https://github.com/block/goose/blob/360f14ee4502bc815f57a632632dd516c983e816/crates/goose/src/session/session_manager.rs#L1715-L1759)
 added the ledger. Earlier schemas and future versions are outside this contract.
+An unsupported schema remains visible as an error. AgentPulse rechecks it
+when the database changes or after one minute. Read failures retry on the
+next poll. Neither failure advances the cursor.
 
 - On macOS read `~/.local/share/goose/sessions/sessions.db` or use an absolute
   `XDG_DATA_HOME` in place of `~/.local/share`. An absolute

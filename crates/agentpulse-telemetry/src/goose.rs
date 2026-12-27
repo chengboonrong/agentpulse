@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use agentpulse_core::{
     AgentAdapter, FileCursor, FileIdentity, LiveSession, PollBatch, Provider, SessionDelta,
@@ -18,6 +18,8 @@ use crate::tail::identity_of;
 
 const CURSOR: &str = "goose:usage_ledger";
 const ROWS: i64 = 512;
+const SCHEMA_RETRY: Duration = Duration::from_secs(60);
+const UNSUPPORTED: &str = "Unsupported Goose usage schema";
 
 #[derive(Clone, Copy, PartialEq)]
 struct Stamp {
@@ -29,11 +31,16 @@ struct Stamp {
 pub struct GooseAdapter {
     db: PathBuf,
     last: Option<(Stamp, u64)>,
+    unsupported: Option<(Stamp, Instant)>,
 }
 
 impl GooseAdapter {
     pub fn new(db: PathBuf) -> Self {
-        Self { db, last: None }
+        Self {
+            db,
+            last: None,
+            unsupported: None,
+        }
     }
 
     pub fn default_root() -> Option<PathBuf> {
@@ -85,17 +92,16 @@ fn stamp(db: &Path) -> Option<Stamp> {
 
 // Even a read-only SQLite connection can create or change WAL sidecars.
 // Immutable bypasses them, so only accept a stable, sidecar-free main file.
-fn quiet(db: &Path) -> Option<Stamp> {
-    let stamp = stamp(db)?;
+fn has_sidecars(db: &Path) -> bool {
     for suffix in ["-wal", "-shm", "-journal"] {
         let mut sidecar = db.as_os_str().to_owned();
         sidecar.push(suffix);
         if !matches!(fs::symlink_metadata(sidecar), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
         {
-            return None;
+            return true;
         }
     }
-    Some(stamp)
+    false
 }
 
 fn open(db: &Path) -> anyhow::Result<Connection> {
@@ -114,6 +120,10 @@ fn open(db: &Path) -> anyhow::Result<Connection> {
     conn.busy_timeout(Duration::ZERO)?;
     conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, 65536)?;
     conn.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA cache_size=-512;")?;
+    Ok(conn)
+}
+
+fn supported(conn: &Connection) -> rusqlite::Result<bool> {
     // Reject views, virtual tables and generated columns before querying any
     // values. INTEGER primary keys keep version and cursor lookups indexed.
     for (table, key) in [("schema_version", "version"), ("usage_ledger", "id")] {
@@ -127,12 +137,13 @@ fn open(db: &Path) -> anyhow::Result<Connection> {
             [table, key],
             |r| r.get(0),
         )?;
-        anyhow::ensure!(valid);
+        if !valid {
+            return Ok(false);
+        }
     }
     let version: i64 =
         conn.query_row("SELECT max(version) FROM schema_version", [], |r| r.get(0))?;
-    anyhow::ensure!(version == 18);
-    Ok(conn)
+    Ok(version == 18)
 }
 
 fn event(row: &Row<'_>, id: i64, now: i64) -> Option<UsageEvent> {
@@ -182,8 +193,11 @@ fn event(row: &Row<'_>, id: i64, now: i64) -> Option<UsageEvent> {
     })
 }
 
-fn read(db: &Path, mut after: i64, batch: &mut PollBatch) -> anyhow::Result<u64> {
+fn read(db: &Path, mut after: i64, batch: &mut PollBatch) -> anyhow::Result<Option<u64>> {
     let conn = open(db)?;
+    if !supported(&conn)? {
+        return Ok(None);
+    }
     // Rewind after deletion or truncation. Storage deduplicates replays.
     if after > 0
         && !conn.query_row(
@@ -227,7 +241,7 @@ fn read(db: &Path, mut after: i64, batch: &mut PollBatch) -> anyhow::Result<u64>
             ..Default::default()
         });
     }
-    Ok(after as u64)
+    Ok(Some(after as u64))
 }
 
 impl AgentAdapter for GooseAdapter {
@@ -248,9 +262,23 @@ impl AgentAdapter for GooseAdapter {
             more: false,
             rate_limits: None,
         };
-        let Some(before) = quiet(&self.db) else {
+        let Some(before) = stamp(&self.db) else {
+            self.unsupported = None;
             return Ok(empty());
         };
+        // Keep reporting the mismatch while backing off. Never cache an I/O
+        // failure or advance the committed cursor past a pending page.
+        let busy = has_sidecars(&self.db);
+        if self
+            .unsupported
+            .is_some_and(|(s, at)| s == before && (busy || at.elapsed() < SCHEMA_RETRY))
+        {
+            anyhow::bail!(UNSUPPORTED);
+        }
+        self.unsupported = None;
+        if busy {
+            return Ok(empty());
+        }
         let cursor = offsets
             .get(CURSOR)
             .filter(|c| c.identity == Some(before.identity));
@@ -260,12 +288,17 @@ impl AgentAdapter for GooseAdapter {
         }
         let mut batch = empty();
         let result = read(&self.db, i64::try_from(after).unwrap_or(0), &mut batch);
-        if quiet(&self.db) != Some(before) {
+        if stamp(&self.db) != Some(before) || has_sidecars(&self.db) {
             return Ok(empty());
         }
         // Never include SQLite diagnostics, file paths or schema text in errors.
-        let next =
-            result.map_err(|_| anyhow::anyhow!("Unreadable or unsupported Goose usage ledger"))?;
+        let Some(next) =
+            result.map_err(|_| anyhow::anyhow!("Unreadable or unsupported Goose usage ledger"))?
+        else {
+            self.last = None;
+            self.unsupported = Some((before, Instant::now()));
+            anyhow::bail!(UNSUPPORTED);
+        };
         if after != next {
             batch.files.push(FileCursor {
                 path: CURSOR.into(),
@@ -275,5 +308,55 @@ impl AgentAdapter for GooseAdapter {
         }
         self.last = (!batch.more).then_some((before, next));
         Ok(batch)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_schema_errors_back_off_but_read_errors_do_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().canonicalize().unwrap().join("sessions.db");
+        let mut adapter = GooseAdapter::new(db.clone());
+        let offsets = HashMap::new();
+        fs::write(&db, b"invalid database").unwrap();
+        assert!(adapter.poll(&offsets, 0).is_err());
+        assert!(adapter.unsupported.is_none());
+
+        fs::remove_file(&db).unwrap();
+        Connection::open(&db)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE schema_version(version INTEGER PRIMARY KEY);
+                 INSERT INTO schema_version VALUES (19);
+                 CREATE TABLE usage_ledger(id INTEGER PRIMARY KEY);",
+            )
+            .unwrap();
+        assert_eq!(
+            adapter.poll(&offsets, 0).unwrap_err().to_string(),
+            UNSUPPORTED
+        );
+        let (s, first) = adapter.unsupported.unwrap();
+        assert_eq!(
+            adapter.poll(&offsets, 0).unwrap_err().to_string(),
+            UNSUPPORTED
+        );
+        assert_eq!(adapter.unsupported.unwrap().1, first, "no new read");
+
+        let expired = first - SCHEMA_RETRY;
+        adapter.unsupported = Some((s, expired));
+        let wal = db.with_file_name("sessions.db-wal");
+        fs::write(&wal, []).unwrap();
+        assert!(adapter.poll(&offsets, 0).is_err());
+        assert_eq!(
+            adapter.unsupported.unwrap().1,
+            expired,
+            "writer still active"
+        );
+        fs::remove_file(wal).unwrap();
+        assert!(adapter.poll(&offsets, 0).is_err());
+        assert_ne!(adapter.unsupported.unwrap().1, expired, "retried");
     }
 }
