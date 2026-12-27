@@ -21,7 +21,7 @@ mengikut aktiviti sebenar ejen tersebut.
 </p>
 
 Ini ialah binaan awal: menyokong sesi **Claude Code**, **Codex CLI**, **OpenCode**, **Grok CLI**,
-**Qwen Code** dan **Gemini CLI**, lima skrin (Ringkasan, Sesi dengan butiran setiap sesi, Penggunaan,
+**Qwen Code** dan **Gemini CLI**, sejarah tamat **GitHub Copilot CLI**, lima skrin (Ringkasan, Sesi dengan butiran setiap sesi, Penggunaan,
 Pembersihan dan Penampilan), kucing bar menu, jalur desktop 8-bit di atas Dock, serta widget desktop.
 Lihat [docs/roadmap.md](docs/roadmap.md) untuk ciri yang sudah dan belum dibina.
 
@@ -101,6 +101,10 @@ telefon berpasangan dan Apple Watch semasa pecutan. Widget memaparkan bingkai pe
 - Mengesan sesi Claude Code, Codex, OpenCode, Grok CLI, Qwen Code dan Gemini CLI, termasuk sub-ejen,
   serta menjejak transkripnya secara langsung (OpenCode dibaca daripada pangkalan data SQLite miliknya).
   Setiap baris menyatakan ejennya.
+- Mengimport [ringkasan tamat GitHub Copilot CLI](docs/telemetry-spec.md#github-copilot-cli)
+  bagi sesi yang selesai dan gagal. Pertambahan token dikira pada hari sesi tamat.
+  Sesi yang disambung semula boleh terkurang kira apabila pembilang ditetapkan semula.
+  Status langsung, pemasaan permintaan dan kos tidak tersedia.
 - Mengira token sekali bagi setiap respons API (Claude Code merekodkan setiap respons beberapa kali).
   Daripada fail rollout Codex, ia hanya membaca rekod metadata; baris mesej, alat dan penaakulan dilangkau tanpa dihuraikan.
 - Menganggarkan kos daripada jadual harga yang boleh disunting. Kos sentiasa dilabel sebagai anggaran.
@@ -219,6 +223,7 @@ cargo test --workspace
 | Direktori Grok CLI | `GROK_HOME` (lalai `~/.grok`) |
 | Direktori Qwen Code | `QWEN_RUNTIME_DIR` (lalai `~/.qwen`) |
 | Direktori Gemini CLI | `GEMINI_CLI_HOME`, kemudian `.gemini` (lalai `~/.gemini`) |
+| Direktori GitHub Copilot CLI | `COPILOT_HOME` (lalai `~/.copilot`) |
 | Harga | Letakkan `pricing.toml` dalam direktori data; ia menggantikan jadual terbina dalam. Format: [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
 | Animasi hidup/mati | Skrin Tetapan. `AGENTPULSE_ANIMATION=on` atau `off` mengatasinya; Kurangkan Pergerakan macOS sentiasa menghentikannya |
 | Kelajuan animasi | Skrin Tetapan. `AGENTPULSE_ANIMATION_SPEED=1.5` (0.25 hingga 3) mengatasinya |

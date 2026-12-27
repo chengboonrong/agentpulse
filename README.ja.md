@@ -21,7 +21,7 @@
 </p>
 
 本アプリは初期ビルドです。**Claude Code**、**Codex CLI**、**OpenCode**、**Grok CLI**、
-**Qwen Code**、**Gemini CLI** のセッションに対応し、5 つの画面（概要、セッションおよび各セッションの詳細、
+**Qwen Code**、**Gemini CLI** のセッションと **GitHub Copilot CLI** の終了履歴に対応し、5 つの画面（概要、セッションおよび各セッションの詳細、
 使用量、クリーンアップ、外観）、メニューバーのネコ、Dock の上の 8 ビットデスクトップストリップ、デスクトップウィジェットを備えています。
 実装済みおよび未実装の機能については [docs/roadmap.md](docs/roadmap.md) をご覧ください。
 
@@ -91,6 +91,7 @@ Dock の上にドッキングできるオプションの 8 ビットストリッ
 ## 主な機能
 
 - Claude Code、Codex、OpenCode、Grok CLI、Qwen Code、Gemini CLI のセッション（サブエージェントを含む）を検出し、ログをリアルタイムに追跡します（OpenCode は SQLite ストアから読み取り）。各行に対象エージェントが表示されます。
+- 完了および失敗したセッションの [GitHub Copilot CLI 終了サマリー](docs/telemetry-spec.md#github-copilot-cli) を取り込みます。トークン増加分は終了日に計上されます。再開されたセッションではカウンターのリセットにより少なく集計される場合があります。リアルタイムの状態、リクエストのタイミング、コストは利用できません。
 - トークンは API 応答ごとに 1 回だけ集計します（Claude Code は同じ応答を複数回記録するため）。Codex のロールアウトからはメタデータ行のみを読み取り、メッセージ・ツール・推論の行はパースせずスキップします。
 - 編集可能な価格表からコストを推定します。コストには常に推定値であることを明記します。
 - 実行中の各セッションを PID と開始時刻でプロセスに紐づけ（Codex ではロールアウトを開いているプロセスを特定）、プロセスツリー全体の CPU と常駐メモリを計測します。複数のセッションをホストする Codex プロセスの場合は分割せず「利用不可」と表示します。
@@ -169,6 +170,7 @@ cargo test --workspace
 | Grok CLI ディレクトリ | `GROK_HOME`（既定：`~/.grok`） |
 | Qwen Code ディレクトリ | `QWEN_RUNTIME_DIR`（既定：`~/.qwen`） |
 | Gemini CLI ディレクトリ | `GEMINI_CLI_HOME` 配下の `.gemini`（既定：`~/.gemini`） |
+| GitHub Copilot CLI ディレクトリ | `COPILOT_HOME`（既定：`~/.copilot`） |
 | 価格表 | データディレクトリに `pricing.toml` を置くと組み込み価格表を置き換えます。形式：[crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
 | アニメーションのオン／オフ | 設定画面で変更。`AGENTPULSE_ANIMATION=on` または `off` で上書き可能。macOS の「視差効果を減らす」が有効な場合は常に停止します |
 | アニメーション速度 | 設定画面で変更。`AGENTPULSE_ANIMATION_SPEED=1.5`（0.25〜3）で上書き可能 |

@@ -12,6 +12,15 @@ SITE = Path(__file__).resolve().parent.parent / "site"
 ORIGIN = "https://agentpulse.snitco.com"
 DMG = "https://github.com/chengboonrong/agentpulse/releases/latest/download/AgentPulse.dmg"
 EXPECTED = ["cats", "answers", "menubar", "iphone", "private", "agents", "download"]
+EXPECTED_AGENTS = [
+    "Claude Code",
+    "Codex CLI",
+    "OpenCode",
+    "Grok CLI",
+    "Qwen Code",
+    "Gemini CLI",
+    "GitHub Copilot CLI",
+]
 # Fill in when Apple approves the iPhone app; until then test_app_store_link fails on purpose.
 APP_STORE = re.compile(r"^https://apps\.apple\.com/app/(?:[a-z0-9-]+/)?id\d+$")
 REDUCED = "(prefers-reduced-motion: reduce)"
@@ -45,9 +54,12 @@ class Page(HTMLParser):
         self.alternates = {}
         self.language_links = {}
         self.language_current = []
+        self.agent_pills = []
         self._picture = None
         self._in_language_nav = False
         self._in_language_current = False
+        self._in_pills = False
+        self._pill_text = None
         self._skip = 0
 
     def handle_starttag(self, tag, attrs):
@@ -98,6 +110,10 @@ class Page(HTMLParser):
                 self.language_links[a["hreflang"]] = a["href"]
         if tag == "section" and a.get("id"):
             self.section_ids.append(a["id"])
+        if tag == "ul" and "pills" in (a.get("class") or "").split():
+            self._in_pills = True
+        if self._in_pills and tag == "li":
+            self._pill_text = []
 
     def handle_endtag(self, tag):
         if tag in ("script", "style", "title"):
@@ -108,10 +124,17 @@ class Page(HTMLParser):
             self._in_language_nav = False
         if self._in_language_current and tag in ("span", "a"):
             self._in_language_current = False
+        if self._in_pills and tag == "li" and self._pill_text is not None:
+            self.agent_pills.append(" ".join("".join(self._pill_text).split()))
+            self._pill_text = None
+        if self._in_pills and tag == "ul":
+            self._in_pills = False
 
     def handle_data(self, data):
         if self._in_language_current:
             self.language_current.append(data)
+        if self._pill_text is not None:
+            self._pill_text.append(data)
         if not self._skip:
             self.text.append(data)
 
@@ -258,6 +281,9 @@ class SiteRules(unittest.TestCase):
 
     def test_sections_in_order(self):
         self.assertEqual([i for i in self.page.section_ids if i in EXPECTED], EXPECTED)
+
+    def test_supported_agents_listed(self):
+        self.assertEqual(self.page.agent_pills, EXPECTED_AGENTS)
 
     def test_cpu_claim(self):
         # docs/roadmap.md "Measured results": the collector rows, never the 1.5% whole-app row.

@@ -20,7 +20,7 @@ AgentPulse 是一款原生 macOS 应用，让你一眼看出 Mac 上的 AI 编�
 </p>
 
 当前的早期版本支持 **Claude Code**、**Codex CLI**、**OpenCode**、**Grok CLI**、
-**Qwen Code** 和 **Gemini CLI**。应用有五个主要页面，分别是概览、会话（可查看单个会话的详情）、用量、清理和外观。
+**Qwen Code** 和 **Gemini CLI** 的会话，以及 **GitHub Copilot CLI** 的结束历史。应用有五个主要页面，分别是概览、会话（可查看单个会话的详情）、用量、清理和外观。
 你也可以通过菜单栏里的猫咪、程序坞上方的 8 位像素风桌面条和桌面小组件查看动态。
 已实现和计划中的功能见[开发路线图](docs/roadmap.md)。
 
@@ -96,6 +96,8 @@ AgentPulse 是一款原生 macOS 应用，让你一眼看出 Mac 上的 AI 编�
 
 - **发现会话。** 自动识别 Claude Code、Codex、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的会话，包括子智能体。
   AgentPulse 持续跟踪会话记录的新增内容，OpenCode 的记录则从其 SQLite 数据库读取。列表中的每一行都标明对应的助手。
+- **导入 GitHub Copilot CLI 结束摘要。** 导入已完成和失败会话的 [GitHub Copilot CLI 结束摘要](docs/telemetry-spec.md#github-copilot-cli)。
+  Token 增量计入会话结束当天。恢复的会话在计数器重置时可能会少计。不提供实时状态、请求耗时和费用估算。
 - **统计 Token。** 每次 API 响应只计一次，即使 Claude Code 为同一次响应写入多条记录。
   对于 Codex 的 rollout 文件，AgentPulse 只读取元数据记录，直接跳过消息、工具调用和推理所在的行，不解析这些行。
 - **估算费用。** 根据可编辑的价格表计算费用，并明确标注为预估值。
@@ -214,6 +216,7 @@ cargo test --workspace
 | Grok CLI 目录 | `GROK_HOME`，默认为 `~/.grok` |
 | Qwen Code 目录 | `QWEN_RUNTIME_DIR`，默认为 `~/.qwen` |
 | Gemini CLI 目录 | `GEMINI_CLI_HOME` 下的 `.gemini`，默认路径为 `~/.gemini` |
+| GitHub Copilot CLI 目录 | `COPILOT_HOME`，默认为 `~/.copilot` |
 | 价格表 | 在数据目录中放入 `pricing.toml` 即可替换内置价格表。格式参见 [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
 | 动画开关 | 在“设置”中调整。设置 `AGENTPULSE_ANIMATION=on` 或 `AGENTPULSE_ANIMATION=off` 可覆盖应用设置。只要 macOS 开启了“减少动态效果”，动画就会停止 |
 | 动画速度 | 在“设置”中调整。可用 `AGENTPULSE_ANIMATION_SPEED=1.5` 覆盖应用设置，取值范围为 0.25 至 3 |

@@ -21,7 +21,7 @@ AI 程式設計代理程式的狀態：Token、預估費用、執行時間、CPU
 </p>
 
 此為早期版本，支援 **Claude Code**、**Codex CLI**、**OpenCode**、**Grok CLI**、
-**Qwen Code** 與 **Gemini CLI** 工作階段，包含五個畫面（總覽、工作階段及個別工作階段詳情、
+**Qwen Code** 與 **Gemini CLI** 工作階段，以及 **GitHub Copilot CLI** 結束紀錄，包含五個畫面（總覽、工作階段及個別工作階段詳情、
 用量、清理、外觀）、選單列貓咪、位於 Dock 上方的 8 位元桌面條，以及桌面小工具。
 已完成與規劃中的功能請見 [docs/roadmap.md](docs/roadmap.md)。
 
@@ -91,6 +91,7 @@ AI 程式設計代理程式的狀態：Token、預估費用、執行時間、CPU
 ## 功能
 
 - 自動尋找 Claude Code、Codex、OpenCode、Grok CLI、Qwen Code 與 Gemini CLI 的工作階段（包含子代理程式），並即時追蹤其紀錄檔（OpenCode 則從其 SQLite 資料庫讀取）。每一列都會標示對應的代理程式。
+- 匯入已完成與失敗工作階段的 [GitHub Copilot CLI 結束摘要](docs/telemetry-spec.md#github-copilot-cli)。Token 增量計入結束當日。恢復的工作階段在計數器重設時可能會低估。不提供即時狀態、請求時間與費用估算。
 - 每次 API 回應僅計算一次 Token（即使 Claude Code 會多次寫入同一筆回應）。針對 Codex 的 rollout 檔案，只會讀取中繼資料紀錄，直接略過訊息、工具呼叫與推理行而不加以解析。
 - 依可編輯的價格表估算費用，並始終將費用標示為預估值。
 - 依 PID 與啟動時間將每個執行中的工作階段對應至其程序（Codex 則比對開啟該 rollout 檔案的程序），並量測整個程序樹的 CPU 與常駐記憶體。若單一 Codex 程序同時承載多個工作階段，會顯示為無法取得，而不會平分。
@@ -170,6 +171,7 @@ cargo test --workspace
 | Grok CLI 目錄 | `GROK_HOME`（預設 `~/.grok`） |
 | Qwen Code 目錄 | `QWEN_RUNTIME_DIR`（預設 `~/.qwen`） |
 | Gemini CLI 目錄 | `GEMINI_CLI_HOME` 下的 `.gemini`（預設 `~/.gemini`） |
+| GitHub Copilot CLI 目錄 | `COPILOT_HOME`（預設 `~/.copilot`） |
 | 價格表 | 將 `pricing.toml` 放入資料目錄即可取代內建價格表。格式見 [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
 | 動畫開關 | 在「設定」畫面中調整。`AGENTPULSE_ANIMATION=on` 或 `off` 可覆寫；若 macOS 開啟「減少動態效果」則一律停止動畫 |
 | 動畫速度 | 在「設定」畫面中調整。`AGENTPULSE_ANIMATION_SPEED=1.5`（範圍 0.25 至 3）可覆寫 |
