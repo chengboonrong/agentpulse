@@ -33,14 +33,47 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)" && swift --version
       - run: swift test --package-path link
 
-  ios:
+  # The iOS suites take ~20 minutes on hosted macOS. Skip them when the change touches
+  # nothing the app build, its UI tests or this workflow reads. Fails open: if the diff
+  # can't be computed, both suites run.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ios: ${{ steps.diff.outputs.ios }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          # A pull request's merge commit has the base as its first parent.
+          BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+        run: |
+          if files=$(git diff --no-renames --name-only "$BASE" HEAD); then
+            echo "$files"
+            if grep -qE '^(ios/|link/|macos/|scripts/ci-ios\.sh$|\.github/workflows/ci\.yml$)' <<< "$files"; then
+              ios=true
+            else
+              ios=false
+            fi
+          else
+            ios=true
+          fi
+          echo "ios=$ios" | tee -a "$GITHUB_OUTPUT"
+
+  # Two jobs rather than a matrix: a skipped matrix job doesn't report the per-suite
+  # check names that branch protection requires.
+  ios-iphone:
+    name: ios (iphone)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ios != 'false' }}
     runs-on: macos-26
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [iphone, ipad]
-    steps:
+    env:
+      SUITE: iphone
+    steps: &ios-steps
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
@@ -50,16 +83,26 @@ jobs:
       - name: Install XcodeGen
         run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
       - name: Check localization, build AgentPulse and run the UI suite
-        run: scripts/ci-ios.sh ${{ matrix.suite }}
+        run: scripts/ci-ios.sh "$SUITE"
       - name: Keep the runner log and e2e trace of a failed suite
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: ios-${{ matrix.suite }}-failure-${{ github.run_attempt }}
-          path: ios/e2e/.e2e/ci-${{ matrix.suite }}/
+          name: ios-${{ env.SUITE }}-failure-${{ github.run_attempt }}
+          path: ios/e2e/.e2e/ci-${{ env.SUITE }}/
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
+
+  ios-ipad:
+    name: ios (ipad)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ios != 'false' }}
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      SUITE: ipad
+    steps: *ios-steps
 
   android:
     runs-on: ubuntu-latest
