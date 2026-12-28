@@ -145,10 +145,47 @@ Release checklist:
    `appcast.xml` from `target/bundle/`; its notes are what the notice shows:
    `gh release create v<version> --title "AgentPulse v<version>" --notes-file <notes.md> target/bundle/AgentPulse-<version>.{dmg,zip} target/bundle/AgentPulse.dmg target/bundle/appcast.xml`.
    The landing page and shell installer use the version-less `AgentPulse.dmg`.
-4. Update `version` and `sha256` in [the Homebrew cask](../Casks/agentpulse.rb).
-   Use the SHA-256 printed by `scripts/bundle.sh --release` for the versioned DMG.
+4. Check the [Homebrew sync](#homebrew-sync) after publishing. The maintainer’s Mac
+   updates both casks using the SHA-256 of the versioned DMG.
 5. Smoke-test from the previous version: open it, Check Now, Install Update, and confirm it
    relaunches as the new version with the menu-bar cat running.
+
+### Homebrew sync
+
+On the maintainer’s Mac, sign in to GitHub CLI as `chengboonrong` with write access
+to both repositories. Run `/usr/bin/python3 scripts/install_homebrew_sync.py`
+from the project root once and again after changing the script. This installs a
+private copy and starts a per-user LaunchAgent. It uses the existing `gh` login.
+
+At login and every 15 minutes while the Mac is awake and online, the job checks
+GitHub’s latest stable `vX.Y.Z` release. It skips unchanged casks. Before writing,
+it verifies the SHA-256 of `AgentPulse-X.Y.Z.dmg` against the release asset digest.
+A missing asset, downgrade or changed checksum for the same version stops the run.
+
+The job updates [the standalone tap](https://github.com/chengboonrong/homebrew-tap/blob/main/Casks/agentpulse.rb)
+directly. For [the original tap](../Casks/agentpulse.rb), it opens a pull request
+from `homebrew/agentpulse-X.Y.Z`. On a later check it squash-merges only the
+verified cask change once GitHub reports a clean PR. If checks fail or the PR is
+changed or closed, inspect it manually. The next run retries unfinished work.
+
+Run `/usr/bin/python3 scripts/sync_homebrew.py` to preview the latest release.
+Add `--apply` to sync immediately. View the latest run with
+
+```sh
+label=io.github.chengboonrong.agentpulse.homebrew
+cat "$HOME/Library/Application Support/$label/last-run.log"
+```
+
+Remove the LaunchAgent and its installed copy with
+
+```sh
+label=io.github.chengboonrong.agentpulse.homebrew
+launchctl bootout "gui/$(id -u)/$label"
+rm "$HOME/Library/LaunchAgents/$label.plist"
+dir="$HOME/Library/Application Support/$label"
+rm "$dir/sync_homebrew.py" "$dir/last-run.log"
+rmdir "$dir"
+```
 
 ## How data reaches the widget
 
