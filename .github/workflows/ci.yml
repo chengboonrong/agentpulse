@@ -36,9 +36,9 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)" && swift --version
       - run: swift test --package-path link
 
-  # The iOS suites take ~20 minutes on hosted macOS. Skip them when the change touches
-  # nothing the app build, its UI tests or CI reads (scripts/ci-changes.sh). Fails open:
-  # if the diff can't be computed, both suites run.
+  # The iOS suites take ~20 minutes on hosted macOS. Skip them only when every changed
+  # path is on scripts/ci-changes.sh's list of paths the iOS jobs never read. Any other
+  # path, an empty or unreadable change list, or a failed self-check runs both suites.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
