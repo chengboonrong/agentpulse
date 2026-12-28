@@ -20,7 +20,7 @@ AgentPulse 是一款原生 macOS 应用，让你一眼看出 Mac 上的 AI 编�
 </p>
 
 当前的早期版本支持 **Claude Code**、**Codex CLI**、**OpenCode**、**Grok CLI**、
-**Qwen Code** 和 **Gemini CLI**。应用有五个主要页面，分别是概览、会话（可查看单个会话的详情）、用量、清理和外观。
+**Qwen Code** 和 **Gemini CLI** 的会话，以及 **GitHub Copilot CLI** 的结束历史和 **Goose** 的 Token 历史。应用有五个主要页面，分别是概览、会话（可查看单个会话的详情）、用量、清理和外观。
 你也可以通过菜单栏里的猫咪、程序坞上方的 8 位像素风桌面条和桌面小组件查看动态。
 已实现和计划中的功能见[开发路线图](docs/roadmap.md)。
 
@@ -96,7 +96,12 @@ AgentPulse 是一款原生 macOS 应用，让你一眼看出 Mac 上的 AI 编�
 
 - **发现会话。** 自动识别 Claude Code、Codex、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的会话，包括子智能体。
   AgentPulse 持续跟踪会话记录的新增内容，OpenCode 的记录则从其 SQLite 数据库读取。列表中的每一行都标明对应的助手。
-- **统计 Token。** 每次 API 响应只计一次，即使 Claude Code 为同一次响应写入多条记录。
+- **导入 GitHub Copilot CLI 结束摘要。** 读取已完成和失败会话的 [结束摘要](docs/telemetry-spec.md#github-copilot-cli)。
+  Token 增量计入会话结束当天。增量采用启发式推断：缺失摘要、跳过子智能体记录，或恢复/分段会话时计数器重置可能导致少计；计数器下调触发新分段时也可能多计；缓存写入保留在输入中。不提供实时状态、请求时间和费用估算。
+- **读取 Goose Token 历史。** 从 CLI 与桌面版共用的 [用量账本](docs/telemetry-spec.md#goose)（schema 18，已在 v1.64.0 上验证）只读获取记录。
+  仅在 SQLite 完成检查点后读取，历史记录可能要等 Goose 关闭后才显示。不提供实时状态、客户端归属、清理操作、进程/CPU/内存、运行时长、活动时间线、输出速率、请求图表、模型名、路径或费用估算；缓存写入保留在输入中。
+  **将 Goose 与 Claude Code 或 Codex CLI 搭配使用？** 如果两者记录了同一笔用量，合计 Token 总量（含桌面小组件和手机端）会重复计算；Goose 不增加费用估算。可在**设置 → 智能体**中关闭 **Goose**，以从总量中排除全部 Goose 用量；后台仍会继续采集，重新开启即可恢复完整历史（含重叠部分）。
+- **统计 Token。** 在同一份 Claude Code 会话记录中，重复写入的同一条 API 响应只计一次。
   对于 Codex 的 rollout 文件，AgentPulse 只读取元数据记录，直接跳过消息、工具调用和推理所在的行，不解析这些行。
 - **估算费用。** 根据可编辑的价格表计算费用，并明确标注为预估值。
 - **测量资源占用。** 根据进程 ID（PID）和启动时间找到每个运行中会话对应的进程，再测量整棵进程树的 CPU 占用和常驻内存。
@@ -214,6 +219,8 @@ cargo test --workspace
 | Grok CLI 目录 | `GROK_HOME`，默认为 `~/.grok` |
 | Qwen Code 目录 | `QWEN_RUNTIME_DIR`，默认为 `~/.qwen` |
 | Gemini CLI 目录 | `GEMINI_CLI_HOME` 下的 `.gemini`，默认路径为 `~/.gemini` |
+| Goose 数据库 | `$GOOSE_PATH_ROOT/data/sessions/sessions.db` 或 `$XDG_DATA_HOME/goose/sessions/sessions.db`（默认为 `~/.local/share/goose/sessions/sessions.db`） |
+| GitHub Copilot CLI 目录 | `COPILOT_HOME`，默认为 `~/.copilot` |
 | 价格表 | 在数据目录中放入 `pricing.toml` 即可替换内置价格表。格式参见 [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
 | 动画开关 | 在“设置”中调整。设置 `AGENTPULSE_ANIMATION=on` 或 `AGENTPULSE_ANIMATION=off` 可覆盖应用设置。只要 macOS 开启了“减少动态效果”，动画就会停止 |
 | 动画速度 | 在“设置”中调整。可用 `AGENTPULSE_ANIMATION_SPEED=1.5` 覆盖应用设置，取值范围为 0.25 至 3 |

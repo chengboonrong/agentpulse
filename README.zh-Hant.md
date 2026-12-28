@@ -21,7 +21,7 @@ AI 程式設計代理程式的狀態：Token、預估費用、執行時間、CPU
 </p>
 
 此為早期版本，支援 **Claude Code**、**Codex CLI**、**OpenCode**、**Grok CLI**、
-**Qwen Code** 與 **Gemini CLI** 工作階段，包含五個畫面（總覽、工作階段及個別工作階段詳情、
+**Qwen Code** 與 **Gemini CLI** 工作階段，以及 **GitHub Copilot CLI** 結束紀錄與 **Goose** Token 歷史，包含五個畫面（總覽、工作階段及個別工作階段詳情、
 用量、清理、外觀）、選單列貓咪、位於 Dock 上方的 8 位元桌面條，以及桌面小工具。
 已完成與規劃中的功能請見 [docs/roadmap.md](docs/roadmap.md)。
 
@@ -91,7 +91,9 @@ AI 程式設計代理程式的狀態：Token、預估費用、執行時間、CPU
 ## 功能
 
 - 自動尋找 Claude Code、Codex、OpenCode、Grok CLI、Qwen Code 與 Gemini CLI 的工作階段（包含子代理程式），並即時追蹤其紀錄檔（OpenCode 則從其 SQLite 資料庫讀取）。每一列都會標示對應的代理程式。
-- 每次 API 回應僅計算一次 Token（即使 Claude Code 會多次寫入同一筆回應）。針對 Codex 的 rollout 檔案，只會讀取中繼資料紀錄，直接略過訊息、工具呼叫與推理行而不加以解析。
+- 匯入已完成與失敗工作階段的 [GitHub Copilot CLI 結束摘要](docs/telemetry-spec.md#github-copilot-cli)。Token 增量計入結束當日，採啟發式推算：缺少摘要、略過子代理程式紀錄，或恢復／分段工作階段時計數器重設可能會低估；計數器下調觸發新分段時也可能高估；快取寫入保留於輸入中。不提供即時狀態、請求時間與費用估算。
+- 從 CLI 與桌面版共用的 SQLite [用量帳本](docs/telemetry-spec.md#goose)（schema 18，已於 v1.64.0 驗證）唯讀取得 Goose Token 歷史。僅在 SQLite 完成檢查點後讀取，歷史紀錄可能須待 Goose 關閉後才會顯示。不提供即時狀態、用戶端歸屬、清理操作、程序／CPU／記憶體、執行時間、活動時間軸、輸出速率、請求圖表、模型名稱、路徑或費用估算；快取寫入保留於輸入中。**將 Goose 與 Claude Code 或 Codex CLI 搭配使用？** 若兩邊都記錄了同一筆用量，合計 Token 總量（包含小工具與手機）會重複計算；Goose 不計入費用。可在**設定 → 代理程式**中關閉 **Goose**，將所有 Goose 用量排除於總量之外；背景仍會持續收集，重新開啟即可還原完整歷史（包含重疊部分）。
+- 同一份 Claude Code 紀錄檔中重複寫入的相同回應僅計算一次 Token。針對 Codex 的 rollout 檔案，只會讀取中繼資料紀錄，直接略過訊息、工具呼叫與推理行而不加以解析。
 - 依可編輯的價格表估算費用，並始終將費用標示為預估值。
 - 依 PID 與啟動時間將每個執行中的工作階段對應至其程序（Codex 則比對開啟該 rollout 檔案的程序），並量測整個程序樹的 CPU 與常駐記憶體。若單一 Codex 程序同時承載多個工作階段，會顯示為無法取得，而不會平分。
 - 依代理程式自身狀態顯示工作中、等待你、閒置、已完成或失敗（Codex 執行期間只會回報工作中與閒置）。
@@ -170,6 +172,8 @@ cargo test --workspace
 | Grok CLI 目錄 | `GROK_HOME`（預設 `~/.grok`） |
 | Qwen Code 目錄 | `QWEN_RUNTIME_DIR`（預設 `~/.qwen`） |
 | Gemini CLI 目錄 | `GEMINI_CLI_HOME` 下的 `.gemini`（預設 `~/.gemini`） |
+| Goose 資料庫 | `$GOOSE_PATH_ROOT/data/sessions/sessions.db` 或 `$XDG_DATA_HOME/goose/sessions/sessions.db`（預設 `~/.local/share/goose/sessions/sessions.db`） |
+| GitHub Copilot CLI 目錄 | `COPILOT_HOME`（預設 `~/.copilot`） |
 | 價格表 | 將 `pricing.toml` 放入資料目錄即可取代內建價格表。格式見 [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
 | 動畫開關 | 在「設定」畫面中調整。`AGENTPULSE_ANIMATION=on` 或 `off` 可覆寫；若 macOS 開啟「減少動態效果」則一律停止動畫 |
 | 動畫速度 | 在「設定」畫面中調整。`AGENTPULSE_ANIMATION_SPEED=1.5`（範圍 0.25 至 3）可覆寫 |

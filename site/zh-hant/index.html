@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentPulse | Mac 上的 AI 程式設計代理程式監控工具</title>
-<meta name="description" content="使用 AgentPulse 在 Mac 上即時查看 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的工作階段狀態、Token 用量和預估費用。免費開源，在本機執行。">
+<meta name="description" content="使用 AgentPulse 在 Mac 上即時查看 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的工作階段狀態、Token 用量和預估費用，並匯入 GitHub Copilot CLI 結束紀錄與 Goose Token 歷史。免費開源，在本機執行。">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://agentpulse.snitco.com/zh-hant/">
 <link rel="alternate" hreflang="en" href="https://agentpulse.snitco.com/">
@@ -19,7 +19,7 @@
 <script defer src="../install.js"></script>
 <meta property="og:type" content="website">
 <meta property="og:title" content="AgentPulse | Mac 上的 AI 程式設計代理程式監控工具">
-<meta property="og:description" content="使用 AgentPulse 在 Mac 上即時查看 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的工作階段狀態、Token 用量和預估費用。免費開源，在本機執行。">
+<meta property="og:description" content="使用 AgentPulse 在 Mac 上即時查看 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的工作階段狀態、Token 用量和預估費用，並匯入 GitHub Copilot CLI 結束紀錄與 Goose Token 歷史。免費開源，在本機執行。">
 <meta property="og:url" content="https://agentpulse.snitco.com/zh-hant/">
 <meta property="og:image" content="https://agentpulse.snitco.com/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -42,7 +42,7 @@
     <img class="icon" src="../img/icon-light.png" width="96" height="96" alt="AgentPulse 圖示，一隻從下方探出頭的像素貓">
   </picture>
   <h1>在 Mac 上即時查看 AI 程式設計代理程式</h1>
-  <p class="lede">AgentPulse 為每個工作階段配了一隻像素貓。誰在忙碌，誰在等你，一眼就能看出來。還能查看 Token 用量、預估費用，以及可取得的 CPU 和記憶體用量。支援 <strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>OpenCode</strong>、<strong>Grok CLI</strong>、<strong>Qwen Code</strong> 和 <strong>Gemini CLI</strong>。</p>
+  <p class="lede">AgentPulse 為每個工作階段配了一隻像素貓。誰在忙碌，誰在等你，一眼就能看出來。還能查看 Token 用量、預估費用，以及可取得的 CPU 和記憶體用量。即時支援 <strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>OpenCode</strong>、<strong>Grok CLI</strong>、<strong>Qwen Code</strong> 和 <strong>Gemini CLI</strong>，並支援匯入 <strong>GitHub Copilot CLI</strong> 的結束紀錄與 <strong>Goose</strong> 的 Token 歷史。</p>
   <div class="install-command" role="group" aria-label="在終端機中安裝">
     <pre><code id="install-command">curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonrong/agentpulse/main/scripts/install.sh &amp;&amp;
   sh install-agentpulse.sh</code></pre>
@@ -255,8 +255,10 @@
   <table>
     <thead><tr><th scope="col">指標</th><th scope="col">可靠度</th><th scope="col">來源</th></tr></thead>
     <tbody>
-      <tr><th scope="row">Token、模型、開始與最後活動時間</th><td><span class="tag measured">實測</span></td><td>代理程式自身的用量紀錄。</td></tr>
-      <tr><th scope="row">工作中、等待你、閒置</th><td><span class="tag measured">實測</span></td><td>代理程式自身的工作階段狀態。Codex CLI、OpenCode、Qwen Code 與 Gemini CLI 不記錄等待回應狀態，因此其工作階段不會顯示為等待你。</td></tr>
+      <tr><th scope="row">Token、模型、開始與最後活動時間</th><td><span class="tag measured">實測</span></td><td>代理程式自身的用量紀錄（Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 與 Gemini CLI）。</td></tr>
+      <tr><th scope="row">GitHub Copilot CLI Token</th><td><span class="tag estimated">啟發式推算</span></td><td>僅根據結束摘要進行啟發式增量推算（不含模型名稱、請求時間、即時狀態、CPU／記憶體或費用估算）。缺少摘要、略過子代理程式紀錄或恢復／分段工作階段時重設可能會低估；計數器下調觸發新分段時也可能高估；快取寫入保留於輸入中。</td></tr>
+      <tr><th scope="row">Goose Token 歷史</th><td><span class="tag estimated">帳本歷史</span></td><td>僅在 SQLite 完成檢查點後，從 Goose CLI 與桌面版共用的用量帳本（schema 18）唯讀取得紀錄（可能須待 Goose 關閉後才會顯示）。無即時狀態、用戶端歸屬、清理操作、程序／CPU／記憶體、執行時間、活動時間軸、輸出速率、請求圖表、模型名稱、路徑或費用；快取寫入保留於輸入中。若相同工作也由 Claude Code 或 Codex CLI 記錄，合計總量會重複計算，除非在設定中關閉 Goose。</td></tr>
+      <tr><th scope="row">工作中、等待你、閒置</th><td><span class="tag measured">實測</span></td><td>代理程式自身的工作階段狀態。Codex CLI、OpenCode、Qwen Code 與 Gemini CLI 不記錄等待回應狀態，因此其工作階段不會顯示為等待你。對於 GitHub Copilot CLI，AgentPulse 僅顯示已完成或失敗的結束狀態；對於 Goose，AgentPulse 僅顯示用量歷史。兩者在 AgentPulse 中均不提供即時狀態。</td></tr>
       <tr><th scope="row">各工作階段的 CPU 與記憶體</th><td><span class="tag measured">實測</span></td><td>macOS 程序表。</td></tr>
       <tr><th scope="row">Claude Code 與 Codex CLI 費用</th><td><span class="tag estimated">估算</span></td><td>Token × API 牌價，可自行編輯價格表。不反映訂閱方案。</td></tr>
       <tr><th scope="row">OpenCode 與 Grok CLI 費用</th><td><span class="tag measured">已記錄</span></td><td>優先採用代理程式記錄的每次回覆費用；未記錄時依牌價估算。</td></tr>
@@ -285,8 +287,10 @@
     <li>Grok CLI</li>
     <li>Qwen Code</li>
     <li>Gemini CLI</li>
+    <li>GitHub Copilot CLI</li>
+    <li>Goose</li>
   </ul>
-  <p class="intro">包含子代理程式。無需在各代理程式中額外安裝或設定任何項目。</p>
+  <p class="intro">適用時包含子代理程式。對於 GitHub Copilot CLI，AgentPulse 僅匯入結束紀錄與推算的 Token 增量；對於 Goose，僅唯讀取得已完成檢查點的用量歷史（AgentPulse 均不顯示兩者的即時狀態、請求時間、CPU／記憶體或費用估算；與 Claude Code 或 Codex CLI 共用紀錄時可能重複計入總量，可在設定中隱藏）。無需在各代理程式中額外安裝或設定任何項目。</p>
 </section>
 
 <section id="download" aria-labelledby="download-h">
@@ -308,7 +312,7 @@
       <h3 id="requirements">系統需求</h3>
       <ul>
         <li>搭載 Apple 晶片的 Mac，執行 macOS 14 或以上版本。</li>
-        <li>同一台 Mac 上至少安裝 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code 或 Gemini CLI 其中之一。</li>
+        <li>同一台 Mac 上至少安裝 Claude Code、Codex CLI、OpenCode、Grok CLI、Qwen Code、Gemini CLI、GitHub Copilot CLI 或 Goose 其中之一。</li>
       </ul>
     </div>
     <div class="faq">
@@ -338,7 +342,7 @@
     <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/roadmap.md">開發路線圖</a>
     <a href="privacy.html">隱私權政策</a>
   </nav>
-  <p>依 <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> 或 <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a> 授權釋出。與 Anthropic、OpenAI、OpenCode、xAI 或 Google 無關聯。</p>
+  <p>依 <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-APACHE">Apache-2.0</a> 或 <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/LICENSE-MIT">MIT</a> 授權釋出。與 Anthropic、OpenAI、OpenCode、xAI、Google、GitHub 或 Block 無關聯。</p>
 </footer>
 </body>
 </html>
