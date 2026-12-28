@@ -76,8 +76,26 @@ jobs:
           node-version: 26
       - name: Install XcodeGen
         run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+      # agent-device builds its XCTest runner on first use, ~2 minutes under the boot load.
+      # It checks the cached products against its version, sources and toolchain, and
+      # rebuilds on any mismatch. Pull requests restore main's cache; pushes save it.
+      - name: Read the Xcode build
+        id: xcode
+        run: echo "build=$(xcodebuild -version | awk '/Build version/ {print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Restore agent-device's iOS runner
+        id: runner-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.agent-device/apple-runner/derived
+          key: agent-device-runner-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('ios/e2e/package-lock.json') }}
       - name: Check localization, build AgentPulse and run the UI suite
         run: scripts/ci-ios.sh "$SUITE"
+      - name: Save agent-device's iOS runner
+        if: github.event_name == 'push' && steps.runner-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.agent-device/apple-runner/derived
+          key: ${{ steps.runner-cache.outputs.cache-primary-key }}
       - name: Keep the runner log and e2e trace of a failed suite
         if: failure()
         uses: actions/upload-artifact@v7
