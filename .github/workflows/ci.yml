@@ -49,6 +49,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # If the gate's own check fails, this job fails and both suites run.
+      - run: scripts/ci-changes-test.sh
       - id: diff
         env:
           # A pull request's merge commit has the base as its first parent.
