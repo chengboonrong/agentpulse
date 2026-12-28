@@ -5,9 +5,12 @@ on:
   push:
     branches: [main]
 
+# A pull request cancels its superseded runs. Each push to main gets its own group, so a
+# later push neither cancels nor replaces it: `changes` compares a push only with the
+# push before it, so that push's run is the only one that runs iOS for its change.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -34,8 +37,8 @@ jobs:
       - run: swift test --package-path link
 
   # The iOS suites take ~20 minutes on hosted macOS. Skip them when the change touches
-  # nothing the app build, its UI tests or this workflow reads. Fails open: if the diff
-  # can't be computed, both suites run.
+  # nothing the app build, its UI tests or CI reads (scripts/ci-changes.sh). Fails open:
+  # if the diff can't be computed, both suites run.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -50,18 +53,7 @@ jobs:
         env:
           # A pull request's merge commit has the base as its first parent.
           BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
-        run: |
-          if files=$(git diff --no-renames --name-only "$BASE" HEAD); then
-            echo "$files"
-            if grep -qE '^(ios/|link/|macos/|scripts/ci-ios\.sh$|\.github/workflows/ci\.yml$)' <<< "$files"; then
-              ios=true
-            else
-              ios=false
-            fi
-          else
-            ios=true
-          fi
-          echo "ios=$ios" | tee -a "$GITHUB_OUTPUT"
+        run: scripts/ci-changes.sh "$BASE" | tee -a "$GITHUB_OUTPUT"
 
   # Two jobs rather than a matrix: a skipped matrix job doesn't report the per-suite
   # check names that branch protection requires.
