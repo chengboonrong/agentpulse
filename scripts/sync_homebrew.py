@@ -102,6 +102,9 @@ def update_original(base, text, version):
     # PR base.sha can reflect the day the PR was opened, even when it is clean.
     if api(APP, "git/ref/heads/main")["object"]["sha"] != base["sha"]:
         raise ValueError("Main changed during verification, retry later")
+    # Without this, GitHub lets an admin account merge past failing required checks.
+    if not api(APP, "branches/main/protection/enforce_admins")["enabled"]:
+        raise ValueError("Branch protection no longer applies to admins, merge manually")
     result = api(APP, f"pulls/{pr['number']}/merge", "PUT", sha=head, merge_method="squash")
     if not result["merged"]:
         raise ValueError(result["message"])

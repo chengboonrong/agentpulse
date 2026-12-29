@@ -2,7 +2,9 @@ import base64
 import hashlib
 import io
 import re
+import subprocess
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import call, patch
 
@@ -101,7 +103,8 @@ class SyncTests(unittest.TestCase):
         # A clean PR opened on an older base still merges against today's verified main.
         self.read_cask.side_effect = [("old", self.old), ("updated", self.new), ("head", self.new)]
         self.api.side_effect = [release(), self.branch, release(), self.refs, self.diff,
-                                [self.pr], self.pr, {"object": {"sha": "base"}}, {"merged": True}]
+                                [self.pr], self.pr, {"object": {"sha": "base"}}, {"enabled": True},
+                                {"merged": True}]
         sync.sync(apply=True)
         writes = [c for c in self.api.call_args_list if len(c.args) > 2]
         self.assertEqual(writes, [call(sync.APP, "pulls/7/merge", "PUT", sha="head", merge_method="squash")])
@@ -137,6 +140,300 @@ class SyncTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sync.sync(apply=True)
         self.assertTrue(all(len(c.args) == 2 for c in self.api.call_args_list))
+
+
+def gh_error():
+    return subprocess.CalledProcessError(1, "gh")
+
+
+class FakeGitHub:
+    """Just enough GitHub for sync_homebrew: commits, refs, PRs and both casks."""
+
+    def __init__(self, cask, info):
+        self.release, self.tap = info, cask
+        self.trees = {"t0": {sync.CASK: cask, "README.md": "readme"}}
+        self.commits = {"c0": ("t0", None)}
+        self.refs = {"main": "c0"}
+        self.pulls, self.writes = [], []
+        self.checks, self.enforce_admins = "blocked", True
+        self.before_write = None  # (n, hook): call hook once, before the nth write
+
+    def chain(self, sha):
+        while sha:
+            yield sha
+            sha = self.commits[sha][1]
+
+    def files(self, sha):
+        return self.trees[self.commits[sha][0]]
+
+    def commit(self, parent, files):
+        tree = f"t{len(self.trees)}"
+        self.trees[tree] = files
+        sha = f"c{len(self.commits)}"
+        self.commits[sha] = (tree, parent)
+        return tree, sha
+
+    def view(self, pr):
+        return dict(number=pr["number"], html_url=f"pr{pr['number']}", state=pr["state"],
+                    draft=False, mergeable_state=self.checks if pr["state"] == "open" else None,
+                    base={"ref": "main"}, head={"sha": self.refs.get(pr["branch"]),
+                                                "repo": {"full_name": sync.APP}})
+
+    def api(self, repo, path, method="GET", **body):
+        if method != "GET":
+            if self.before_write and self.before_write[0] == len(self.writes):
+                hook, self.before_write = self.before_write[1], None
+                hook()
+            self.writes.append((repo, path, method, body))
+        path, _, query = path.partition("?")
+        if repo == sync.TAP:
+            blob = hashlib.sha256(self.tap.encode()).hexdigest()
+            if method == "PUT":
+                if body["sha"] != blob:
+                    raise gh_error()  # 409: the cask changed since it was read
+                self.tap = base64.b64decode(body["content"]).decode()
+                return {}
+            return {"sha": blob, "content": base64.b64encode(self.tap.encode()).decode()}
+        if path == "releases/latest":
+            return self.release
+        if path == "branches/main":
+            main = self.refs["main"]
+            return {"protected": True,
+                    "protection": {"required_status_checks": {"contexts": ["rust"]}},
+                    "commit": {"sha": main, "commit": {"tree": {"sha": self.commits[main][0]}}}}
+        if path == "branches/main/protection/enforce_admins":
+            return {"enabled": self.enforce_admins}
+        if path == f"contents/{sync.CASK}":
+            ref = query.removeprefix("ref=")
+            text = self.files(self.refs.get(ref, ref))[sync.CASK]
+            return {"sha": "blob", "content": base64.b64encode(text.encode()).decode()}
+        if path.startswith("git/matching-refs/heads/"):
+            prefix = path.removeprefix("git/matching-refs/heads/")
+            return [{"ref": f"refs/heads/{name}", "object": {"sha": sha}}
+                    for name, sha in self.refs.items() if name.startswith(prefix)]
+        if path == "git/ref/heads/main":
+            return {"object": {"sha": self.refs["main"]}}
+        if path == "git/trees":
+            files = dict(self.trees[body["base_tree"]])
+            files.update({entry["path"]: entry["content"] for entry in body["tree"]})
+            tree = f"t{len(self.trees)}"
+            self.trees[tree] = files
+            return {"sha": tree}
+        if path == "git/commits":
+            sha = f"c{len(self.commits)}"
+            self.commits[sha] = (body["tree"], body["parents"][0])
+            return {"sha": sha}
+        if path == "git/refs":
+            name = body["ref"].removeprefix("refs/heads/")
+            if name in self.refs:
+                raise gh_error()  # 422: reference already exists
+            self.refs[name] = body["sha"]
+            return {}
+        if path.startswith("compare/"):
+            base, head = path.removeprefix("compare/").split("...")
+            ancestors = set(self.chain(base))
+            ahead = [sha for sha in self.chain(head) if sha not in ancestors]
+            merge_base = next(sha for sha in self.chain(head) if sha in ancestors)
+            old, new = self.files(merge_base), self.files(head)
+            return {"ahead_by": len(ahead), "files": [
+                {"filename": name, "status": "modified" if name in old else "added"}
+                for name in sorted(new) if old.get(name) != new[name]]}
+        if path == "pulls" and method == "POST":
+            if any(pr["branch"] == body["head"] and pr["state"] == "open" for pr in self.pulls):
+                raise gh_error()  # 422: a pull request already exists
+            self.pulls.insert(0, {"number": len(self.pulls) + 1, "branch": body["head"],
+                                  "state": "open"})
+            return {"html_url": "new"}
+        if path == "pulls":
+            branch = query.split("head=chengboonrong:")[1]
+            return [self.view(pr) for pr in self.pulls if pr["branch"] == branch]
+        number = int(path.split("/")[1])
+        pr = next(pr for pr in self.pulls if pr["number"] == number)
+        if method == "GET":
+            return self.view(pr)
+        # PUT merge, as branch protection with enforce_admins applies it to an admin.
+        head = self.refs[pr["branch"]]
+        if (pr["state"] != "open" or body["sha"] != head or self.checks != "clean"
+                or set(body) != {"sha", "merge_method"}):
+            raise gh_error()
+        merge_base = next(sha for sha in self.chain(head) if sha in set(self.chain(self.refs["main"])))
+        files = dict(self.files(self.refs["main"]))
+        files.update({k: v for k, v in self.files(head).items() if self.files(merge_base).get(k) != v})
+        self.refs["main"] = self.commit(self.refs["main"], files)[1]
+        pr["state"] = "closed"
+        return {"merged": True}
+
+
+class FakeGitHubTests(unittest.TestCase):
+    """End-to-end runs against a fake GitHub, including failures and concurrent runs."""
+
+    def setUp(self):
+        template = (Path(__file__).resolve().parents[1] / sync.CASK).read_text()
+        self.old = re.sub(r'^  version ".*"$', '  version "0.0.18"', template, flags=re.M)
+        self.version, self.sha = sync.release_asset(release())
+        self.new = sync.render(self.old, self.version, self.sha)
+        self.gh = FakeGitHub(self.old, release())
+        self.login = "chengboonrong"
+        for target, name, value in [(sync, "api", self.gh.api),
+                                    (sync, "verify_download", lambda *args: None),
+                                    (sync.subprocess, "check_output", lambda *a, **k: self.login)]:
+            mock = patch.object(target, name, side_effect=value)
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def run_quietly(self):
+        with redirect_stdout(io.StringIO()) as out:
+            sync.sync(apply=True)
+        return out.getvalue()
+
+    def main_cask(self):
+        return self.gh.files(self.gh.refs["main"])[sync.CASK]
+
+    def assert_finishes(self, prs=("closed",)):
+        """Later runs, with checks passing, leave both casks current and one merged PR."""
+        self.gh.checks = "clean"
+        for _ in range(3):
+            if "Both casks are current" in self.run_quietly():
+                break
+        self.assertEqual((self.gh.tap, self.main_cask()), (self.new, self.new))
+        self.assertEqual([pr["state"] for pr in self.gh.pulls], list(prs))
+        self.assertEqual(self.gh.files(self.gh.refs["main"])["README.md"], "readme")
+        writes = len(self.gh.writes)
+        self.assertIn("Both casks are current", self.run_quietly())
+        self.assertEqual(len(self.gh.writes), writes)
+
+    def test_waits_for_checks_then_merges_only_the_cask(self):
+        self.run_quietly()
+        self.assertEqual((self.gh.tap, self.main_cask()), (self.new, self.old))
+        for state in ("blocked", "unstable", "dirty", "behind", "unknown", None):
+            self.gh.checks = state
+            self.run_quietly()
+            self.assertEqual(self.main_cask(), self.old, state)
+        self.assert_finishes()
+        merges = [w for w in self.gh.writes if w[1].endswith("/merge")]
+        self.assertEqual(merges, [(sync.APP, "pulls/1/merge", "PUT",
+                                   {"sha": self.gh.refs["homebrew/agentpulse-0.0.19"],
+                                    "merge_method": "squash"})])
+
+    def test_resumes_after_failure_at_each_write(self):
+        for step in range(5):  # tap, tree, commit, ref, pull request
+            with self.subTest(step=step):
+                self.setUp()
+                self.run_quietly()
+                failing = self.gh.writes[step]
+                self.setUp()
+                calls = iter(range(10))
+                api = self.gh.api
+
+                def flaky(repo, path, method="GET", **body):
+                    if method != "GET" and next(calls) == step:
+                        raise gh_error()
+                    return api(repo, path, method, **body)
+
+                with patch.object(sync, "api", side_effect=flaky), self.assertRaises(
+                        subprocess.CalledProcessError):
+                    self.run_quietly()
+                self.assertNotIn(failing, self.gh.writes)
+                self.assert_finishes()
+
+    def test_merge_refused_or_lost_reply(self):
+        self.run_quietly()
+        self.gh.checks = "clean"
+        self.gh.before_write = (len(self.gh.writes), lambda: setattr(self.gh, "checks", "blocked"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_quietly()
+        self.assertEqual(self.main_cask(), self.old)
+        api = self.gh.api
+
+        def reply_lost(repo, path, method="GET", **body):
+            result = api(repo, path, method, **body)
+            if path.endswith("/merge"):
+                raise gh_error()
+            return result
+
+        self.gh.checks = "clean"
+        with patch.object(sync, "api", side_effect=reply_lost), self.assertRaises(
+                subprocess.CalledProcessError):
+            self.run_quietly()
+        self.assert_finishes()
+
+    def test_concurrent_run_before_each_write(self):
+        # Another run finishes just before this run's nth write: GitHub rejects the stale write.
+        for step in range(6):  # tap, tree, commit, ref, pull request, merge
+            with self.subTest(step=step):
+                self.setUp()
+                if step == 5:
+                    self.run_quietly()
+                    self.gh.checks = "clean"
+                self.gh.before_write = (len(self.gh.writes) if step == 5 else step,
+                                        self.run_quietly)
+                with self.assertRaises((subprocess.CalledProcessError, ValueError)):
+                    self.run_quietly()
+                self.assertEqual(len(self.gh.pulls), 1)
+                self.assert_finishes()
+
+    def test_one_cask_already_updated(self):
+        self.gh.tap = self.new
+        self.assert_finishes()
+        self.assertFalse([w for w in self.gh.writes if w[0] == sync.TAP])
+        self.setUp()
+        self.gh.trees["t0"][sync.CASK] = self.new
+        self.assert_finishes(prs=())
+        self.assertEqual([w[0] for w in self.gh.writes], [sync.TAP])
+
+    def test_tampered_branch_or_pr_never_merges(self):
+        branch = "homebrew/agentpulse-0.0.19"
+        tamper = {
+            "extra file": lambda: self.gh.refs.update({branch: self.gh.commit(
+                self.gh.refs[branch], dict(self.gh.files(self.gh.refs[branch]), x="x"))[1]}),
+            "force-pushed cask": lambda: self.gh.refs.update({branch: self.gh.commit(
+                "c0", dict(self.gh.files("c0"), **{sync.CASK: self.new + "# extra\n"}))[1]}),
+            "closed PR": lambda: self.gh.pulls[0].update(state="closed"),
+            "admins exempt": lambda: setattr(self.gh, "enforce_admins", False),
+        }
+        for name, change in tamper.items():
+            with self.subTest(name):
+                self.setUp()
+                self.run_quietly()
+                change()
+                self.gh.checks = "clean"
+                with self.assertRaises(ValueError):
+                    self.run_quietly()
+                self.assertEqual(self.main_cask(), self.old)
+                self.assertFalse([w for w in self.gh.writes if w[1].endswith("/merge")])
+
+    def test_head_moves_between_verification_and_merge(self):
+        self.run_quietly()
+        self.gh.checks = "clean"
+        branch = "homebrew/agentpulse-0.0.19"
+        self.gh.before_write = (len(self.gh.writes), lambda: self.gh.refs.update({
+            branch: self.gh.commit(self.gh.refs[branch],
+                                   dict(self.gh.files(self.gh.refs[branch]), x="x"))[1]}))
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_quietly()
+        self.assertEqual(self.main_cask(), self.old)
+
+    def test_bad_release_or_login_writes_nothing(self):
+        cases = {
+            "downgrade": lambda: setattr(self.gh, "release", release("0.0.17")),
+            "changed digest": lambda: (setattr(self.gh, "tap", self.new),
+                                       self.gh.release["assets"][1].update(digest="sha256:" + "f" * 64)),
+            "missing asset": lambda: self.gh.release["assets"].pop(1),
+            "prerelease": lambda: self.gh.release.update(prerelease=True),
+            "draft": lambda: self.gh.release.update(draft=True),
+            "other account": lambda: setattr(self, "login", "someone-else"),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                change()
+                with self.assertRaises(ValueError):
+                    self.run_quietly()
+                self.assertEqual(self.gh.writes, [])
+        self.setUp()
+        with patch.object(sync, "api", side_effect=gh_error()), self.assertRaises(
+                subprocess.CalledProcessError):
+            self.run_quietly()  # an expired gh login fails on the first read
 
 
 if __name__ == "__main__":
