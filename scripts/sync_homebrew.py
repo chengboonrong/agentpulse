@@ -8,8 +8,10 @@ import subprocess
 from urllib.request import urlopen
 
 APP = "chengboonrong/agentpulse"
+ACCOUNT = APP.split("/")[0]
 TAP = "chengboonrong/homebrew-tap"
 CASK = "Casks/agentpulse.rb"
+REQUIRED_CHECKS = {"rust", "link", "relay", "android", "ios (iphone)", "ios (ipad)"}
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 DMG_URL = f"https://github.com/{APP}/releases/download/v{{version}}/AgentPulse-{{version}}.dmg"
 
@@ -64,14 +66,15 @@ def read_cask(repo, ref="main"):
     return file["sha"], base64.b64decode(file["content"]).decode()
 
 
-def update_original(base, text, version):
+def update_original(base, text, version, branch, pr_number):
     """Create an immutable one-commit branch, or resume it after an interrupted run."""
-    branch = f"homebrew/agentpulse-{version}"
     title = f"Update AgentPulse Homebrew cask to {version}"
     ref = f"refs/heads/{branch}"
     refs = api(APP, f"git/matching-refs/heads/{branch}")
     head = next((r["object"]["sha"] for r in refs if r["ref"] == ref), None)
     if not head:
+        if pr_number:
+            raise ValueError(f"Missing branch for PR #{pr_number}, inspect it manually")
         tree = api(APP, "git/trees", "POST", base_tree=base["commit"]["tree"]["sha"],
                    tree=[dict(path=CASK, mode="100644", type="blob", content=text)])
         head = api(APP, "git/commits", "POST", message=title, parents=[base["sha"]],
@@ -85,26 +88,40 @@ def update_original(base, text, version):
                 or read_cask(APP, head)[1] != text):
             raise ValueError(f"Unexpected changes on {branch}, inspect it manually")
 
-    prs = api(APP, f"pulls?state=all&base=main&head=chengboonrong:{branch}")
-    if not prs:
+    if not pr_number:
         pr = api(APP, "pulls", "POST", title=title, head=branch, base="main",
                  body=f"Verified the SHA-256 of [the versioned DMG]({DMG_URL.format(version=version)}).")
         print("Opened", pr["html_url"])
         return
-    pr = api(APP, f"pulls/{prs[0]['number']}")
+    pr = api(APP, f"pulls/{pr_number}")
     if (pr["state"] != "open" or pr["draft"] or pr["base"]["ref"] != "main"
-            or pr["head"]["repo"]["full_name"] != APP or pr["head"]["sha"] != head):
+            or pr["user"]["login"] != ACCOUNT or pr["head"]["repo"]["full_name"] != APP
+            or pr["head"]["sha"] != head):
         raise ValueError(f"PR changed or closed, inspect {pr['html_url']}")
     # Recheck on each tick. Never enable a future merge of an unverified head.
+    if pr["mergeable_state"] == "dirty" or pr.get("mergeable") is False:
+        raise ValueError(f"Merge conflict on {pr['html_url']}")
     if pr["mergeable_state"] != "clean":
+        # GitHub can report both pending and failed required checks as blocked.
+        runs = api(APP, f"commits/{head}/check-runs?per_page=100")
+        for run in runs["check_runs"]:
+            if run["conclusion"] not in (None, "success", "skipped", "neutral"):
+                raise ValueError(f"Check {run['name']} failed ({run['conclusion']}) on {pr['html_url']}")
+        if api(APP, f"commits/{head}/status")["state"] == "failure":
+            raise ValueError(f"Commit status failed on {pr['html_url']}")
         print("Waiting for checks on", pr["html_url"])
         return
     # PR base.sha can reflect the day the PR was opened, even when it is clean.
     if api(APP, "git/ref/heads/main")["object"]["sha"] != base["sha"]:
         raise ValueError("Main changed during verification, retry later")
     # Without this, GitHub lets an admin account merge past failing required checks.
-    if not api(APP, "branches/main/protection/enforce_admins")["enabled"]:
+    protection = api(APP, "branches/main/protection")
+    if not protection["enforce_admins"]["enabled"]:
         raise ValueError("Branch protection no longer applies to admins, merge manually")
+    required = protection.get("required_status_checks") or {}
+    missing = REQUIRED_CHECKS.difference(required.get("contexts", []))
+    if missing:
+        raise ValueError(f"Main is missing required checks: {', '.join(sorted(missing))}")
     result = api(APP, f"pulls/{pr['number']}/merge", "PUT", sha=head, merge_method="squash")
     if not result["merged"]:
         raise ValueError(result["message"])
@@ -128,19 +145,28 @@ def sync(apply=False):
         print("Dry run. No changes made.")
         return
     if subprocess.check_output(["gh", "api", "--hostname", "github.com", "user", "--jq", ".login"],
-                               text=True, timeout=30).strip() != "chengboonrong":
+                               text=True, timeout=30).strip() != ACCOUNT:
         raise ValueError("Unexpected GitHub account")
-    if not base["protected"] or not base["protection"]["required_status_checks"]["contexts"]:
+    if not base["protected"]:
         raise ValueError("AgentPulse main is no longer protected")
+    if not (base["protection"].get("required_status_checks") or {}).get("contexts"):
+        raise ValueError("AgentPulse main has no required checks")
     if release_asset(api(APP, "releases/latest")) != (version, sha):
         raise ValueError("Release changed during verification, retry later")
+    if original != new_original:
+        # Respect a closed PR even if its branch was deleted. Check before either write.
+        branch = f"homebrew/agentpulse-{version}"
+        prs = api(APP, f"pulls?state=all&head={ACCOUNT}:{branch}")
+        if len(prs) > 1 or (prs and prs[0]["state"] != "open"):
+            raise ValueError(f"Multiple or closed PRs for {branch}, inspect manually")
+        pr_number = prs[0]["number"] if prs else None
     if tap != new_tap:
         api(TAP, f"contents/{CASK}", "PUT", branch="main", sha=blob,
             message=f"Update AgentPulse to {version}",
             content=base64.b64encode(new_tap.encode()).decode())
         print("Updated", TAP)
     if original != new_original:
-        update_original(base["commit"], new_original, version)
+        update_original(base["commit"], new_original, version, branch, pr_number)
 
 
 if __name__ == "__main__":

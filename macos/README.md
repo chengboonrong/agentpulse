@@ -164,10 +164,14 @@ A missing asset, downgrade or changed checksum for the same version stops the ru
 
 The job updates [the standalone tap](https://github.com/chengboonrong/homebrew-tap/blob/main/Casks/agentpulse.rb)
 directly. For [the original tap](../Casks/agentpulse.rb), it opens a pull request
-from `homebrew/agentpulse-X.Y.Z`. On a later check it squash-merges only the
-verified cask change once GitHub reports a clean PR and main’s protection still
-applies to admins. If checks fail or the PR is changed or closed, inspect it
-manually. The next run retries unfinished work.
+from `homebrew/agentpulse-X.Y.Z`. On a later run it squash-merges only the
+verified cask change from a clean PR opened by the sync account. Main’s protection
+must still apply to admins and require all six checks in `REQUIRED_CHECKS`.
+If a check is renamed, update that list in `scripts/sync_homebrew.py` and reinstall.
+
+Pending checks wait for the next run. A failed check or merge conflict exits
+with an error in the log. Inspect changed or closed PRs manually. Closing the PR
+stops the sync for that version even if its branch is deleted.
 
 Run `/usr/bin/python3 scripts/sync_homebrew.py` to preview the latest release.
 Add `--apply` to sync immediately. View the latest run with

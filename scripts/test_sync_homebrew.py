@@ -10,6 +10,8 @@ from unittest.mock import call, patch
 
 import sync_homebrew as sync
 
+CHECKS = ["rust", "link", "relay", "android", "ios (iphone)", "ios (ipad)"]
+
 
 def release(version="0.0.19"):
     return {
@@ -64,11 +66,13 @@ class SyncTests(unittest.TestCase):
         self.old = re.sub(r'^  version ".*"$', '  version "0.0.18"', template, flags=re.M)
         self.new = sync.render(self.old, self.version, self.sha)
         self.base = {"sha": "base", "commit": {"tree": {"sha": "tree"}}}
+        self.head_branch = "homebrew/agentpulse-0.0.19"
         self.branch = {"commit": self.base, "protected": True,
-                       "protection": {"required_status_checks": {"contexts": ["rust"]}}}
+                       "protection": {"required_status_checks": {"contexts": CHECKS}}}
         self.refs = [{"ref": "refs/heads/homebrew/agentpulse-0.0.19", "object": {"sha": "head"}}]
         self.diff = {"ahead_by": 1, "files": [{"filename": sync.CASK, "status": "modified"}]}
         self.pr = {"number": 7, "html_url": "test", "state": "open", "draft": False,
+                   "user": {"login": "chengboonrong"},
                    "base": {"ref": "main", "sha": "earlier-base"}, "mergeable_state": "clean",
                    "head": {"sha": "head", "repo": {"full_name": sync.APP}}}
         for target, name, result in [(sync, "api", None), (sync, "read_cask", None),
@@ -86,8 +90,8 @@ class SyncTests(unittest.TestCase):
         self.assertTrue(all(len(c.args) == 2 for c in self.api.call_args_list))
 
     def test_create_both_updates(self):
-        self.api.side_effect = [release(), self.branch, release(), {}, [], {"sha": "new-tree"},
-                                {"sha": "head"}, {}, [], self.pr]
+        self.api.side_effect = [release(), self.branch, release(), [], {}, [], {"sha": "new-tree"},
+                                {"sha": "head"}, {}, self.pr]
         self.read_cask.return_value = ("blob", self.old)
         sync.sync(apply=True)
         self.verify_download.assert_called_once_with(self.version, self.sha)
@@ -102,24 +106,26 @@ class SyncTests(unittest.TestCase):
     def test_resume_after_tap_update_and_merge_only_verified_head(self):
         # A clean PR opened on an older base still merges against today's verified main.
         self.read_cask.side_effect = [("old", self.old), ("updated", self.new), ("head", self.new)]
-        self.api.side_effect = [release(), self.branch, release(), self.refs, self.diff,
-                                [self.pr], self.pr, {"object": {"sha": "base"}}, {"enabled": True},
+        self.api.side_effect = [release(), self.branch, release(), [self.pr], self.refs, self.diff,
+                                self.pr, {"object": {"sha": "base"}},
+                                dict(self.branch["protection"], enforce_admins={"enabled": True}),
                                 {"merged": True}]
         sync.sync(apply=True)
         writes = [c for c in self.api.call_args_list if len(c.args) > 2]
         self.assertEqual(writes, [call(sync.APP, "pulls/7/merge", "PUT", sha="head", merge_method="squash")])
 
     def test_main_moved_during_run(self):
-        self.api.side_effect = [self.refs, self.diff, [self.pr], self.pr, {"object": {"sha": "new-tip"}}]
+        self.api.side_effect = [self.refs, self.diff, self.pr, {"object": {"sha": "new-tip"}}]
         self.read_cask.return_value = ("blob", self.new)
         with self.assertRaisesRegex(ValueError, "Main changed"):
-            sync.update_original(self.base, self.new, self.version)
+            sync.update_original(self.base, self.new, self.version, self.head_branch, 7)
         self.assertTrue(all(len(c.args) == 2 for c in self.api.call_args_list))
 
     def test_pending_checks_wait(self):
-        self.api.side_effect = [self.refs, self.diff, [self.pr], dict(self.pr, mergeable_state="blocked")]
+        self.api.side_effect = [self.refs, self.diff, dict(self.pr, mergeable_state="blocked"),
+                                {"check_runs": []}, {"state": "pending"}]
         self.read_cask.return_value = ("blob", self.new)
-        sync.update_original(self.base, self.new, self.version)
+        sync.update_original(self.base, self.new, self.version, self.head_branch, 7)
         self.assertTrue(all(len(c.args) == 2 for c in self.api.call_args_list))
 
     def test_reject_unrelated_branch_or_changed_head(self):
@@ -128,16 +134,19 @@ class SyncTests(unittest.TestCase):
                          (dict(self.diff, files=[]), self.pr),
                          (self.diff, dict(self.pr, state="closed")),
                          (self.diff, dict(self.pr, head=dict(self.pr["head"], sha="other")))]:
-            self.api.side_effect = [self.refs, diff, [self.pr], pr]
+            self.api.side_effect = [self.refs, diff, pr]
             with self.assertRaises(ValueError):
-                sync.update_original(self.base, self.new, self.version)
+                sync.update_original(self.base, self.new, self.version, self.head_branch, 7)
         self.assertTrue(all(len(c.args) == 2 for c in self.api.call_args_list))
 
     def test_no_writes_if_release_moves_or_protection_disabled(self):
         self.read_cask.return_value = ("blob", self.old)
-        for branch in [self.branch, dict(self.branch, protected=False)]:
+        empty = dict(self.branch, protection={"required_status_checks": {"contexts": []}})
+        for branch, error in [(self.branch, "Release changed"),
+                              (dict(self.branch, protected=False), "no longer protected"),
+                              (empty, "no required checks")]:
             self.api.side_effect = [release(), branch, release("0.0.20")]
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, error):
                 sync.sync(apply=True)
         self.assertTrue(all(len(c.args) == 2 for c in self.api.call_args_list))
 
@@ -156,6 +165,9 @@ class FakeGitHub:
         self.refs = {"main": "c0"}
         self.pulls, self.writes = [], []
         self.checks, self.enforce_admins = "blocked", True
+        self.required = CHECKS.copy()
+        self.runs = [{"name": "rust", "conclusion": None}]
+        self.status = "pending"
         self.before_write = None  # (n, hook): call hook once, before the nth write
 
     def chain(self, sha):
@@ -175,9 +187,9 @@ class FakeGitHub:
 
     def view(self, pr):
         return dict(number=pr["number"], html_url=f"pr{pr['number']}", state=pr["state"],
-                    draft=False, mergeable_state=self.checks if pr["state"] == "open" else None,
-                    base={"ref": "main"}, head={"sha": self.refs.get(pr["branch"]),
-                                                "repo": {"full_name": sync.APP}})
+                    draft=pr["draft"], mergeable_state=self.checks if pr["state"] == "open" else None,
+                    user={"login": pr["author"]}, base={"ref": pr["base"]},
+                    head={"sha": self.refs.get(pr["branch"]), "repo": {"full_name": pr["repo"]}})
 
     def api(self, repo, path, method="GET", **body):
         if method != "GET":
@@ -199,10 +211,18 @@ class FakeGitHub:
         if path == "branches/main":
             main = self.refs["main"]
             return {"protected": True,
-                    "protection": {"required_status_checks": {"contexts": ["rust"]}},
+                    "protection": {"required_status_checks": {"contexts": CHECKS}},
                     "commit": {"sha": main, "commit": {"tree": {"sha": self.commits[main][0]}}}}
-        if path == "branches/main/protection/enforce_admins":
-            return {"enabled": self.enforce_admins}
+        if path == "branches/main/protection":
+            return {"enforce_admins": {"enabled": self.enforce_admins},
+                    "required_status_checks": {"contexts": self.required}}
+        if path.startswith("commits/"):
+            _, sha, resource = path.split("/")
+            assert sha == self.refs[self.pulls[0]["branch"]]
+            if resource == "check-runs":
+                return {"check_runs": self.runs}
+            if resource == "status":
+                return {"state": self.status}
         if path == f"contents/{sync.CASK}":
             ref = query.removeprefix("ref=")
             text = self.files(self.refs.get(ref, ref))[sync.CASK]
@@ -242,11 +262,14 @@ class FakeGitHub:
             if any(pr["branch"] == body["head"] and pr["state"] == "open" for pr in self.pulls):
                 raise gh_error()  # 422: a pull request already exists
             self.pulls.insert(0, {"number": len(self.pulls) + 1, "branch": body["head"],
-                                  "state": "open"})
+                                  "state": "open", "author": "chengboonrong", "draft": False,
+                                  "base": body["base"], "repo": sync.APP})
             return {"html_url": "new"}
         if path == "pulls":
             branch = query.split("head=chengboonrong:")[1]
-            return [self.view(pr) for pr in self.pulls if pr["branch"] == branch]
+            return [self.view(pr) for pr in self.pulls if pr["branch"] == branch
+                    and ("base=main" not in query or pr["base"] == "main")
+                    and ("state=all" in query or pr["state"] == "open")]
         number = int(path.split("/")[1])
         pr = next(pr for pr in self.pulls if pr["number"] == number)
         if method == "GET":
@@ -305,15 +328,68 @@ class FakeGitHubTests(unittest.TestCase):
     def test_waits_for_checks_then_merges_only_the_cask(self):
         self.run_quietly()
         self.assertEqual((self.gh.tap, self.main_cask()), (self.new, self.old))
-        for state in ("blocked", "unstable", "dirty", "behind", "unknown", None):
+        for state in ("blocked", "unstable", "behind", "unknown", None):
             self.gh.checks = state
-            self.run_quietly()
+            self.assertIn("Waiting", self.run_quietly())
             self.assertEqual(self.main_cask(), self.old, state)
         self.assert_finishes()
         merges = [w for w in self.gh.writes if w[1].endswith("/merge")]
         self.assertEqual(merges, [(sync.APP, "pulls/1/merge", "PUT",
                                    {"sha": self.gh.refs["homebrew/agentpulse-0.0.19"],
                                     "merge_method": "squash"})])
+
+    def test_failed_checks_report_errors(self):
+        self.run_quietly()
+        writes = len(self.gh.writes)
+        for state in ("blocked", "unstable"):
+            self.gh.checks = state
+            for result in ("failure", "cancelled", "timed_out"):
+                with self.subTest(state=state, result=result):
+                    self.gh.runs = [{"name": "link", "conclusion": None},
+                                    {"name": "rust", "conclusion": result}]
+                    with self.assertRaisesRegex(ValueError, "rust.*" + result):
+                        self.run_quietly()
+        self.gh.runs = [{"name": "rust", "conclusion": "skipped"}]
+        self.gh.status = "failure"
+        with self.assertRaisesRegex(ValueError, "status.*failed"):
+            self.run_quietly()
+        self.assertEqual(len(self.gh.writes), writes)
+
+    def test_merge_conflict_reports_error(self):
+        self.run_quietly()
+        writes = len(self.gh.writes)
+        self.gh.checks = "dirty"
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            self.run_quietly()
+        self.assertEqual(len(self.gh.writes), writes)
+        self.assert_finishes()
+
+    def test_closed_pr_with_deleted_branch_writes_nothing(self):
+        self.run_quietly()
+        pr = self.gh.pulls[0]
+        pr["state"] = "closed"
+        del self.gh.refs[pr["branch"]]
+        self.gh.tap = self.old
+        self.gh.writes.clear()
+        with self.assertRaisesRegex(ValueError, "closed"):
+            self.run_quietly()
+        self.assertEqual(self.gh.writes, [])
+
+    def test_rechecks_required_checks_at_merge_time(self):
+        self.run_quietly()
+        self.gh.checks = "clean"
+        self.gh.writes.clear()
+        for check in CHECKS:
+            with self.subTest(missing=check):
+                self.gh.required = [name for name in CHECKS if name != check] + ["extra"]
+                with self.assertRaisesRegex(ValueError, re.escape(check)):
+                    self.run_quietly()
+        self.gh.required = []
+        with self.assertRaisesRegex(ValueError, "rust"):
+            self.run_quietly()
+        self.assertEqual(self.gh.writes, [])
+        self.gh.required = CHECKS + ["extra"]
+        self.assert_finishes()
 
     def test_resumes_after_failure_at_each_write(self):
         for step in range(5):  # tap, tree, commit, ref, pull request
@@ -389,6 +465,10 @@ class FakeGitHubTests(unittest.TestCase):
             "force-pushed cask": lambda: self.gh.refs.update({branch: self.gh.commit(
                 "c0", dict(self.gh.files("c0"), **{sync.CASK: self.new + "# extra\n"}))[1]}),
             "closed PR": lambda: self.gh.pulls[0].update(state="closed"),
+            "other author": lambda: self.gh.pulls[0].update(author="someone-else"),
+            "fork": lambda: self.gh.pulls[0].update(repo="someone-else/agentpulse"),
+            "draft": lambda: self.gh.pulls[0].update(draft=True),
+            "other base": lambda: self.gh.pulls[0].update(base="other"),
             "admins exempt": lambda: setattr(self.gh, "enforce_admins", False),
         }
         for name, change in tamper.items():
