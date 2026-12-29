@@ -115,6 +115,15 @@ AI 程式設計代理程式的狀態：Token、預估費用、執行時間、CPU
 
 AgentPulse 需要搭載 Apple 晶片的 Mac，並執行 macOS 14 或以上版本。選擇下列任一方式安裝已公證的發行版本，再從「應用程式」開啟 AgentPulse。
 
+### Homebrew
+
+```sh
+brew install --cask chengboonrong/tap/agentpulse
+```
+
+若以 Homebrew 管理，請執行 `brew upgrade --cask chengboonrong/tap/agentpulse` 進行更新。
+若先前從舊版 tap 安裝，請繼續使用 `brew upgrade --cask chengboonrong/agentpulse/agentpulse` 升級。
+
 ### Shell
 
 ```sh
@@ -124,15 +133,6 @@ curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonron
 
 此指令碼會驗證發行版本並安裝到 `/Applications`。若只想為目前使用者帳號安裝，請改執行
 `sh install-agentpulse.sh "$HOME/Applications"`。若所選目錄中已存在 AgentPulse，安裝程式會停止。透過 Shell 安裝的版本請使用應用程式內建的更新功能升級。
-
-### Homebrew
-
-```sh
-brew tap chengboonrong/agentpulse https://github.com/chengboonrong/agentpulse.git
-brew install --cask chengboonrong/agentpulse/agentpulse
-```
-
-若以 Homebrew 管理，請執行 `brew upgrade --cask chengboonrong/agentpulse/agentpulse` 進行更新。
 
 ## 從原始碼建置
 

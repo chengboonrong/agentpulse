@@ -194,6 +194,15 @@ AgentPulse requires macOS 14 or later on Apple Silicon. Choose one of these ways
 install the notarized release, then open AgentPulse from Applications. Both install the
 latest release, v0.0.18, which does not include GitHub Copilot CLI or Goose support.
 
+### Homebrew
+
+```sh
+brew install --cask chengboonrong/tap/agentpulse
+```
+
+Use `brew upgrade --cask chengboonrong/tap/agentpulse` for Homebrew-managed updates.
+If you installed from the original tap, keep using `brew upgrade --cask chengboonrong/agentpulse/agentpulse`.
+
 ### Shell
 
 ```sh
@@ -205,15 +214,6 @@ The script verifies the release and installs it in `/Applications`. To install o
 for your account, run `sh install-agentpulse.sh "$HOME/Applications"` instead.
 The installer stops if AgentPulse is already in the chosen directory. Use the app's
 update command for an existing shell installation.
-
-### Homebrew
-
-```sh
-brew tap chengboonrong/agentpulse https://github.com/chengboonrong/agentpulse.git
-brew install --cask chengboonrong/agentpulse/agentpulse
-```
-
-Use `brew upgrade --cask chengboonrong/agentpulse/agentpulse` for Homebrew-managed updates.
 
 ## Build from source
 

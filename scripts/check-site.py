@@ -245,12 +245,18 @@ class SiteRules(unittest.TestCase):
         self.assertIn("controls", video)
 
     def test_hero_install_command_matches_readme(self):
-        readme = (SITE.parent / "README.md").read_text()
-        command = re.search(r"^curl [^\n]+ &&\n +sh install-agentpulse\.sh$", readme, re.M)
-        self.assertIsNotNone(command)
-        hero = Page()
-        hero.feed(self.html.split("</header>", 1)[0])
-        self.assertIn(" ".join(command[0].split()), " ".join(" ".join(hero.text).split()))
+        filename = "README.md" if self.lang == "en" else f"README.{self.lang}.md"
+        readme = (SITE.parent / filename).read_text()
+        command = "brew install --cask chengboonrong/tap/agentpulse"
+        self.assertIn(f"### Homebrew\n\n```sh\n{command}\n```", readme)
+        self.assertIn("`brew upgrade --cask chengboonrong/tap/agentpulse`", readme)
+        self.assertIn("`brew upgrade --cask chengboonrong/agentpulse/agentpulse`", readme)
+        hero = self.html.split("</header>", 1)[0]
+        self.assertIn(f'<code id="install-command">{command}</code>', hero)
+        self.assertRegex(readme, r"### Shell\n\n```sh\ncurl [^\n]+ &&\n +sh install-agentpulse\.sh\n```")
+        repo = "https://github.com/chengboonrong/agentpulse"
+        url = repo if self.lang == "en" else f"{repo}/blob/main/{filename}"
+        self.assertIn(f'href="{url}#shell"', hero)
 
     def test_download_buttons_are_one_click(self):
         hrefs = [h for h, classes in self.page.anchors if "download" in classes]

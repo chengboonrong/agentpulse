@@ -114,6 +114,15 @@ Dock の上にドッキングできるオプションの 8 ビットストリッ
 
 AgentPulse には Apple シリコン搭載 Mac と macOS 14 以降が必要です。以下のいずれかの方法で公証済みリリースをインストールし、「アプリケーション」から AgentPulse を開いてください。
 
+### Homebrew
+
+```sh
+brew install --cask chengboonrong/tap/agentpulse
+```
+
+Homebrew で管理している場合は `brew upgrade --cask chengboonrong/tap/agentpulse` で更新できます。
+以前の tap からインストールした場合は、引き続き `brew upgrade --cask chengboonrong/agentpulse/agentpulse` で更新してください。
+
 ### Shell
 
 ```sh
@@ -123,15 +132,6 @@ curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonron
 
 スクリプトはリリースを検証し、`/Applications` にインストールします。自分のアカウント専用にインストールする場合は、代わりに
 `sh install-agentpulse.sh "$HOME/Applications"` を実行してください。選択したディレクトリにすでに AgentPulse がある場合、インストーラーは停止します。シェルでインストールした環境はアプリ内のアップデート機能で更新してください。
-
-### Homebrew
-
-```sh
-brew tap chengboonrong/agentpulse https://github.com/chengboonrong/agentpulse.git
-brew install --cask chengboonrong/agentpulse/agentpulse
-```
-
-Homebrew で管理している場合は `brew upgrade --cask chengboonrong/agentpulse/agentpulse` で更新できます。
 
 ## ソースからビルド
 

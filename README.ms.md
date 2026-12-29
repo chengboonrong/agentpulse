@@ -159,6 +159,15 @@ yang sama: Mac mengiklankan Bonjour `_agentpulse._tcp` semasa telefon berpasanga
 AgentPulse memerlukan macOS 14 atau lebih baharu pada Apple Silicon. Pilih salah satu cara berikut untuk memasang keluaran yang disahkan,
 kemudian buka AgentPulse daripada Applications.
 
+### Homebrew
+
+```sh
+brew install --cask chengboonrong/tap/agentpulse
+```
+
+Gunakan `brew upgrade --cask chengboonrong/tap/agentpulse` untuk kemas kini yang diuruskan Homebrew.
+Jika anda memasang daripada tap asal, terus gunakan `brew upgrade --cask chengboonrong/agentpulse/agentpulse`.
+
 ### Shell
 
 ```sh
@@ -169,15 +178,6 @@ curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonron
 Skrip ini mengesahkan keluaran dan memasangnya di `/Applications`. Untuk memasang bagi akaun anda sahaja, jalankan
 `sh install-agentpulse.sh "$HOME/Applications"` sebagai ganti. Pemasang akan berhenti jika AgentPulse sudah wujud dalam direktori pilihan.
 Gunakan perintah kemas kini dalam aplikasi bagi pemasangan shell sedia ada.
-
-### Homebrew
-
-```sh
-brew tap chengboonrong/agentpulse https://github.com/chengboonrong/agentpulse.git
-brew install --cask chengboonrong/agentpulse/agentpulse
-```
-
-Gunakan `brew upgrade --cask chengboonrong/agentpulse/agentpulse` untuk kemas kini yang diuruskan Homebrew.
 
 ## Bina daripada sumber
 

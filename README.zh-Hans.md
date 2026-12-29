@@ -155,6 +155,15 @@ AgentPulse 无法测量的指标会显示为不可用，不会显示为零。
 AgentPulse 需要搭载 Apple 芯片的 Mac，并运行 macOS 14 或更高版本。
 任选下列一种方式安装已通过 Apple 公证的版本，然后从“应用程序”打开 AgentPulse。
 
+### Homebrew
+
+```sh
+brew install --cask chengboonrong/tap/agentpulse
+```
+
+通过 Homebrew 安装后，运行 `brew upgrade --cask chengboonrong/tap/agentpulse` 即可升级。
+如果最初是从旧的 tap 安装的，请继续使用 `brew upgrade --cask chengboonrong/agentpulse/agentpulse` 升级。
+
 ### Shell
 
 ```sh
@@ -165,15 +174,6 @@ curl -fsSLo install-agentpulse.sh https://raw.githubusercontent.com/chengboonron
 脚本会验证发布版本并将应用安装到 `/Applications`。如果只想为当前账户安装，请将上面的第二条命令改为
 `sh install-agentpulse.sh "$HOME/Applications"`。
 如果目标目录中已有 AgentPulse，安装程序会停止。通过 Shell 安装后，请使用应用内的更新命令升级。
-
-### Homebrew
-
-```sh
-brew tap chengboonrong/agentpulse https://github.com/chengboonrong/agentpulse.git
-brew install --cask chengboonrong/agentpulse/agentpulse
-```
-
-通过 Homebrew 安装后，运行 `brew upgrade --cask chengboonrong/agentpulse/agentpulse` 即可升级。
 
 ## 从源码构建
 
