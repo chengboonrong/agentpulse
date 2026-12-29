@@ -2187,15 +2187,17 @@ fn facts(x: &AgentSession, t: Theme) -> Div {
 }
 
 fn speech_bubble(text: String, t: Theme) -> Div {
-    // Paint the lower half of the diamond over the bubble's bottom border.
+    // A triangle up to the cat. It is the bubble's sibling, not its child, because GPUI
+    // paints a div's border over its children and the tail must cover the top one.
     let tail = canvas(
         |_, _, _| {},
         move |b, _, window, _| {
             for (inset, color) in [(0., t.border), (1.4, t.bubble)] {
                 let mut path = gpui::PathBuilder::fill();
-                path.move_to(point(b.left() + px(inset), b.top()));
-                path.line_to(point(b.center().x, b.bottom() - px(inset)));
-                path.line_to(point(b.right() - px(inset), b.top()));
+                let half = px(10. - inset);
+                path.move_to(point(b.center().x - half, b.bottom()));
+                path.line_to(point(b.center().x, b.top() + px(inset)));
+                path.line_to(point(b.center().x + half, b.bottom()));
                 path.close();
                 if let Ok(path) = path.build() {
                     window.paint_path(path, rgb(color));
@@ -2204,14 +2206,11 @@ fn speech_bubble(text: String, t: Theme) -> Div {
         },
     )
     .absolute()
-    .left(px(21.))
-    .bottom(px(-10.))
-    .w(px(20.))
+    .left_0()
+    .right_0()
+    .top(px(-9.))
     .h(px(10.));
-    div()
-        .relative()
-        .w_full()
-        .max_w(px(520.))
+    let bubble = div()
         .px(px(22.))
         .py(px(14.))
         .rounded(px(22.))
@@ -2221,8 +2220,8 @@ fn speech_bubble(text: String, t: Theme) -> Div {
         .text_size(px(16.))
         .line_height(px(23.))
         .font_weight(FontWeight::MEDIUM)
-        .child(text)
-        .child(tail)
+        .child(text);
+    div().relative().max_w(px(520.)).child(bubble).child(tail)
 }
 
 fn status_count_pill(r: Ribbon, count: usize, t: Theme) -> Div {

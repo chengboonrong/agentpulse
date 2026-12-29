@@ -236,9 +236,10 @@ The header shows the local live count, today's cost estimate and the tightest pl
 limit. Indexing and error notices precede the sky.
 
 - **Sky.** A 10px frame surrounds the vertical gradient. Centre the first live
-  session's animated sprite above a 520px maximum-width bubble with a lower-left
-  tail. The 16px medium message names the first project needing attention and
-  counts any others. Otherwise it gives the working count, quiet state or empty state.
+  session's animated sprite above a bubble as wide as its message, up to 520px, with
+  a tail at the top centre pointing to the cat. The 16px medium message names the first
+  project needing attention and counts any others. Otherwise it gives the working count,
+  quiet state or empty state.
 - **Status counts.** Always show needs you, working and idle, including zeroes.
   Each capsule has a 10px dot, 13px label and 12px semibold count chip. Sprinting
   contributes to working. Wrap the group when space runs out.
