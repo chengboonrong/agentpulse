@@ -44,6 +44,14 @@ pub fn reduce_motion() -> bool {
     objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
+/// Whether the Accessibility settings "Reduce transparency" or "Increase contrast"
+/// ask for opaque surfaces.
+pub fn opaque_surfaces() -> bool {
+    let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+    workspace.accessibilityDisplayShouldReduceTransparency()
+        || workspace.accessibilityDisplayShouldIncreaseContrast()
+}
+
 /// Best supported language according to macOS, including per-app preferences.
 pub fn preferred_locale() -> String {
     use objc2_foundation::{NSArray, NSBundle, NSString};

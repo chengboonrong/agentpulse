@@ -230,6 +230,11 @@ sidebar leaves 38px for the title bar. The scrolling content column has 24px sid
 padding. The selected tab has a 1px border, a 12px radius and a semibold label.
 Reserve the border on inactive items so keyboard focus never moves the layout.
 
+The sidebar is the window's only glass: its colour at 70% (light) or 75% (dark) over the
+blurred desktop, with every label in ink because muted text falls below 4.5∶1 there. Under
+Reduce Transparency or Increase Contrast it is opaque with muted inactive labels. Content,
+cards, cells and pills stay opaque.
+
 ## Overview
 
 The header shows the local live count, today's cost estimate and the tightest plan

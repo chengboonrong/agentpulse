@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use agentpulse_animation::{CatAnimator, CatState, Ink, Look, Motion, SPRINT_ON, Sprite, frames};
 use agentpulse_core::{AgentSession, ProcessIdentity, Provider, SessionStatus};
 use agentpulse_platform_macos::{
-    MainThreadMarker, MenuAction, MenuColor, StatusItem, TouchBarItem,
+    MainThreadMarker, MenuAction, MenuColor, StatusItem, TouchBarItem, opaque_surfaces,
 };
 #[cfg(feature = "screenshot")]
 use anyhow::Context as _;
@@ -21,8 +21,9 @@ use gpui::{
     Animation, AnimationExt, App, Bounds, Context, Div, ElementId, Entity, FocusHandle,
     FontFeatures, FontWeight, Global, KeyBinding, Menu, MenuItem, QuitMode, Rgba, Role,
     SharedString, Stateful, Task, TitlebarOptions, WeakEntity, Window, WindowAppearance,
-    WindowBounds, WindowHandle, WindowOptions, actions, canvas, div, fill, linear_color_stop,
-    linear_gradient, point, prelude::*, px, relative, rgb, size, transparent_black,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions, actions, canvas, div,
+    fill, linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb, size,
+    transparent_black,
 };
 
 use crate::collector::{Command, Key, Snapshot};
@@ -301,6 +302,8 @@ pub(crate) struct Theme {
     window: u32,
     /// The sidebar.
     chrome: u32,
+    /// The sidebar's opacity over the blurred desktop. The contrast test sets its floor.
+    chrome_alpha: f32,
     /// Hover and quiet fills on the ground.
     surface: u32,
     border: u32,
@@ -353,6 +356,7 @@ pub(crate) const BADGE_INK: u32 = 0x171516;
 const LIGHT: Theme = Theme {
     window: 0xF0EEF3,
     chrome: 0xEAE7EF,
+    chrome_alpha: 0.70,
     surface: 0xE6E3EC,
     border: 0xD7D5D8,
     selected: 0xFAF8FA,
@@ -393,6 +397,7 @@ const LIGHT: Theme = Theme {
 const DARK: Theme = Theme {
     window: 0x121114,
     chrome: 0x17161A,
+    chrome_alpha: 0.75,
     surface: 0x222027,
     border: 0x34313A,
     selected: 0x26242B,
@@ -545,6 +550,8 @@ struct AppView {
     page_scroll: gpui::ScrollHandle,
     dark: bool,
     forced_dark: Option<bool>,
+    /// The sidebar shows the blurred desktop; see `sync_glass`.
+    glass: bool,
     cats: HashMap<CatKey, CatAnimator>,
     /// Each roster cell's ribbon at the last render, to spot a change of rank.
     ranks: HashMap<CatKey, Ribbon>,
@@ -576,6 +583,9 @@ struct AppView {
     active: bool,
     visible: bool,
     animation: Option<Task<()>>,
+    // Remains true after the capture task takes the output directory.
+    #[cfg(feature = "screenshot")]
+    screenshot_mode: bool,
     #[cfg(feature = "screenshot")]
     screenshot_dir: Option<std::path::PathBuf>,
     _subscriptions: Vec<gpui::Subscription>,
@@ -596,6 +606,7 @@ impl AppView {
             }),
             cx.observe_window_activation(window, |this, window, cx| {
                 this.active = window.is_window_active();
+                this.sync_glass(window, cx);
                 this.schedule_animation(cx);
             }),
             cx.observe_window_visibility(window, |this, visibility, _, cx| {
@@ -656,6 +667,7 @@ impl AppView {
             page_scroll: gpui::ScrollHandle::new(),
             dark: options.appearance.unwrap_or(is_dark(window.appearance())),
             forced_dark: options.appearance,
+            glass: false,
             cats: HashMap::new(),
             ranks: HashMap::new(),
             bounced: HashMap::new(),
@@ -677,6 +689,8 @@ impl AppView {
             visible: window.visibility().is_visible(),
             animation: None,
             #[cfg(feature = "screenshot")]
+            screenshot_mode: options.screenshot_dir.is_some(),
+            #[cfg(feature = "screenshot")]
             screenshot_dir: options.screenshot_dir,
             _subscriptions: subscriptions,
         };
@@ -688,6 +702,7 @@ impl AppView {
     /// Follows the hub's latest snapshot: one row cat per live session. Once
     /// collection stops, the rows are stale and their cats settle and sleep.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_glass(window, cx);
         let (phones, p) = self.hub.read(cx).phone_state();
         self.relay_field
             .update(cx, |f, cx| f.set_saved(&p.relay.unwrap_or_default(), cx));
@@ -745,8 +760,6 @@ impl AppView {
             })
             .detach();
         }
-        #[cfg(not(feature = "screenshot"))]
-        let _ = window;
         self.schedule_animation(cx);
         cx.notify();
     }
@@ -807,6 +820,24 @@ impl AppView {
             })
             .ok();
         }));
+    }
+
+    /// Follows the system's accessibility settings: a glass sidebar, or the opaque
+    /// one under Reduce Transparency or Increase Contrast.
+    fn sync_glass(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let glass = !opaque_surfaces();
+        // Saved screenshots hold only what GPUI draws, never the desktop behind it.
+        #[cfg(feature = "screenshot")]
+        let glass = glass && !self.screenshot_mode;
+        if glass != self.glass {
+            self.glass = glass;
+            window.set_background_appearance(if glass {
+                WindowBackgroundAppearance::Blurred
+            } else {
+                WindowBackgroundAppearance::Opaque
+            });
+            cx.notify();
+        }
     }
 
     fn theme(&self) -> Theme {
@@ -1422,7 +1453,6 @@ impl Render for AppView {
             .on_action(|_: &FocusNext, window, cx| window.focus_next(cx))
             .on_action(|_: &FocusPrev, window, cx| window.focus_prev(cx))
             .flex()
-            .bg(rgb(t.window))
             .font_family(FONT_FAMILY)
             .font_features(tabular())
             .text_color(rgb(t.text))
@@ -1434,7 +1464,10 @@ impl Render for AppView {
                     .flex_none()
                     .flex()
                     .flex_col()
-                    .bg(rgb(t.chrome))
+                    .bg(Rgba {
+                        a: if self.glass { t.chrome_alpha } else { 1. },
+                        ..rgb(t.chrome)
+                    })
                     .border_r_1()
                     .border_color(rgb(t.border))
                     .child(div().h(px(TITLEBAR_H)).flex_none())
@@ -1455,6 +1488,8 @@ impl Render for AppView {
                     .min_w_0()
                     .flex()
                     .flex_col()
+                    // Not on the root, where it would cover the sidebar's glass.
+                    .bg(rgb(t.window))
                     // Clear of the title bar, where the window is dragged.
                     .child(div().h(px(TITLEBAR_H - sp::M)).flex_none())
                     .child(
@@ -1650,7 +1685,9 @@ impl AppView {
                         .border_color(rgb(t.border))
                         .font_weight(FontWeight::SEMIBOLD)
                 } else {
-                    d.text_color(rgb(t.muted)).hover(|s| s.bg(rgb(t.surface)))
+                    // Muted text falls below 4.5:1 on glass.
+                    d.text_color(rgb(if self.glass { t.text } else { t.muted }))
+                        .hover(|s| s.bg(rgb(t.surface)))
                 }
             })
             .truncate()
@@ -3107,6 +3144,22 @@ mod tests {
             .map(|p| p.map(rgba))
             .collect();
         assert!(rebuilt == painted);
+    }
+
+    #[test]
+    fn sidebar_text_meets_wcag_aa_on_glass_over_any_grey() {
+        for t in [LIGHT, DARK] {
+            for behind in 0..=255u32 {
+                let mix = |shift: u32| {
+                    let c = (t.chrome >> shift & 0xFF) as f32;
+                    let c = c * t.chrome_alpha + behind as f32 * (1. - t.chrome_alpha);
+                    (c.round() as u32) << shift
+                };
+                let bg = mix(16) | mix(8) | mix(0);
+                let c = contrast(t.text, bg);
+                assert!(c >= 4.5, "{:06x} on {bg:06x}: {c:.2}", t.text);
+            }
+        }
     }
 
     #[test]
