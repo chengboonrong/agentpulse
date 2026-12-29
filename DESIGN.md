@@ -169,7 +169,7 @@ components:
     rounded: "{rounded.card}"
     padding: "20px"
   nav-item:
-    textColor: "{colors.muted}"
+    textColor: "{colors.ink}"
     rounded: "{rounded.nav}"
     padding: "5px 11px"
   nav-item-selected:
@@ -214,7 +214,7 @@ session history and detail charts. The tokens above mirror the GPUI theme in
 | Sky at 0%, 52%, 100% | #75A9EF → #C7E0F3 → #F4F2EC | #22305E → #3B3F70 → #1D1B20 |
 
 Use flat cards with a 22px radius and 1px borders. Reserve gradients for the sky and
-live cat stages. The desktop muted colours keep secondary text legible on sidebar,
+live cat stages. Muted colours keep secondary text legible on opaque sidebar,
 hover and selected fills. The contrast test checks 4.5∶1 for text and 3∶1 for chart
 marks, switch thumbs and the highlighted roster border.
 
