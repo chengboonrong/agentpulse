@@ -280,6 +280,7 @@ impl OpenCodeAdapter {
                 output: output + reasoning,
                 cache_write_5m: cache_write,
                 cache_write_1h: 0,
+                cache_write_30m: 0,
                 cache_read,
             };
             if usage.total() == 0 {

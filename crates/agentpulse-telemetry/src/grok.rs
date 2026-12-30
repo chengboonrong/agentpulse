@@ -240,6 +240,7 @@ fn usage_events(u: &UsageFile, sid: &str) -> (Vec<UsageEvent>, Option<String>) {
                 output: m.output_tokens.unwrap_or(0),
                 cache_write_5m: m.cache_creation_tokens.unwrap_or(0),
                 cache_write_1h: 0,
+                cache_write_30m: 0,
                 cache_read: cached,
             };
             if usage.total() == 0 {

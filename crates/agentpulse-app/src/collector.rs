@@ -306,7 +306,19 @@ impl Collector {
                 return Ok(false);
             }
         }
-        let batch = source.poll(&self.price_offsets, i64::MAX)?;
+        let batch = match source.poll(&self.price_offsets, i64::MAX) {
+            Ok(batch) => batch,
+            Err(e) => {
+                // Discovery failed for this provider only. Leave its unfinished
+                // paths for the next launch, then start the next provider at zero.
+                self.config_errors
+                    .push(format!("{}: {e:#}", source.provider().label()));
+                self.price_sources.pop();
+                self.price_after = 0;
+                self.price_offsets.clear();
+                return Ok(false);
+            }
+        };
         let changed = self.store.recover_tiers(&batch, &price)?;
         for f in batch.files {
             if f.offset == 0
@@ -897,7 +909,13 @@ fn cache_saving<'a>(
 ) -> (f64, u64) {
     rows.into_iter().fold((0.0, 0), |(usd, skipped), m| {
         let skipped = skipped + m.unpriced_events;
-        match prices.net_cache_saving(&m.model, m.cache_read, m.cache_write_5m, m.cache_write_1h) {
+        match prices.net_cache_saving(
+            &m.model,
+            m.cache_read,
+            m.cache_write_5m,
+            m.cache_write_1h,
+            m.cache_write_30m,
+        ) {
             Some(saved) => (usd + saved, skipped),
             None => (usd, skipped + m.events),
         }
@@ -1642,6 +1660,34 @@ mod tests {
     }
 
     #[test]
+    fn failing_price_source_does_not_cancel_the_next_agent() {
+        let (mut c, _) = collector();
+        let good = Fake::new(P);
+        let bad = Fake::new(Provider::Codex);
+        bad.polls
+            .lock()
+            .unwrap()
+            .push_back(Err(anyhow::anyhow!("unreadable folder")));
+        c.sources.clear(); // No normal polling to add paths during replay.
+        c.price_pass = None;
+        c.replay_prices(good);
+        c.replay_prices(bad);
+        let cursor = batch(vec![], vec![]).files.pop().unwrap();
+        c.price_offsets.insert(cursor.path.clone(), cursor);
+        let snap = c.tick();
+        assert!(snap.indexing);
+        assert_eq!(c.price_sources.last().unwrap().provider(), P);
+        assert_eq!(c.price_after, 0);
+        assert!(c.price_offsets.is_empty());
+        assert!(
+            snap.errors
+                .iter()
+                .any(|s| s.starts_with("Codex:") && s.contains("unreadable folder"))
+        );
+        assert!(!c.tick().indexing);
+    }
+
+    #[test]
     fn a_failing_adapter_keeps_the_other_agents_data() {
         let (claude, codex) = (Fake::new(Provider::ClaudeCode), Fake::new(Provider::Codex));
         let mut c = Collector::new(
@@ -2103,6 +2149,7 @@ mod tests {
                 cache_read: 1_000_000,
                 cache_write_5m: 1_000_000,
                 cache_write_1h: 0,
+                cache_write_30m: 0,
                 events: 4,
                 // Unknown tier: not in the sums, only counted.
                 unpriced_events: 2,
@@ -2113,6 +2160,7 @@ mod tests {
                 cache_read: 5_000_000,
                 cache_write_5m: 0,
                 cache_write_1h: 0,
+                cache_write_30m: 0,
                 events: 0,
                 unpriced_events: 3,
             },

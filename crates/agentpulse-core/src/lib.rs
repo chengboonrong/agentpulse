@@ -104,19 +104,26 @@ impl<T> Reading<T> {
 }
 
 /// Token counts in disjoint buckets: `input` excludes cached tokens, so the
-/// five fields sum to the total without double counting.
+/// six fields sum to the total without double counting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenUsage {
     pub input: u64,
     pub output: u64,
     pub cache_write_5m: u64,
+    #[serde(default)]
+    pub cache_write_30m: u64,
     pub cache_write_1h: u64,
     pub cache_read: u64,
 }
 
 impl TokenUsage {
     pub fn total(&self) -> u64 {
-        self.input + self.output + self.cache_write_5m + self.cache_write_1h + self.cache_read
+        self.input
+            + self.output
+            + self.cache_write_5m
+            + self.cache_write_30m
+            + self.cache_write_1h
+            + self.cache_read
     }
 
     /// Tokens sent as the prompt of one request (everything except output).
@@ -130,6 +137,7 @@ impl AddAssign for TokenUsage {
         self.input += o.input;
         self.output += o.output;
         self.cache_write_5m += o.cache_write_5m;
+        self.cache_write_30m += o.cache_write_30m;
         self.cache_write_1h += o.cache_write_1h;
         self.cache_read += o.cache_read;
     }
@@ -585,12 +593,13 @@ mod tests {
             input: 1,
             output: 2,
             cache_write_5m: 3,
+            cache_write_30m: 6,
             cache_write_1h: 4,
             cache_read: 5,
         };
         a += a;
-        assert_eq!(a.total(), 30);
-        assert_eq!(a.prompt(), 26);
+        assert_eq!(a.total(), 42);
+        assert_eq!(a.prompt(), 38);
     }
 
     #[test]

@@ -7,7 +7,7 @@ Claude Code 2.1.322 and Codex CLI 0.164.0 on macOS 27.0.
 
 | Value | Class | Source |
 |---|---|---|
-| Tokens (input, output, cache write 5m/1h, cache read) | Measured | Agent's own usage records |
+| Tokens (input, output, cache writes, cache read) | Measured | Agent's own usage records |
 | Model | Measured | Agent's records |
 | Session start, last activity | Measured | Record timestamps |
 | Live state (busy / idle / waiting) | Measured | Claude Code's live-session registry; for Codex, the rollouts a `codex` process holds open plus its task records (no waiting state) |
@@ -130,6 +130,10 @@ each window can be missing.
 - Cache writes use `cache_creation.ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens`.
   If only the combined `cache_creation_input_tokens` is present, it is treated as 5-minute
   writes (the API default).
+- Only `inference_geo: "us"` applies the US surcharge. Treat an empty value or
+  `not_available` like absent metadata, at standard geography rates.
+  See Anthropic’s [geography reporting](https://platform.claude.com/docs/en/manage-claude/usage-cost-api)
+  and [data residency pricing](https://platform.claude.com/docs/en/manage-claude/data-residency).
 - Thinking tokens are already included in `output_tokens`.
 - Records with zero tokens are skipped.
 
@@ -190,12 +194,17 @@ its first bytes is parsed for the metadata fields above rather than dropped.
 - One `token_usage_record` per response. Event id is `response_id`; time is the record's
   timestamp; session is `session_id`, the root session, so subagent threads count toward
   their parent.
-- `input_tokens` includes cached input. Buckets: cache read = `cached_input_tokens`;
-  input = `input_tokens` − cached, saturating at 0; output = `output_tokens`. Cache writes
-  (`cache_write_input_tokens`) stay in input for token accounting. When nonzero,
-  the missing split between 30-minute and 12-hour retention leaves the response
-  unpriced. See [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
-  (checked 2026-12-31).
+- Subtract reads (`cached_input_tokens`) and writes (`cache_write_input_tokens`)
+  from `input_tokens` to obtain ordinary input. Count each bucket once. In SQLite,
+  `input` still includes writes for compatibility with earlier records. The
+  `cache_write_30m` column identifies the write portion when known.
+- Assume the [OpenAI default of 30 minutes](https://developers.openai.com/api/docs/guides/prompt-caching)
+  for Codex writes, billed at 1.25 times the applicable input rate. Codex
+  [records the count without a lifetime](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/protocol/src/protocol.rs#L2657-L2693).
+  Its [app server leaves the lifetime unset](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/request_processors/turn_processor.rs#L844-L858).
+  A [custom host can request 12 hours](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/core/tests/suite/turn_input_submission.rs#L445-L477),
+  so this assumption can underestimate its cost. Checked 2026-12-31 against
+  Codex 0.180.0. Existing prices are never recalculated by recovery.
 - The token figures of `token_count` events (`payload.info`) are not read. They repeat the
   same usage cumulatively.
 - Model: the `turn_context` of the record's `turn_id`, else the latest
@@ -245,8 +254,7 @@ its first bytes is parsed for the metadata fields above rather than dropped.
 ### Cost
 Rates are OpenAI API list prices (source and date in `pricing.toml`). A request above
 272,000 prompt tokens uses the long-context rates. `service_tier` `fast` or `priority` is
-billed at 2×. A missing or `default` tier uses standard rates. Other tiers and
-cache writes with unknown retention stay unpriced.
+billed at 2×. A missing or `default` tier uses standard rates. Other tiers stay unpriced.
 
 ## Grok CLI
 
@@ -747,7 +755,7 @@ All from `usage_events`. Costs are stored at ingestion or recovered later when r
 | Chart | Derivation |
 |---|---|
 | Daily estimated cost | `SUM(cost_usd)` per agent per local day (`date(ts/1000,'unixepoch','localtime')`), last 30 days. Days before an agent's first stored event are "no data", after it a day with no events is a measured $0. Unpriced events are counted and named, never added as $0 |
-| Cache efficiency | Per day: cache read ÷ (input + cache writes + cache read), all agents. Net saved ≈ Σ cache-read tokens × (input rate − cache-read rate) − Σ cache-write tokens × (cache-write rate − input rate), per model and write bucket (5 m, 1 h), at standard rates (long-context and fast requests differ), over 30 days. Events without a cost (model or tier unpriced) are skipped, as in the cost chart, and counted. Shown as no data while a day in the window has not been queried yet |
+| Cache efficiency | Per day: cache read ÷ (input + cache writes + cache read), all agents. Net saved ≈ Σ cache-read tokens × (input rate − cache-read rate) − Σ cache-write tokens × (cache-write rate − input rate), per model and write bucket (5 m, 30 m, 1 h), at standard rates (long-context and fast requests differ), over 30 days. Events without a cost (model or tier unpriced) are skipped, as in the cost chart, and counted. Shown as no data while a day in the window has not been queried yet |
 | Today's timeline | One lane per session with events since local midnight. Consecutive API responses at most 60 s apart (`ACTIVE_GAP_MS`) form a solid run; a lone event is a tick. Lanes use usage events only, so they are not the active-time figure. Each lane is labelled with its first request's local time |
 | Session detail | Per event: context size = input + cache writes + cache reads, with the model's long-context threshold from the price table when it has one; cumulative estimated cost, unpriced events adding nothing and counted |
 
@@ -793,10 +801,20 @@ For those events a separate pass reads previously tracked transcripts under the
 configured roots. It requires matching provider, response, session, model,
 timestamp and token buckets. It checkpoints completed files with the updates
 and leaves ingestion cursors, activity and token counts unchanged. Replay loads
-up to 128 cursors at a time. Each tick handles up to 16 files with an 8 MiB plain-text budget. A compressed rollout must verify
-as a unit and is limited to 32 MiB decoded. Missing files, lines too large to fit,
-oversized archives and unmatched records can leave legacy events unpriced.
-No tier is inferred from a model name.
+up to 128 cursors at a time. Each tick handles up to 16 files with an 8 MiB
+plain-text budget. A compressed rollout must verify as a unit and is limited to
+32 MiB decoded. Unmatched events stay unpriced.
+
+Two known recovery limits apply.
+
+- A newly discovered path can be marked checked even when it contains old
+  unpriced events. A moved rollout or a path forgotten during an upgrade
+  from schema 1 can therefore miss replay on later launches.
+- A plain transcript line over 8 MiB blocks recovery of that line and the rest
+  of its file. On each launch the collector may reread the earlier part.
+
+See [backup and restore steps](../README.md#before-upgrading-from-0019-or-earlier)
+before opening the one-way schema 7 upgrade.
 
 An event that carries the agent's own charge (Grok's `costUsdTicks`, OpenCode's `cost`) uses that figure
 instead of the price table.

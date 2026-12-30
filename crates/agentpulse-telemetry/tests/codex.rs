@@ -281,7 +281,7 @@ fn subagent_tokens_belong_to_the_root_session() {
 }
 
 #[test]
-fn cache_writes_without_retention_stay_unpriced() {
+fn cache_writes_use_default_lifetime_and_are_counted_once() {
     let f = Fixture::new();
     let u = usage(T2, "resp_1", ROOT_T, ROOT_T, "turn-1", 1_000, 600, 50).replace(
         r#""cache_write_input_tokens":0"#,
@@ -289,11 +289,13 @@ fn cache_writes_without_retention_stay_unpriced() {
     );
     write(&f.rollout(ROOT_T), &[meta(ROOT_T, ROOT_T), u]);
     let b = f.adapter().poll(&HashMap::new(), 0).unwrap();
-    assert!(b.events[0].unknown_tier);
+    assert!(!b.events[0].unknown_tier);
+    assert_eq!(b.events[0].usage.prompt(), 1_000);
     assert_eq!(
         b.events[0].usage,
         TokenUsage {
-            input: 400,
+            input: 300,
+            cache_write_30m: 100,
             cache_read: 600,
             output: 50,
             ..Default::default()

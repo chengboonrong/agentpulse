@@ -372,10 +372,13 @@ fn to_event(p: &Payload, st: &FileState, session_id: &str, ts: i64) -> Option<Us
     let u = p.usage.as_ref()?;
     let event_id = p.response_id.clone().filter(|r| !r.is_empty())?;
     let cached = u.cached_input_tokens.unwrap_or(0);
-    // Writes remain in the input count, but without the 30m/12h split
-    // their price cannot be determined from this record.
+    // Codex reports writes inside input but omits the lifetime. Assume
+    // the documented 30-minute default, as explained in telemetry-spec.md.
+    let uncached = u.input_tokens.unwrap_or(0).saturating_sub(cached);
+    let writes = u.cache_write_input_tokens.unwrap_or(0);
     let usage = TokenUsage {
-        input: u.input_tokens.unwrap_or(0).saturating_sub(cached),
+        input: uncached.saturating_sub(writes),
+        cache_write_30m: writes.min(uncached),
         output: u.output_tokens.unwrap_or(0),
         cache_write_5m: 0,
         cache_write_1h: 0,
@@ -404,7 +407,7 @@ fn to_event(p: &Payload, st: &FileState, session_id: &str, ts: i64) -> Option<Us
         usage,
         fast,
         us_inference: false,
-        unknown_tier: unknown_tier || u.cache_write_input_tokens.unwrap_or(0) > 0,
+        unknown_tier: unknown_tier || writes > uncached,
         recorded_usd: None,
     })
 }

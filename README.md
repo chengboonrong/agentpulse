@@ -195,6 +195,28 @@ while a phone is paired, and the connection is encrypted with the pairing's keys
 AgentPulse requires macOS 14 or later on Apple Silicon. Choose one of these ways to
 install the notarized Mac app, then open AgentPulse from Applications.
 
+### Before upgrading from 0.0.19 or earlier
+
+The first launch of this build upgrades the local database to schema 7. It keeps
+your history and existing prices. **The upgrade is one-way. AgentPulse 0.0.19
+and older cannot open the upgraded database.**
+
+1. Before updating, choose **Quit AgentPulse** from the menu bar. Closing the
+   window leaves the app running. Stop any command-line copies too.
+2. In Finder, choose **Go → Go to Folder** and enter
+   `~/Library/Application Support/AgentPulse`. If you set `AGENTPULSE_DATA_DIR`,
+   use that directory instead.
+3. Copy `agentpulse.db` and any accompanying `agentpulse.db-wal`,
+   `agentpulse.db-shm` and `agentpulse.db-journal` files together to a new,
+   private folder outside the data directory. Verify the copies before updating.
+
+To return to your previous version, quit all copies again. Move the upgraded
+database and all its companion files together to a **different** folder for
+safekeeping. Copy the complete pre-update set back into the data directory,
+then reinstall and open the version that made that backup. Do not mix files
+from different backups. Restoring returns your history to the time of the
+backup. Later activity may be lost.
+
 ### Homebrew
 
 ```sh

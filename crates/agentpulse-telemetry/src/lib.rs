@@ -242,7 +242,10 @@ fn to_event(r: &Record, session_id: &str, ts: i64) -> Option<UsageEvent> {
         fast: u.speed.as_deref() == Some("fast"),
         us_inference: u.inference_geo.as_deref() == Some("us"),
         unknown_tier: !matches!(u.speed.as_deref(), None | Some("standard" | "fast"))
-            || !matches!(u.inference_geo.as_deref(), None | Some("global" | "us")),
+            || !matches!(
+                u.inference_geo.as_deref(),
+                None | Some("global" | "us" | "not_available" | "")
+            ),
         recorded_usd: None,
     })
 }

@@ -71,7 +71,10 @@ CREATE TABLE cleanup_log (
      );
      CREATE INDEX copilot_order ON copilot_snapshots (session_id, ts, event_id);",
     // NULL flags mean this version has never seen the original request.
+    // Keep the historical input column intact. Codex writes are a subset
+    // of that column, split out when reconstructing disjoint token buckets.
     "ALTER TABLE usage_events ADD COLUMN price_flags INTEGER;
+     ALTER TABLE usage_events ADD COLUMN cache_write_30m INTEGER NOT NULL DEFAULT 0;
      ALTER TABLE ingest_files ADD COLUMN prices_checked INTEGER;",
 ];
 
@@ -120,7 +123,7 @@ const USAGE_BREAKDOWN_SQL: &str = "WITH events AS (
 
 const DAILY_USAGE_SQL: &str = "SELECT date(ts / 1000, 'unixepoch', 'localtime') AS day,
         COALESCE(SUM(cost_usd), 0.0), COUNT(cost_usd), COUNT(*) - COUNT(cost_usd),
-        SUM(input), SUM(cache_write_5m + cache_write_1h), SUM(cache_read)
+        SUM(input - cache_write_30m), SUM(cache_write_5m + cache_write_1h + cache_write_30m), SUM(cache_read)
     FROM usage_events WHERE provider = ?1 AND ts >= ?2 AND ts < ?3
     GROUP BY day ORDER BY day";
 const FIRST_EVENT_SQL: &str = "SELECT MIN(ts) FROM usage_events WHERE provider = ?1";
@@ -221,7 +224,7 @@ pub struct DayUsage {
     pub priced_events: u64,
     pub unpriced_events: u64,
     pub input: u64,
-    /// Both cache-write buckets.
+    /// All cache-write buckets.
     pub cache_write: u64,
     pub cache_read: u64,
 }
@@ -234,6 +237,7 @@ pub struct ModelCacheReads {
     pub model: String,
     pub cache_read: u64,
     pub cache_write_5m: u64,
+    pub cache_write_30m: u64,
     pub cache_write_1h: u64,
     /// Priced events with any cache read or write.
     pub events: u64,
@@ -622,8 +626,8 @@ impl Store {
         let mut next = pass.after;
         {
             let mut stmt = tx.prepare(
-                "SELECT rowid, cost_usd, provider, price_flags, model, input, output,
-                        cache_write_5m, cache_write_1h, cache_read, event_id, session_id, ts
+                "SELECT rowid, cost_usd, provider, price_flags, model, input - cache_write_30m, output,
+                        cache_write_5m, cache_write_1h, cache_read, event_id, session_id, ts, cache_write_30m
                  FROM usage_events WHERE rowid > ?1 AND rowid <= ?2 ORDER BY rowid LIMIT ?3",
             )?;
             let mut rows = stmt.query(params![pass.after, pass.through, PAGE])?;
@@ -657,6 +661,7 @@ impl Store {
                         input: r.get::<_, i64>(5)? as u64,
                         output: r.get::<_, i64>(6)? as u64,
                         cache_write_5m: r.get::<_, i64>(7)? as u64,
+                        cache_write_30m: r.get::<_, i64>(13)? as u64,
                         cache_write_1h: r.get::<_, i64>(8)? as u64,
                         cache_read: r.get::<_, i64>(9)? as u64,
                     },
@@ -698,7 +703,7 @@ impl Store {
         let mut changed = false;
         {
             let mut stmt = tx.prepare(
-                "UPDATE usage_events SET price_flags = ?1, cost_usd = ?2
+                "UPDATE usage_events SET price_flags = ?1, cost_usd = ?2, cache_write_30m = ?13
                  WHERE provider = ?3 AND event_id = ?4 AND session_id = ?5 AND model = ?6
                    AND ts = ?7 AND input = ?8 AND output = ?9 AND cache_write_5m = ?10
                    AND cache_write_1h = ?11 AND cache_read = ?12
@@ -715,13 +720,14 @@ impl Store {
                     e.session_id,
                     e.model,
                     e.ts_ms,
-                    u.input as i64,
+                    (u.input + u.cache_write_30m) as i64,
                     u.output as i64,
                     u.cache_write_5m as i64,
                     u.cache_write_1h as i64,
-                    u.cache_read as i64
+                    u.cache_read as i64,
+                    u.cache_write_30m as i64
                 ])?;
-                changed |= n > 0 && usd.is_some();
+                changed |= n > 0 && (usd.is_some() || u.cache_write_30m > 0);
             }
         }
         for f in batch.files.iter().filter(|f| f.offset > 0) {
@@ -754,14 +760,15 @@ impl Store {
             // writes it more than once): keep the larger one. session_id stays.
             tx.execute(
                 "INSERT INTO usage_events (provider, event_id, session_id, model, ts,
-                    input, output, cache_write_5m, cache_write_1h, cache_read, cost_usd, price_flags)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                    input, output, cache_write_5m, cache_write_1h, cache_read, cost_usd, price_flags, cache_write_30m)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
                  ON CONFLICT (provider, event_id) DO UPDATE SET
                     model = excluded.model, ts = excluded.ts,
                     input = excluded.input, output = excluded.output,
                     cache_write_5m = excluded.cache_write_5m,
                     cache_write_1h = excluded.cache_write_1h,
-                    cache_read = excluded.cache_read, cost_usd = excluded.cost_usd,
+                    cache_read = excluded.cache_read, cache_write_30m = excluded.cache_write_30m,
+                    cost_usd = COALESCE(excluded.cost_usd, usage_events.cost_usd),
                     price_flags = excluded.price_flags
                  WHERE excluded.input + excluded.output + excluded.cache_write_5m
                        + excluded.cache_write_1h + excluded.cache_read
@@ -773,13 +780,14 @@ impl Store {
                     e.session_id,
                     e.model,
                     e.ts_ms,
-                    u.input as i64,
+                    (u.input + u.cache_write_30m) as i64,
                     u.output as i64,
                     u.cache_write_5m as i64,
                     u.cache_write_1h as i64,
                     u.cache_read as i64,
                     price(e),
                     price_flags(e),
+                    u.cache_write_30m as i64,
                 ],
             )?;
         }
@@ -887,12 +895,13 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT s.session_id, s.project_path, s.model, s.started_at, s.last_activity_at,
                     s.active_ms, s.last_error,
-                    COALESCE(SUM(e.input), 0), COALESCE(SUM(e.output), 0),
+                    COALESCE(SUM(e.input - e.cache_write_30m), 0), COALESCE(SUM(e.output), 0),
                     COALESCE(SUM(e.cache_write_5m), 0), COALESCE(SUM(e.cache_write_1h), 0),
                     COALESCE(SUM(e.cache_read), 0),
                     COALESCE(SUM(e.cost_usd), 0.0), COUNT(e.cost_usd),
                     COUNT(e.event_id) - COUNT(e.cost_usd),
-                    s.recorded_cost_usd, s.recorded_cost_as_of, s.recorded_cost_unknown_models
+                    s.recorded_cost_usd, s.recorded_cost_as_of, s.recorded_cost_unknown_models,
+                    COALESCE(SUM(e.cache_write_30m), 0)
              FROM sessions s
              LEFT JOIN usage_events e
                ON e.provider = s.provider AND e.session_id = s.session_id
@@ -913,6 +922,7 @@ impl Store {
                     input: r.get::<_, i64>(7)? as u64,
                     output: r.get::<_, i64>(8)? as u64,
                     cache_write_5m: r.get::<_, i64>(9)? as u64,
+                    cache_write_30m: r.get::<_, i64>(18)? as u64,
                     cache_write_1h: r.get::<_, i64>(10)? as u64,
                     cache_read: r.get::<_, i64>(11)? as u64,
                 },
@@ -997,10 +1007,11 @@ impl Store {
                     COALESCE(SUM(cache_read) FILTER (WHERE cost_usd IS NOT NULL), 0),
                     COALESCE(SUM(cache_write_5m) FILTER (WHERE cost_usd IS NOT NULL), 0),
                     COALESCE(SUM(cache_write_1h) FILTER (WHERE cost_usd IS NOT NULL), 0),
-                    COUNT(cost_usd), COUNT(*) - COUNT(cost_usd)
+                    COUNT(cost_usd), COUNT(*) - COUNT(cost_usd),
+                    COALESCE(SUM(cache_write_30m) FILTER (WHERE cost_usd IS NOT NULL), 0)
              FROM usage_events
              WHERE ts >= ?1 AND ts < ?2
-               AND cache_read + cache_write_5m + cache_write_1h > 0
+               AND cache_read + cache_write_5m + cache_write_1h + cache_write_30m > 0
              GROUP BY provider, model ORDER BY provider, model",
         )?;
         let rows = stmt.query_map(params![from_ms, to_ms], |r| {
@@ -1011,6 +1022,7 @@ impl Store {
                     cache_read: r.get::<_, i64>(2)? as u64,
                     cache_write_5m: r.get::<_, i64>(3)? as u64,
                     cache_write_1h: r.get::<_, i64>(4)? as u64,
+                    cache_write_30m: r.get::<_, i64>(7)? as u64,
                     events: r.get::<_, i64>(5)? as u64,
                     unpriced_events: r.get::<_, i64>(6)? as u64,
                 })
@@ -1073,10 +1085,10 @@ impl Store {
     /// without such events, or one this version does not know, is absent.
     pub fn totals_by_provider(&self, since_ms: i64) -> Result<BTreeMap<Provider, Totals>> {
         let mut stmt = self.conn.prepare(
-            "SELECT provider, SUM(input), SUM(output),
+            "SELECT provider, SUM(input - cache_write_30m), SUM(output),
                     SUM(cache_write_5m), SUM(cache_write_1h), SUM(cache_read),
                     COALESCE(SUM(cost_usd), 0.0), COUNT(cost_usd),
-                    COUNT(*) - COUNT(cost_usd), COUNT(DISTINCT session_id)
+                    COUNT(*) - COUNT(cost_usd), COUNT(DISTINCT session_id), SUM(cache_write_30m)
              FROM usage_events WHERE ts >= ?1 GROUP BY provider",
         )?;
         let rows = stmt.query_map(params![since_ms], |r| {
@@ -1087,6 +1099,7 @@ impl Store {
                     cache_write_5m: r.get::<_, i64>(3)? as u64,
                     cache_write_1h: r.get::<_, i64>(4)? as u64,
                     cache_read: r.get::<_, i64>(5)? as u64,
+                    cache_write_30m: r.get::<_, i64>(10)? as u64,
                 },
                 cost_usd: r.get(6)?,
                 priced_events: r.get::<_, i64>(7)? as u64,
@@ -1221,6 +1234,51 @@ mod tests {
         let t = all(&s, 0);
         assert_eq!((t.cost_usd, t.priced_events, t.unpriced_events), (3., 3, 0));
         assert_eq!(t.tokens, tokens(9, 12));
+    }
+
+    #[test]
+    fn codex_writes_survive_legacy_replay_and_later_pricing_without_double_counting() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, &MIGRATIONS[..6]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO usage_events VALUES ('codex', 'old', 's', 'm', 1, 40, 2, 0, 0, 60, NULL);",
+        )
+        .unwrap();
+        migrate(&mut conn, MIGRATIONS).unwrap();
+        let mut s = Store { conn };
+        let usage = TokenUsage {
+            input: 30,
+            cache_write_30m: 10,
+            cache_read: 60,
+            output: 2,
+            ..Default::default()
+        };
+        let mut b = batch(vec![ev("old", "s", 1, usage)], vec![delta("s", &[1])]);
+        b.provider = Provider::Codex;
+        assert!(s.recover_tiers(&b, &|_| None).unwrap());
+        b.events[0].event_id = "new".into();
+        s.apply(&b, &|_| None).unwrap();
+        let mut pass = s.price_recovery().unwrap();
+        assert!(
+            s.recover_prices(&mut pass, &|e| {
+                assert_eq!(e.usage, usage);
+                Some(1.)
+            })
+            .unwrap()
+        );
+        assert!(!s.recover_tiers(&b, &|_| Some(9.)).unwrap());
+        let t = all(&s, 0);
+        assert_eq!((t.tokens.total(), t.cost_usd), (204, 2.));
+        assert_eq!(
+            s.sessions_since(Provider::Codex, 0).unwrap()[0].tokens,
+            t.tokens
+        );
+        let day = &s.daily_usage(Provider::Codex, 0, 10).unwrap()[0];
+        assert_eq!((day.input, day.cache_read, day.cache_write), (60, 120, 20));
+        assert_eq!(
+            s.cache_reads_by_model(0, 10).unwrap()[0].cache_write_30m,
+            20
+        );
     }
 
     #[test]
@@ -1391,6 +1449,21 @@ mod tests {
         assert_eq!(all(&once, 0), all(&twice, 0));
         assert_eq!(once.offsets().unwrap(), twice.offsets().unwrap());
         assert_eq!(all(&twice, 0).tokens, tokens(11, 6));
+    }
+
+    #[test]
+    fn fuller_response_with_no_price_keeps_previous_charge() {
+        for usd in [0., 0.01] {
+            let mut s = Store::open_in_memory().unwrap();
+            let mut b = batch(vec![ev("e", "s", 1, tokens(10, 1))], vec![]);
+            s.apply(&b, &|_| Some(usd)).unwrap();
+            b.events[0].usage.output += 5;
+            b.events[0].unknown_tier = true;
+            s.apply(&b, &|_| None).unwrap();
+            let row = &s.session_requests(P, "s").unwrap()[0];
+            assert_eq!(row.cost_usd, Some(usd));
+            assert_eq!(all(&s, 0).tokens.output, 6);
+        }
     }
 
     #[test]
@@ -1565,7 +1638,7 @@ mod tests {
         // A newer build's agent: left out, never an error.
         s.conn
             .execute(
-                "INSERT INTO usage_events VALUES ('future', 'x', 's', 'm', 100, 1, 1, 1, 1, 1, 1.0, NULL)",
+                "INSERT INTO usage_events VALUES ('future', 'x', 's', 'm', 100, 1, 1, 1, 1, 1, 1.0, NULL, 0)",
                 [],
             )
             .unwrap();
@@ -1907,6 +1980,7 @@ mod tests {
             input,
             output: 7,
             cache_write_5m: cw5,
+            cache_write_30m: 0,
             cache_write_1h: cw1,
             cache_read: cr,
         }

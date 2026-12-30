@@ -16,8 +16,23 @@ struct Rates {
     input: f64,
     output: f64,
     cache_write_5m: f64,
+    cache_write_30m: Option<f64>,
     cache_write_1h: f64,
     cache_read: f64,
+}
+
+impl Rates {
+    fn write_cost(&self, short: u64, hour: u64, half_hour: u64) -> Option<f64> {
+        if self.cache_write_30m.is_some() && (short > 0 || hour > 0) {
+            return None;
+        }
+        let codex = if half_hour > 0 {
+            half_hour as f64 * self.cache_write_30m?
+        } else {
+            0.
+        };
+        Some(short as f64 * self.cache_write_5m + hour as f64 * self.cache_write_1h + codex)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -34,7 +49,6 @@ struct Model {
     rates: Rates,
     long_context: Option<LongContext>,
     fast_available: Option<bool>,
-    cache_writes_available: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,17 +113,13 @@ impl PriceBook {
         cache_read: u64,
         cache_write_5m: u64,
         cache_write_1h: u64,
+        cache_write_30m: u64,
     ) -> Option<f64> {
-        let model = self.lookup(model)?;
-        if model.cache_writes_available == Some(false) && (cache_write_5m > 0 || cache_write_1h > 0)
-        {
-            return None;
-        }
-        let r = &model.rates;
+        let r = self.lookup(model)?.rates;
+        let write_cost = r.write_cost(cache_write_5m, cache_write_1h, cache_write_30m)?;
+        let writes = cache_write_5m + cache_write_1h + cache_write_30m;
         Some(
-            (cache_read as f64 * (r.input - r.cache_read)
-                - cache_write_5m as f64 * (r.cache_write_5m - r.input)
-                - cache_write_1h as f64 * (r.cache_write_1h - r.input))
+            (cache_read as f64 * (r.input - r.cache_read) + writes as f64 * r.input - write_cost)
                 / 1e6,
         )
     }
@@ -133,19 +143,13 @@ impl PriceBook {
             return None;
         }
         let u = &event.usage;
-        if model.cache_writes_available == Some(false)
-            && (u.cache_write_5m > 0 || u.cache_write_1h > 0)
-        {
-            return None;
-        }
         let r = match &model.long_context {
             Some(lc) if u.prompt() > lc.threshold => &lc.rates,
             _ => &model.rates,
         };
         let mut usd = (u.input as f64 * r.input
             + u.output as f64 * r.output
-            + u.cache_write_5m as f64 * r.cache_write_5m
-            + u.cache_write_1h as f64 * r.cache_write_1h
+            + r.write_cost(u.cache_write_5m, u.cache_write_1h, u.cache_write_30m)?
             + u.cache_read as f64 * r.cache_read)
             / 1e6;
         if event.fast {
@@ -198,6 +202,7 @@ mod tests {
             cache_read: 589_366,
             cache_write_1h: 109_774,
             cache_write_5m: 0,
+            cache_write_30m: 0,
         };
         close(book.cost(&ev("claude-sonnet-5-5", usage)), 0.5160846);
         let usage = TokenUsage {
@@ -319,23 +324,23 @@ mod tests {
         let book = PriceBook::builtin();
         // 1M reads save input − read; writes cost their premium over input.
         close(
-            book.net_cache_saving("claude-sonnet-5-5", 1_000_000, 0, 0),
+            book.net_cache_saving("claude-sonnet-5-5", 1_000_000, 0, 0, 0),
             2.0 - 0.1,
         );
         close(
-            book.net_cache_saving("claude-sonnet-5-5", 1_000_000, 1_000_000, 1_000_000),
+            book.net_cache_saving("claude-sonnet-5-5", 1_000_000, 1_000_000, 1_000_000, 0),
             (2.0 - 0.1) - (2.5 - 2.0) - (4.0 - 2.0),
         );
         // Writes alone are a net loss.
         close(
-            book.net_cache_saving("claude-sonnet-5-5", 0, 2_000_000, 0),
+            book.net_cache_saving("claude-sonnet-5-5", 0, 2_000_000, 0, 0),
             -1.0,
         );
         close(
-            book.net_cache_saving("gpt-6.1-sol-20261101", 1_000_000, 0, 0),
+            book.net_cache_saving("gpt-6.1-sol-20261101", 1_000_000, 0, 0, 0),
             2.0 - 0.1,
         );
-        assert_eq!(book.net_cache_saving("gpt-5", 1, 1, 1), None);
+        assert_eq!(book.net_cache_saving("gpt-5", 1, 1, 1, 0), None);
         assert_eq!(book.long_context_threshold("gpt-6.1-sol"), Some(272_000));
         assert_eq!(
             book.long_context_threshold("claude-haiku-5-5"),
@@ -375,6 +380,7 @@ mod tests {
                 input: 10,
                 output: 20,
                 cache_write_5m: 30,
+                cache_write_30m: 0,
                 cache_write_1h: 40,
                 cache_read: 50,
             },
@@ -389,6 +395,36 @@ mod tests {
         close(book.cost(&e), 460. * 1.1 / 1e6);
         e.model = "claude-sonnet-5-7".into();
         assert_eq!(book.cost(&e), None);
+    }
+
+    #[test]
+    fn codex_default_writes_follow_context_and_fast_tiers() {
+        let book = PriceBook::builtin();
+        for (id, rate) in [
+            ("gpt-6.3-astra", 10.),
+            ("gpt-6.2-astra", 10.),
+            ("gpt-6.2-sol", 2.5),
+            ("gpt-6-astra", 12.5),
+            ("gpt-6.1-sol", 2.5),
+            ("gpt-6.1-terra", 1.25),
+            ("gpt-6-sol", 2.5),
+            ("gpt-6-luna", 0.125),
+        ] {
+            let mut e = ev(
+                id,
+                TokenUsage {
+                    cache_write_30m: 272_000,
+                    ..Default::default()
+                },
+            );
+            close(book.cost(&e), rate * 0.272);
+            e.usage.cache_write_30m += 1;
+            e.fast = true;
+            close(book.cost(&e), rate * 0.272001 * 4.);
+            e.unknown_tier = true;
+            assert_eq!(book.cost(&e), None);
+            close(book.net_cache_saving(id, 0, 0, 0, 1_000_000), -rate * 0.2);
+        }
     }
 
     #[test]

@@ -209,13 +209,14 @@ cache_read = 0.1
 # Standard, Fast (formerly Priority) 2x. Above 272,000 input tokens
 # including reads, long rates apply to the entire request.
 # https://developers.openai.com/api/docs/guides/prompt-caching
-# Explicit 30m/12h writes cost 1.25x/2.5x input. Codex lacks the TTL
-# split so such requests stay unpriced. The 5m/1h buckets are unused.
+# Checked 2026-12-31. Codex usage omits the write lifetime. Assume the
+# 30m default (1.25x input) for all listed GPT models, including long
+# requests. The 5m/1h buckets are unsupported. See docs/telemetry-spec.md.
 
 [[model]]
 id = "gpt-6.2-sol"
-cache_writes_available = false
 input = 2.0
+cache_write_30m = 2.5
 output = 10.0
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -223,6 +224,7 @@ cache_read = 0.1
 [model.long_context]
 threshold = 272000
 input = 4.0
+cache_write_30m = 5.0
 output = 15.0
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -230,8 +232,8 @@ cache_read = 0.2
 
 [[model]]
 id = "gpt-6.2-astra"
-cache_writes_available = false
 input = 8.0
+cache_write_30m = 10.0
 output = 40.0
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -239,6 +241,7 @@ cache_read = 0.4
 [model.long_context]
 threshold = 272000
 input = 16.0
+cache_write_30m = 20.0
 output = 60.0
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -246,8 +249,8 @@ cache_read = 0.8
 
 [[model]]
 id = "gpt-6.3-astra"
-cache_writes_available = false
 input = 8.0
+cache_write_30m = 10.0
 output = 40.0
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -255,6 +258,7 @@ cache_read = 0.4
 [model.long_context]
 threshold = 272000
 input = 16.0
+cache_write_30m = 20.0
 output = 60.0
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -263,6 +267,7 @@ cache_read = 0.8
 [[model]]
 id = "gpt-6-astra"
 input = 10.0
+cache_write_30m = 12.5
 output = 50.0
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -270,6 +275,7 @@ cache_read = 1.0
 [model.long_context]
 threshold = 272000
 input = 20.0
+cache_write_30m = 25.0
 output = 75.0
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -278,6 +284,7 @@ cache_read = 2.0
 [[model]]
 id = "gpt-6.1-sol"
 input = 2.0
+cache_write_30m = 2.5
 output = 10.0
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -285,6 +292,7 @@ cache_read = 0.1
 [model.long_context]
 threshold = 272000
 input = 4.0
+cache_write_30m = 5.0
 output = 15.0
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -293,6 +301,7 @@ cache_read = 0.2
 [[model]]
 id = "gpt-6.1-terra"
 input = 1.0
+cache_write_30m = 1.25
 output = 5.0
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -300,6 +309,7 @@ cache_read = 0.05
 [model.long_context]
 threshold = 272000
 input = 2.0
+cache_write_30m = 2.5
 output = 7.5
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -308,6 +318,7 @@ cache_read = 0.1
 [[model]]
 id = "gpt-6-luna"
 input = 0.1
+cache_write_30m = 0.125
 output = 0.5
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -315,6 +326,7 @@ cache_read = 0.01
 [model.long_context]
 threshold = 272000
 input = 0.2
+cache_write_30m = 0.25
 output = 0.75
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -323,6 +335,7 @@ cache_read = 0.02
 [[model]]
 id = "gpt-6-sol"
 input = 2.0
+cache_write_30m = 2.5
 output = 10.0
 cache_write_5m = 0.0
 cache_write_1h = 0.0
@@ -330,6 +343,7 @@ cache_read = 0.2
 [model.long_context]
 threshold = 272000
 input = 4.0
+cache_write_30m = 5.0
 output = 15.0
 cache_write_5m = 0.0
 cache_write_1h = 0.0
