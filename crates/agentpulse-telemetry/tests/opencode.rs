@@ -42,10 +42,14 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_schema(SCHEMA)
+    }
+
+    fn with_schema(schema: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("opencode.db");
         let conn = Connection::open(&db).unwrap();
-        conn.execute_batch(SCHEMA).unwrap();
+        conn.execute_batch(schema).unwrap();
         Self {
             _dir: dir,
             db,
@@ -144,6 +148,100 @@ fn missing_store_is_empty_not_an_error() {
     assert_eq!(a.provider(), Provider::OpenCode);
     assert!(a.poll(&HashMap::new(), 0).unwrap().is_empty());
     assert!(a.live_sessions().unwrap().is_empty());
+}
+
+#[test]
+fn uninitialized_store_is_retried_after_schema_creation() {
+    let f = Fixture::with_schema("");
+    let mut adapter = f.adapter();
+    assert!(adapter.poll(&HashMap::new(), 0).unwrap().is_empty());
+    f.conn.execute_batch(SCHEMA).unwrap();
+    // The presence of session_message alone does not identify v2.
+    f.conn
+        .execute_batch("CREATE TABLE session_message (id text)")
+        .unwrap();
+    f.session(S1, None, DIR, T, T);
+    f.message("msg_a", S1, T, T, user());
+    let batch = adapter.poll(&HashMap::new(), 0).unwrap();
+    assert_eq!(batch.sessions[0].session_id, S1);
+}
+
+#[test]
+fn bootstrap_can_replace_the_empty_file() {
+    let f = Fixture::with_schema("");
+    let mut adapter = f.adapter();
+    assert!(adapter.poll(&HashMap::new(), 0).unwrap().is_empty());
+    let replacement = Fixture::new();
+    replacement.session(S1, None, DIR, T, T);
+    replacement.message("msg_a", S1, T, T, user());
+    std::fs::rename(&replacement.db, &f.db).unwrap();
+    let batch = adapter.poll(&HashMap::new(), 0).unwrap();
+    assert_eq!(batch.sessions[0].session_id, S1);
+}
+
+#[test]
+fn incomplete_store_still_reports_an_error() {
+    let f = Fixture::new();
+    f.session(S1, None, DIR, T, T);
+    f.run(11, T, DIR);
+    let mut adapter = f.adapter();
+    adapter.poll(&HashMap::new(), 0).unwrap();
+    assert_eq!(adapter.live_sessions().unwrap().len(), 1);
+    f.conn.execute_batch("DROP TABLE message").unwrap();
+    assert!(adapter.poll(&HashMap::new(), 0).is_err());
+    assert!(adapter.live_sessions().unwrap().is_empty());
+}
+
+// Relevant columns from the v2.6.7 bootstrap schema. Upgraded databases may
+// also contain all three legacy tables, and some v1 stores have session_message.
+const SCHEMA_V2: &str = "
+CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, directory text,
+  time_created integer, time_updated integer);
+CREATE TABLE session_message (id text PRIMARY KEY, session_id text, type text,
+  time_created integer, time_updated integer, data text);
+CREATE TABLE session_part (session_id text, time_updated integer);";
+
+#[test]
+fn v2_reads_fresh_and_upgraded_stores() {
+    for schema in [SCHEMA_V2.to_owned(), format!("{SCHEMA}{SCHEMA_V2}")] {
+        let f = Fixture::with_schema(&schema);
+        let now = now_ms();
+        f.conn
+            .execute(
+                "INSERT INTO session_v2 VALUES (?1, NULL, ?2, ?3, ?3), (?4, ?1, ?2, ?3, ?3)",
+                params![S1, DIR, T, KID],
+            )
+            .unwrap();
+        let data = json!({
+            "model":{"id":"v2-model"}, "time":{"completed":T+1}, "content":[MARKER],
+            "tokens":{"input":1,"output":2,"reasoning":3,"cache":{"read":4,"write":5}},
+            "cost":0.0123
+        });
+        f.conn
+            .execute(
+                "INSERT INTO session_message VALUES ('m1', ?1, 'assistant', ?2, ?2, ?3),
+                 ('m2', ?4, 'assistant', ?2+2, ?2+2, ?5)",
+                params![KID, T, data.to_string(), S1, r#"{"model":{"id":"parent"}}"#],
+            )
+            .unwrap();
+        f.conn
+            .execute(
+                "INSERT INTO session_part VALUES (?1, ?2)",
+                params![KID, now],
+            )
+            .unwrap();
+        let mut a = f.adapter();
+        let b = a.poll(&HashMap::new(), 0).unwrap();
+        assert_eq!(b.events.len(), 1);
+        let e = &b.events[0];
+        assert_eq!((e.session_id.as_str(), e.model.as_str()), (S1, "v2-model"));
+        assert_eq!((e.usage.total(), e.recorded_usd), (15, Some(0.0123)));
+        assert_eq!(delta(&b, S1).model.as_deref(), Some("parent"));
+        assert!(!format!("{b:?}").contains(MARKER));
+        f.run(11, T, DIR);
+        assert!(a.poll(&offsets(&b), 0).unwrap().is_empty());
+        assert_eq!(a.live_sessions().unwrap()[0].state, LiveState::Busy);
+    }
 }
 
 #[test]

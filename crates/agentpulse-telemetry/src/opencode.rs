@@ -3,18 +3,19 @@
 //! `opencode` processes.
 //!
 //! Privacy: the store also holds every prompt, reply, tool call and diff
-//! (`message.data`, `part.data`, session titles and summaries). No query
+//! (message and part data, session titles and summaries). No query
 //! selects a `data` column or a session's `title`, `summary_diffs`, `revert`,
-//! `permission` or `metadata`: every value is pulled with `json_extract` /
+//! `permission` or `metadata`: JSON fields are pulled with `json_extract` /
 //! `json_type` inside SQLite, naming only the role, model id, completion time,
 //! token counts and cost, so content never leaves SQLite. Of an error only
-//! whether there is one is read; of `part` only `time_updated`. The store is
+//! whether there is one is read. Parts supply only update times. The store is
 //! opened read-only. Nothing read is logged.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::{Duration, Instant, SystemTime};
 
 use agentpulse_core::{
@@ -36,34 +37,73 @@ const BUSY_WITHIN_MS: i64 = 120_000;
 /// Messages read per poll at most; the rest comes with the next poll.
 const MAX_ROWS: usize = 5_000;
 
-/// Messages updated after the watermark, metadata only.
-const MESSAGES: &str = "SELECT id, session_id, time_created, time_updated,
-    json_extract(data, '$.role'), json_extract(data, '$.modelID'),
-    json_extract(data, '$.time.completed'), json_type(data, '$.error') IS NOT NULL,
-    json_extract(data, '$.tokens.input'), json_extract(data, '$.tokens.output'),
-    json_extract(data, '$.tokens.reasoning'), json_extract(data, '$.tokens.cache.read'),
-    json_extract(data, '$.tokens.cache.write'), json_extract(data, '$.cost')
-  FROM message WHERE time_updated > ?1 ORDER BY time_updated, id LIMIT ?2";
+struct Queries {
+    messages: String,
+    session: String,
+    live_session: String,
+    live_state: String,
+}
 
-const SESSION: &str = "SELECT parent_id, directory FROM session WHERE id = ?1";
+// OpenCode v2.6.7 stores the role in a column and the model id under model.
+// Only these fixed identifiers and JSON paths ever enter the SQL.
+fn queries(v2: bool) -> Queries {
+    let (session, message, part, role, model) = if v2 {
+        (
+            "session_v2",
+            "session_message",
+            "session_part",
+            "type",
+            "$.model.id",
+        )
+    } else {
+        (
+            "session",
+            "message",
+            "part",
+            "json_extract(data, '$.role')",
+            "$.modelID",
+        )
+    };
+    Queries {
+        // Messages updated after the watermark, metadata only.
+        messages: format!(
+            "SELECT id, session_id, time_created, time_updated,
+                {role}, json_extract(data, '{model}'),
+                json_extract(data, '$.time.completed'), json_type(data, '$.error') IS NOT NULL,
+                json_extract(data, '$.tokens.input'), json_extract(data, '$.tokens.output'),
+                json_extract(data, '$.tokens.reasoning'), json_extract(data, '$.tokens.cache.read'),
+                json_extract(data, '$.tokens.cache.write'), json_extract(data, '$.cost')
+              FROM {message} WHERE time_updated > ?1 ORDER BY time_updated, id LIMIT ?2"
+        ),
 
-/// The newest root session in a folder written to since a time.
-const LIVE_SESSION: &str = "SELECT id, directory, time_created FROM (
-    SELECT s.id, s.directory, s.time_created, max(s.time_updated, coalesce(
-        (SELECT max(m.time_updated) FROM message m WHERE m.session_id = s.id), 0)) AS t
-    FROM session s WHERE s.parent_id IS NULL AND s.directory = ?1)
-  WHERE t >= ?2 ORDER BY t DESC LIMIT 1";
+        session: format!("SELECT parent_id, directory FROM {session} WHERE id = ?1"),
 
-/// Whether a session's newest response is unfinished, and when it or one of
-/// its subagents last wrote anything.
-const LIVE_STATE: &str = "SELECT
-    (SELECT json_extract(data, '$.time.completed') IS NULL AND json_type(data, '$.error') IS NULL
-       FROM message WHERE session_id = ?1 AND json_extract(data, '$.role') = 'assistant'
-       ORDER BY time_created DESC, id DESC LIMIT 1),
-    max(coalesce((SELECT max(time_updated) FROM message WHERE session_id IN
-            (SELECT ?1 UNION ALL SELECT id FROM session WHERE parent_id = ?1)), 0),
-        coalesce((SELECT max(time_updated) FROM part WHERE session_id IN
-            (SELECT ?1 UNION ALL SELECT id FROM session WHERE parent_id = ?1)), 0))";
+        // The newest root session in a folder written to since a time.
+        live_session: format!(
+            "SELECT id, directory, time_created FROM (
+                SELECT s.id, s.directory, s.time_created, max(s.time_updated, coalesce(
+                    (SELECT max(m.time_updated) FROM {message} m WHERE m.session_id = s.id), 0)) AS t
+                FROM {session} s WHERE s.parent_id IS NULL AND s.directory = ?1)
+              WHERE t >= ?2 ORDER BY t DESC LIMIT 1"
+        ),
+
+        // Whether a session's newest response is unfinished, and when it or one of
+        // its subagents last wrote anything.
+        live_state: format!(
+            "SELECT
+                (SELECT json_extract(data, '$.time.completed') IS NULL AND json_type(data, '$.error') IS NULL
+                   FROM {message} WHERE session_id = ?1 AND {role} = 'assistant'
+                   ORDER BY time_created DESC, id DESC LIMIT 1),
+                max(coalesce((SELECT max(time_updated) FROM {message} WHERE session_id IN
+                        (SELECT ?1 UNION ALL SELECT id FROM {session} WHERE parent_id = ?1)), 0),
+                    coalesce((SELECT max(time_updated) FROM {part} WHERE session_id IN
+                        (SELECT ?1 UNION ALL SELECT id FROM {session} WHERE parent_id = ?1)), 0))"
+        ),
+    }
+}
+
+static V1: LazyLock<Queries> = LazyLock::new(|| queries(false));
+static V2: LazyLock<Queries> = LazyLock::new(|| queries(true));
 
 /// (process, its working folder)
 type ProcessesFn = Box<dyn FnMut() -> Vec<(ProcessIdentity, String)> + Send>;
@@ -77,7 +117,7 @@ pub struct OpenCodeAdapter {
     processes: ProcessesFn,
     /// The store's stamp and the cursor after the last poll: both unchanged
     /// means nothing new to read.
-    last: Option<(Stamp, Option<u64>)>,
+    last: Option<(Stamp, Option<u64>, &'static Queries)>,
     /// Session id → (root session id, the root's folder).
     roots: HashMap<String, (String, Option<String>)>,
     live: Vec<Live>,
@@ -126,18 +166,41 @@ impl OpenCodeAdapter {
         batch: &mut PollBatch,
     ) -> rusqlite::Result<()> {
         let procs = (self.processes)();
-        self.live = live(conn, &procs)?;
         let key = self.db.to_string_lossy().into_owned();
         let stamp = stamp(&self.db);
         let cursor = offsets.get(&key).map(|c| c.offset);
-        if self.last == Some((stamp, cursor)) {
+        if let Some((previous, offset, sql)) = self.last
+            && previous == stamp
+            && offset == cursor
+        {
+            self.live = live(conn, &procs, sql)?;
             return Ok(());
         }
+
+        // Some v1 installations already have session_message. Only session_v2
+        // identifies the new layout. An empty database can precede bootstrap.
+        let (empty, v2): (bool, bool) = conn
+            .prepare_cached(
+                "SELECT count(*) = 0, count(*) FILTER (WHERE name = 'session_v2') > 0
+                 FROM sqlite_schema WHERE type = 'table'",
+            )?
+            .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        if empty {
+            self.last = None;
+            self.roots.clear();
+            self.live.clear();
+            return Ok(());
+        }
+        let sql = if v2 { &*V2 } else { &*V1 };
+        if self.last.is_some_and(|(_, _, old)| !std::ptr::eq(old, sql)) {
+            self.roots.clear();
+        }
+        self.live = live(conn, &procs, sql)?;
         // The cursor is a `time_updated` watermark in ms, not a byte offset,
         // so the collector's "bytes read" figure is meaningless for OpenCode.
         let watermark = cursor.map_or(since_ms - 1, |c| c as i64);
         let rows: Vec<Msg> = conn
-            .prepare_cached(MESSAGES)?
+            .prepare_cached(&sql.messages)?
             .query_map(params![watermark, MAX_ROWS as i64], Msg::from_row)?
             .collect::<rusqlite::Result<_>>()?;
         let mut next = cursor;
@@ -158,7 +221,7 @@ impl OpenCodeAdapter {
         }
         let mut accs: BTreeMap<String, Acc> = BTreeMap::new();
         for m in &rows {
-            let (root, dir) = root_of(conn, &mut self.roots, &m.session_id)?;
+            let (root, dir) = root_of(conn, &mut self.roots, &m.session_id, sql)?;
             let acc = accs.entry(root.clone()).or_default();
             acc.cwd = acc.cwd.take().or(dir);
             acc.timestamps.push(m.created);
@@ -218,7 +281,7 @@ impl OpenCodeAdapter {
             .events
             .sort_by(|a, b| (a.ts_ms, &a.event_id).cmp(&(b.ts_ms, &b.event_id)));
         // Cut off by the cap: the rest is unread although the store is unchanged.
-        self.last = (!batch.more).then_some((stamp, next));
+        self.last = (!batch.more).then_some((stamp, next, sql));
         Ok(())
     }
 }
@@ -322,6 +385,7 @@ fn root_of(
     conn: &Connection,
     roots: &mut HashMap<String, (String, Option<String>)>,
     sid: &str,
+    sql: &Queries,
 ) -> rusqlite::Result<(String, Option<String>)> {
     if let Some(r) = roots.get(sid) {
         return Ok(r.clone());
@@ -330,7 +394,7 @@ fn root_of(
     // Bounded, so a parent cycle cannot hang the poll.
     for _ in 0..16 {
         let Some((parent, dir)) = conn
-            .prepare_cached(SESSION)?
+            .prepare_cached(&sql.session)?
             .query_row([&cur], |r| {
                 Ok((
                     r.get::<_, Option<String>>(0)?,
@@ -356,12 +420,16 @@ fn root_of(
 /// working folder written to since the process started. Two processes in one
 /// folder resolving to one session: the newer process keeps it.
 // ponytail: cwd match, one session per process; a server hosting several folders (opencode serve/web) is not attributed.
-fn live(conn: &Connection, procs: &[(ProcessIdentity, String)]) -> rusqlite::Result<Vec<Live>> {
+fn live(
+    conn: &Connection,
+    procs: &[(ProcessIdentity, String)],
+    sql: &Queries,
+) -> rusqlite::Result<Vec<Live>> {
     let mut out: BTreeMap<String, Live> = BTreeMap::new();
     for (p, cwd) in procs {
         let start_ms = p.start_time_s as i64 * 1000;
         let Some((sid, dir, created)) = conn
-            .prepare_cached(LIVE_SESSION)?
+            .prepare_cached(&sql.live_session)?
             .query_row(params![cwd, start_ms], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
@@ -379,9 +447,11 @@ fn live(conn: &Connection, procs: &[(ProcessIdentity, String)]) -> rusqlite::Res
         {
             continue;
         }
-        let (unfinished, last_ms) = conn.prepare_cached(LIVE_STATE)?.query_row([&sid], |r| {
-            Ok((r.get::<_, Option<bool>>(0)?.unwrap_or(false), r.get(1)?))
-        })?;
+        let (unfinished, last_ms) = conn
+            .prepare_cached(&sql.live_state)?
+            .query_row([&sid], |r| {
+                Ok((r.get::<_, Option<bool>>(0)?.unwrap_or(false), r.get(1)?))
+            })?;
         let session = LiveSession {
             session_id: sid.clone(),
             pid: p.pid,
@@ -432,19 +502,26 @@ impl AgentAdapter for OpenCodeAdapter {
         // No store: OpenCode is not installed or never ran.
         if !self.db.is_file() {
             (self.conn, self.last) = (None, None);
+            self.roots.clear();
             self.live.clear();
             return Ok(batch);
         }
         // Taken out so that an error drops it: the next poll reopens.
+        self.live.clear();
         let conn = match self.conn.take() {
             Some(c) => c,
             None => open(&self.db).context("cannot open the OpenCode store")?,
         };
         if let Err(e) = self.read(&conn, offsets, since_ms, &mut batch) {
             self.last = None;
+            self.roots.clear();
+            self.live.clear();
             return Err(e).context("cannot read the OpenCode store");
         }
-        self.conn = Some(conn);
+        // Don't hold an uninitialized file open across a bootstrap replacement.
+        if self.last.is_some() || batch.more {
+            self.conn = Some(conn);
+        }
         Ok(batch)
     }
 
@@ -494,16 +571,18 @@ mod tests {
 
     #[test]
     fn no_query_selects_a_content_column() {
-        for sql in [MESSAGES, SESSION, LIVE_SESSION, LIVE_STATE] {
-            let rest = sql
-                .replace("json_extract(data, '$.", "")
-                .replace("json_type(data, '$.", "");
-            assert!(!rest.contains("data"), "{sql}");
-            for col in ["title", "summary", "revert", "permission", "metadata"] {
-                assert!(!rest.contains(col), "{col} in {sql}");
+        for q in [&*V1, &*V2] {
+            for sql in [&q.messages, &q.session, &q.live_session, &q.live_state] {
+                let rest = sql
+                    .replace("json_extract(data, '$.", "")
+                    .replace("json_type(data, '$.", "");
+                assert!(!rest.contains("data"), "{sql}");
+                for col in ["title", "summary", "revert", "permission", "metadata"] {
+                    assert!(!rest.contains(col), "{col} in {sql}");
+                }
+                // Only the existence of an error is read, never its contents.
+                assert!(!sql.contains("json_extract(data, '$.error"), "{sql}");
             }
-            // Only the existence of an error is read, never its contents.
-            assert!(!sql.contains("json_extract(data, '$.error"), "{sql}");
         }
     }
 }

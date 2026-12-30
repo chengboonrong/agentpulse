@@ -621,7 +621,13 @@ next poll. Neither failure advances the cursor.
 
 Store: `$XDG_DATA_HOME/opencode/opencode.db`, else `~/.local/share/opencode/opencode.db`
 (the XDG path on macOS too). A missing file is not an error; OpenCode simply shows no
-sessions. Verified against opencode 1.19.3.
+sessions. The original layout was verified against OpenCode 1.19.3. The adapter
+retries an empty store on the next poll. When `session_v2` exists it uses the
+[OpenCode 2.6.7 layout](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/session/sql.ts)
+with `session_v2`, `session_message` and `session_part` in place of the three tables
+below. It reads the role from `type` and model ID from `$.model.id`. Some legacy
+stores already have `session_message`, so that table alone cannot identify the layout.
+Mixed stores use only the newer tables. Previously indexed history is retained.
 
 ### Source and privacy
 - One SQLite database in WAL mode, opened read-only (250 ms busy timeout, reopened after an
