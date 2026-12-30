@@ -382,14 +382,6 @@ fn apply_copilot(tx: &rusqlite::Transaction<'_>, e: &UsageEvent) -> Result<()> {
     Ok(())
 }
 
-/// Another connection holds the writer lock or invalidated our WAL snapshot.
-pub fn is_busy(error: &anyhow::Error) -> bool {
-    error
-        .downcast_ref::<rusqlite::Error>()
-        .and_then(rusqlite::Error::sqlite_error_code)
-        == Some(rusqlite::ErrorCode::DatabaseBusy)
-}
-
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -599,9 +591,8 @@ impl Store {
         )?;
         let mut rows = stmt.query([*after])?;
         let mut page = HashMap::new();
-        let mut next = *after;
         while let Some(row) = rows.next()? {
-            next = row.get(0)?;
+            *after = row.get(0)?;
             let path: String = row.get(1)?;
             if row.get::<_, Option<bool>>(2)?.is_none()
                 && (path.ends_with(".jsonl") || path.ends_with(".jsonl.zst"))
@@ -612,7 +603,6 @@ impl Store {
                 page.insert(path, cursor);
             }
         }
-        *after = next;
         Ok(page)
     }
 

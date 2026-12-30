@@ -30,7 +30,6 @@ const RATE_WINDOW_MS: i64 = 30_000;
 pub const HISTORY_LEN: usize = 120;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 pub const PROCESS_INTERVAL: Duration = Duration::from_secs(2);
-const PRICE_RETRY: Duration = Duration::from_secs(1);
 const REQUERY_INTERVAL: Duration = Duration::from_secs(30);
 /// Days in the Usage charts, today included.
 pub const USAGE_DAYS: usize = 30;
@@ -180,7 +179,6 @@ pub struct Collector {
     price_sources: Vec<Box<dyn AgentAdapter>>,
     price_offsets: HashMap<String, FileCursor>,
     price_after: i64,
-    price_error: Option<(Instant, String)>,
     sampler: Sampler,
     offsets: HashMap<String, FileCursor>,
     /// Per agent, so a hidden agent's output leaves the rate.
@@ -231,7 +229,6 @@ impl Collector {
             price_sources: Vec::new(),
             price_offsets: HashMap::new(),
             price_after: 0,
-            price_error: None,
             offsets: store.offsets()?,
             tracker: Tracker::load(&store)?,
             sources: adapters
@@ -277,33 +274,6 @@ impl Collector {
 
     pub fn replay_prices(&mut self, adapter: impl AgentAdapter + 'static) {
         self.price_sources.push(Box::new(adapter));
-    }
-
-    fn poll_prices(&mut self) -> bool {
-        if self
-            .price_error
-            .as_ref()
-            .is_some_and(|(at, _)| at.elapsed() < PRICE_RETRY)
-        {
-            return false;
-        }
-        let retry = self.price_error.take().is_some();
-        match self.recover_prices() {
-            // The other writer may have filled the prices while we waited.
-            Ok(changed) => changed || retry,
-            Err(e) => {
-                let message =
-                    rust_i18n::t!("common.storage_error", error = format!("{e:#}")).to_string();
-                if agentpulse_storage::is_busy(&e) {
-                    self.price_error = Some((Instant::now(), message));
-                } else {
-                    self.price_pass = None;
-                    self.price_sources.clear();
-                    self.config_errors.push(message);
-                }
-                false
-            }
-        }
     }
 
     /// One independent transaction per tick. Returning to the collector
@@ -409,20 +379,6 @@ impl Collector {
         });
     }
 
-    /// A blocked price pass stays pending, but only runnable work should
-    /// keep the app ticking without a wait or the CLI draining its backlog.
-    fn can_index(&self) -> bool {
-        self.sources.iter().any(|s| s.more)
-            || (self.price_error.is_none()
-                && (self.price_pass.is_some() || !self.price_sources.is_empty()))
-    }
-
-    pub fn backfill(&mut self) {
-        while self.can_index() {
-            self.tick();
-        }
-    }
-
     /// A tick without clean-up: nothing is tracked, swept, signalled or notified.
     pub fn tick(&mut self) -> Snapshot {
         self.tick_with(None)
@@ -433,7 +389,14 @@ impl Collector {
     pub fn tick_with(&mut self, mut cleanup: Option<(&Cleanup, &mut dyn Host)>) -> Snapshot {
         let now = now_ms();
         let midnight = local_midnight_ms(now);
-        let mut changed = self.poll_prices();
+        let mut changed = self.recover_prices().unwrap_or_else(|e| {
+            // No busy retry on a failing store. Committed pages survive restart.
+            self.price_pass = None;
+            self.price_sources.clear();
+            self.config_errors
+                .push(rust_i18n::t!("common.storage_error", error = format!("{e:#}")).to_string());
+            false
+        });
 
         for src in &mut self.sources {
             let provider = src.adapter.provider();
@@ -591,7 +554,9 @@ impl Collector {
 
         self.metered.retain(|_, m| m.0 > now - RATE_WINDOW_MS);
 
-        let indexing = self.can_index() || self.price_error.is_some();
+        let indexing = self.price_pass.is_some()
+            || !self.price_sources.is_empty()
+            || self.sources.iter().any(|s| s.more);
         let stale = cache_stale(self.cache.as_ref(), changed, &live_ids, midnight);
         if stale {
             let rows: anyhow::Result<Vec<Vec<SessionRow>>> = self
@@ -798,7 +763,6 @@ impl Collector {
                             .cloned()
                     }),
             )
-            .chain(self.price_error.as_ref().map(|e| e.1.clone()))
             .chain(self.query_error.clone())
             .chain(self.history_error.as_ref().map(|e| e.1.clone()))
             .chain(self.detail_error.clone())
@@ -1232,7 +1196,7 @@ pub fn spawn(
                     let cfg = cleanup.unwrap_or_else(|| settings.cleanup());
                     collector.set_hidden(settings.agents().hidden());
                     let snap = collector.tick_with(Some((&cfg, host.as_mut())));
-                    let can_index = collector.can_index();
+                    let indexing = snap.indexing;
                     let live = collector.live;
                     if let Some(w) = &mut widgets {
                         w.publish(&snap);
@@ -1250,7 +1214,7 @@ pub fn spawn(
                     if sender.send_blocking(snap).is_err() {
                         return;
                     }
-                    let wait = if can_index {
+                    let wait = if indexing {
                         Duration::ZERO
                     } else {
                         Duration::from_secs(if live { 1 } else { 5 })
@@ -1693,79 +1657,6 @@ mod tests {
         assert_eq!(get(&s, "costed").cost_usd, Reading::Estimated(0.5));
         assert_eq!(get(&s, "plain").recorded_cost, Reading::Unavailable);
         assert_eq!(s.today_cost_usd, Reading::Estimated(1.0));
-    }
-
-    #[test]
-    fn price_recovery_resumes_after_another_writer_releases_the_database() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("test.db");
-        let mut store = Store::open(&path).unwrap();
-        let t = now_ms();
-        let missing = event("missing", "s", "claude-sonnet-5-5", t, 7);
-        let zero = event("zero", "s", "claude-sonnet-5-5", t, 3);
-        let prices = PriceBook::builtin();
-        let expected = prices.cost(&missing).unwrap();
-        store
-            .apply(&batch(vec![missing, zero], vec![]), &|e| {
-                (e.event_id == "zero").then_some(0.0)
-            })
-            .unwrap();
-        let offsets = store.offsets().unwrap();
-        let mut c = Collector::new(vec![], store, prices, vec![]).unwrap();
-        let writer = rusqlite::Connection::open(path).unwrap();
-        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
-        let blocked = c.tick();
-        assert!(blocked.errors.iter().any(|e| e.contains("locked")));
-        assert_eq!(blocked.today_unpriced_events, 1);
-        assert!(blocked.indexing);
-        assert!(!c.can_index());
-        writer.execute_batch("COMMIT").unwrap();
-        assert_eq!(c.tick().errors, blocked.errors, "still backing off");
-        c.price_error.as_mut().unwrap().0 -= PRICE_RETRY;
-        let done = c.tick();
-        assert!(done.errors.is_empty(), "{:?}", done.errors);
-        assert!(!done.indexing);
-        assert_eq!(done.today_unpriced_events, 0);
-        assert_eq!(done.today_cost_usd, Reading::Estimated(expected));
-        assert!(c.tick().errors.is_empty());
-        let totals = &c.store.totals_by_provider(0).unwrap()[&P];
-        assert_eq!((totals.priced_events, totals.unpriced_events), (2, 0));
-        assert_eq!(totals.cost_usd, expected);
-        assert_eq!(totals.tokens.output, 10);
-        assert_eq!(c.store.offsets().unwrap(), offsets);
-    }
-
-    #[test]
-    fn permanent_price_errors_stop_recovery_and_stay_visible() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("test.db");
-        let mut store = Store::open(&path).unwrap();
-        let missing = event("missing", "s", "claude-sonnet-5-5", 1, 7);
-        store
-            .apply(&batch(vec![missing], vec![]), &|_| None)
-            .unwrap();
-        let mut c = Collector::new(vec![], store, PriceBook::builtin(), vec![]).unwrap();
-        let writer = rusqlite::Connection::open(path).unwrap();
-        writer
-            .execute_batch(
-                "CREATE TRIGGER reject_price BEFORE UPDATE ON usage_events
-             BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END;",
-            )
-            .unwrap();
-        let failed = c.tick();
-        assert!(!failed.indexing);
-        assert!(
-            failed
-                .errors
-                .iter()
-                .any(|e| e.contains("synthetic failure"))
-        );
-        writer.execute_batch("DROP TRIGGER reject_price").unwrap();
-        assert_eq!(c.tick().errors, failed.errors);
-        assert_eq!(
-            c.store.totals_by_provider(0).unwrap()[&P].unpriced_events,
-            1
-        );
     }
 
     #[test]

@@ -162,7 +162,7 @@ fn gui(options: ui::Options) -> anyhow::Result<()> {
 fn dump() -> anyhow::Result<()> {
     let mut c = open_collector()?;
     let start = Instant::now();
-    c.backfill();
+    while c.tick().indexing {}
     let took = start.elapsed();
     let i = c.ingested;
     eprintln!(
@@ -216,7 +216,7 @@ impl Host for InertHost {
 
 fn bench() -> anyhow::Result<()> {
     let mut c = open_collector()?;
-    c.backfill();
+    while c.tick().indexing {}
     const TICKS: u32 = 20;
     // Clean-up runs as in the app, but no clock starts and nothing is signalled or notified.
     let cfg = INERT_CLEANUP;
