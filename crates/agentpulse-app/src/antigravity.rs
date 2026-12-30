@@ -137,7 +137,9 @@ fn run(
     }
     // SAFETY: process_group(0) created a private group led by this unreaped
     // child. Never signal the app's group or a pre-existing CLI session.
-    if unsafe { libc::killpg(pid, libc::SIGKILL) } != 0 && !complete {
+    unsafe { libc::killpg(pid, libc::SIGKILL) };
+    // The leader may have left its group. Still unreaped, so its PID is ours.
+    if !complete {
         let _ = child.kill();
     }
     let status = child.wait().ok()?;

@@ -649,6 +649,8 @@ with `session_v2`, `session_message` and `session_part` in place of the three ta
 below. It reads the role from `type` and model ID from `$.model.id`. Some legacy
 stores already have `session_message`, so that table alone cannot identify the layout.
 Mixed stores use only the newer tables. Previously indexed history is retained.
+In that layout a compaction is its own `compaction` message, not an assistant one, so its
+tokens and cost are not counted yet.
 
 ### Source and privacy
 - One SQLite database in WAL mode, opened read-only (250 ms busy timeout, reopened after an
