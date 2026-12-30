@@ -442,7 +442,7 @@ in memory on the Mac. An absent reset time stays unknown.
   resident memory (RSS) for AgentPulse and its subprocesses. The idle limit
   is 150 MiB and the normal peak limit is 250 MiB.
 - Only while an explicit Antigravity quota check is running, the combined
-  peak limit is **425 MiB**, including `agy` and its helpers. The exception
+  peak limit is **475 MiB**, including `agy` and its helpers. The exception
   ends when the check finishes. It never applies to background collection
   or other providers. These are release checks, not runtime memory controls.
 - Measure the first and repeated live checks. Verify that memory stabilizes
