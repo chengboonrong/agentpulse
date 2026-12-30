@@ -8,6 +8,7 @@ use agentpulse_animation::{CatAnimator, CatState, Motion, SprintRunner};
 use agentpulse_platform_macos::{MenuRow, StatusItem, TouchBarItem, reduce_motion};
 use gpui::{Context, Task, prelude::*};
 
+use crate::antigravity::{self, Quota};
 use crate::collector::Snapshot;
 use crate::desktop_strip::{self, Strip};
 use crate::menubar::{self, POINTS_HIGH, Pose};
@@ -29,6 +30,7 @@ pub struct Hub {
     pub settings: Settings,
     /// An update check is running.
     pub checking: bool,
+    pub antigravity: Quota,
     /// The latest check's result, this run.
     pub last_check: Option<Result<Check, String>>,
     /// The newer release found this run; a later failed check keeps it.
@@ -110,7 +112,17 @@ impl Hub {
             if let Some(bar) = &hub.touch_bar {
                 bar.set_shown(false);
             }
-            async {}
+            let cancel = match &hub.antigravity {
+                Quota::Checking(tx) => Some(tx.clone()),
+                _ => None,
+            };
+            async move {
+                if let Some(tx) = cancel {
+                    let _ = tx.try_send(());
+                    // The worker drops its receiver after reaping the CLI.
+                    tx.closed().await;
+                }
+            }
         })
         .detach();
         let cat = CatAnimator::new();
@@ -120,6 +132,7 @@ impl Hub {
             motion,
             settings,
             checking: false,
+            antigravity: antigravity::initial(),
             last_check: None,
             found: None,
             checked_at_ms: 0,
@@ -270,6 +283,25 @@ impl Hub {
         u.dismissed = Some(version.to_string());
         self.settings.set_updates(u);
         cx.notify();
+    }
+
+    pub fn refresh_quota(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.antigravity, Quota::Checking(_) | Quota::NotInstalled) {
+            return;
+        }
+        let (tx, cancel) = async_channel::bounded(1);
+        self.antigravity = Quota::Checking(tx);
+        cx.notify();
+        let fetch = cx.background_spawn(async move { antigravity::refresh(cancel) });
+        cx.spawn(async move |this, cx| {
+            let reading = fetch.await;
+            this.update(cx, |hub, cx| {
+                hub.antigravity = reading.map_or(Quota::Failed, Quota::Loaded);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Asks GitHub now, unless a check is already running.

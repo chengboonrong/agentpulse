@@ -428,6 +428,30 @@ are added to the price table.
 - As with Qwen, a directory swapped to a symlink between its check and opening can
   still be followed.
 
+## Antigravity CLI quota
+
+**Usage → Antigravity CLI → Check quota** asks the installed CLI for the
+remaining fraction and reset time of each five-hour and weekly model group.
+Only a user action can start a check, and only one check runs at a time.
+The CLI handles sign-in and can start configured helpers. The reading stays
+in memory on the Mac. An absent reset time stays unknown.
+
+### Mac release checks
+
+- Include all assets in the 25 MiB installed size limit. Measure combined
+  resident memory (RSS) for AgentPulse and its subprocesses. The idle limit
+  is 150 MiB and the normal peak limit is 250 MiB.
+- Only while an explicit Antigravity quota check is running, the combined
+  peak limit is **475 MiB**, including `agy` and its helpers. The exception
+  ends when the check finishes. It never applies to background collection
+  or other providers. These are release checks, not runtime memory controls.
+- Measure the first and repeated live checks. Verify that memory stabilizes
+  after warm-up and that no helper in the check's process group remains two
+  seconds after a successful check, failure, timeout or quit. A helper that
+  moves to its own session or process group (`setsid`, `setpgid`) is out of
+  reach: AgentPulse signals only the check's group and its unreaped leader,
+  never a process it cannot tie to the check, so such a helper can outlive it.
+
 ## GitHub Copilot CLI
 
 AgentPulse shows **shutdown history only**. A recent shutdown is already Completed
@@ -621,7 +645,38 @@ next poll. Neither failure advances the cursor.
 
 Store: `$XDG_DATA_HOME/opencode/opencode.db`, else `~/.local/share/opencode/opencode.db`
 (the XDG path on macOS too). A missing file is not an error; OpenCode simply shows no
-sessions. Verified against opencode 1.19.3.
+sessions. The original layout was verified against OpenCode 1.19.3. The adapter
+retries an empty store on the next poll. When `session_v2` exists it uses the
+[OpenCode 2.6.7 layout](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/session/sql.ts)
+with `session_v2`, `session_message` and `session_part` in place of the three tables
+below. It reads the role from `type` and model ID from `$.model.id`, only when that
+is text. Some legacy stores already have `session_message`, so that table alone cannot
+identify the layout. Mixed stores use only the newer tables. Previously indexed history
+is retained.
+- **Migration.** OpenCode copies legacy sessions into the new tables one at a time,
+  keeping their IDs and times, and records `{"phase":"completed"}` under
+  `migration.v1-v2` in `kv` when done (no legacy `session` table also counts as done).
+  While it runs, the new tables are read with their own cursor and the legacy cursor
+  stays where it was. The first read after completion uses a third cursor that starts
+  at the legacy one, so sessions copied late are read; re-read responses keep their
+  IDs and are not counted twice. A legacy cursor newer than every legacy message was
+  moved by an earlier build that read the new tables under it; the store is then read
+  from the start. Limits: sessions OpenCode imports from `opencode-next.db` keep their
+  times, so imported usage older than the legacy cursor is not backfilled. A pre-release
+  build of this support that read the new tables under the legacy key during a migration,
+  before any new 2.x activity, can still skip sessions copied after that read.
+- **Forks.** A fork (`fork_session_id` set) starts with copies of its parent's settled
+  messages up to `fork_boundary`. Each copy keeps the parent message's `seq` and gets the
+  ID `<fork event message ID>_<seq>`; OpenCode's own message IDs have no underscore after
+  `msg_`, and the fork's own messages get later sequence numbers. A message in a fork whose
+  ID ends in `_<its seq>` and whose `seq` is no later than the boundary message's is a copy
+  and is skipped, whatever its times; the fork's own requests count. If the parent or its
+  boundary message is gone, the ID and `seq` alone decide. OpenCode 2.0.0 to 2.6.7 all
+  copy this way.
+- **Compaction** is its own `compaction` message, not an assistant one, so its tokens
+  and cost are not counted yet. A running one (`status` `running`) counts as an
+  unfinished response for Busy when it is the session's newest assistant or compaction
+  message by `seq`, as OpenCode orders them.
 
 ### Source and privacy
 - One SQLite database in WAL mode, opened read-only (250 ms busy timeout, reopened after an
@@ -629,16 +684,20 @@ sessions. Verified against opencode 1.19.3.
 - It also holds every prompt, reply, tool call and diff: `message.data`, `part.data` and the
   session's `title`, `summary_diffs`, `revert`, `permission` and `metadata`. None of these is
   ever selected. Every value is pulled inside SQLite with `json_extract` / `json_type`
-  naming only `role`, `modelID`, `time.completed`, `tokens.*` and `cost`, so content never
-  leaves SQLite. Of `error` only whether it is set is read (`json_type IS NOT NULL`); of
-  `part` only `time_updated`. A unit test checks that no query names a `data` column outside
-  those functions.
+  naming only `role`, `modelID` (2.x: `model.id`), `time.completed`, `tokens.*`, `cost` and,
+  for a 2.x compaction, `status`, so content never leaves SQLite. Of `error` only whether it
+  is set is read (`json_type IS NOT NULL`); of `part` only `time_updated`. Of 2.x `kv` only
+  whether the `migration.v1-v2` value's `phase` is `completed`. A unit test checks that no
+  query names a `data` column outside those functions.
 
 | Table | Read | Use |
 |---|---|---|
 | `session` | `id`, `parent_id`, `directory`, `time_created`, `time_updated` | Root session, folder, live match |
 | `message` | `id`, `session_id`, `time_created`, `time_updated`, the JSON fields above | Tokens, cost, model, activity, error |
 | `part` | `session_id`, `time_updated` | Busy recency |
+| `session_v2` (2.x) | as `session`, plus `fork_session_id` and `fork_boundary` `$.messageID` | As above; skips a fork's copied history |
+| `session_message`, `session_part` (2.x) | as `message` and `part`, role from `type`, plus `seq` | As above; `seq` orders Busy and identifies fork copies |
+| `kv` (2.x) | `value` `$.phase` of `migration.v1-v2` | Whether migration is complete |
 
 ### Token accounting
 - One event per assistant message with `time.completed` set; event id is the message id,
@@ -776,6 +835,14 @@ compares the newest version with its own. It runs every 2 hours while "Check for
 automatically" is on (the default), at the next data refresh if a check became due while the
 Mac slept, and whenever "Check Now" is clicked, on or off. A failed check keeps any update
 already found. Nothing is downloaded or installed by itself: a newer release shows a notice.
+
+[Antigravity CLI quota](#antigravity-cli-quota) makes no request of its own. Only clicking
+**Check quota** runs the installed `agy --version` and `agy usage --json` (working folder `/`,
+auto-update turned off, stdin and stderr on /dev/null, stdout capped at 64 KiB, 3 s and 15 s
+timeouts, its process group killed afterwards). The CLI contacts Google with its own sign-in
+and may start helpers configured for it. AgentPulse reads none of the CLI's credentials or
+files and logs none of its output. It parses the reply in memory and keeps only each group's
+name, window, remaining fraction and reset time.
 
 Clicking "Install Update" (the notice or Settings) or the menu's "Update Available" item loads
 Sparkle 2, which is not started before that click; for a release GitHub marks as a

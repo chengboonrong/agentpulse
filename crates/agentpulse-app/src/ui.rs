@@ -1408,8 +1408,16 @@ impl Render for AppView {
             },
             (Screen::Usage, Some(s)) => {
                 let hidden = hub.settings.agents().hidden();
-                charts::usage(s, &hidden, notes(s, hub.stopped, t), t, &self.page_scroll)
-                    .into_any_element()
+                charts::usage(
+                    s,
+                    &hidden,
+                    notes(s, hub.stopped, t),
+                    t,
+                    &self.page_scroll,
+                    hub,
+                    &self.hub,
+                )
+                .into_any_element()
             }
             (Screen::Cleanup, Some(s)) => self
                 .cleanup_screen(s, notes(s, hub.stopped, t), t, view)
