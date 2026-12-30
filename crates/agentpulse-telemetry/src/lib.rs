@@ -328,13 +328,25 @@ fn fold_line(
     }
 }
 
+// Use the type returned by readdir when available. Preserve the path checks'
+// link handling here. The tailer still rejects symlinked transcript files.
+fn entry_type(entry: &fs::DirEntry) -> Option<fs::FileType> {
+    match entry.file_type() {
+        Ok(t) if !t.is_symlink() => Some(t),
+        _ => fs::metadata(entry.path()).ok().map(|m| m.file_type()),
+    }
+}
+
 fn jsonl_files(dir: &Path) -> Vec<PathBuf> {
     let Ok(rd) = fs::read_dir(dir) else {
         return vec![];
     };
     rd.flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "jsonl") && p.is_file())
+        .filter_map(|e| {
+            let path = e.path();
+            (path.extension().is_some_and(|x| x == "jsonl") && entry_type(&e)?.is_file())
+                .then_some(path)
+        })
         .collect()
 }
 
@@ -350,7 +362,7 @@ fn discover(projects: &Path) -> std::io::Result<Groups> {
             let Some(stem) = p.file_stem().and_then(|s| s.to_str()).map(str::to_string) else {
                 continue;
             };
-            if p.is_dir() {
+            if entry_type(&e).is_some_and(|t| t.is_dir()) {
                 for sub in jsonl_files(&p.join("subagents")) {
                     groups
                         .entry(stem.clone())

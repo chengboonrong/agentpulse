@@ -428,6 +428,40 @@ fn cold_file_append_is_found_by_next_full_scan() {
 }
 
 #[test]
+fn rescan_finds_cold_and_new_subagents_in_a_linked_session() {
+    use std::os::unix::fs::symlink;
+
+    let (d, a, proj) = setup();
+    let mut a = a.with_rescan_interval(Duration::ZERO);
+    let sub = d.path().join("session/subagents");
+    let path = sub.join("first.jsonl");
+    write(&path, &[asst(T1, "first", "m-a", 1)]);
+    File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+    fs::create_dir_all(&proj).unwrap();
+    symlink(d.path().join("session"), proj.join("s1")).unwrap();
+    symlink(&path, sub.join("alias.jsonl")).unwrap();
+    let mut off = offsets(&a.poll(&HashMap::new(), 0).unwrap());
+    assert_eq!(off.len(), 1, "skip symlinked transcripts");
+
+    append(&path, &format!("{}\n", asst(T2, "resumed", "m-a", 2)));
+    let b = a.poll(&off, 0).unwrap();
+    assert_eq!(b.events.len(), 1);
+    assert_eq!(b.events[0].event_id, "resumed");
+    off.extend(offsets(&b));
+
+    write(&sub.join("second.jsonl"), &[asst(T3, "new", "m-b", 3)]);
+    let b = a.poll(&off, 0).unwrap();
+    assert_eq!(b.events.len(), 1);
+    assert_eq!(b.events[0].session_id, "s1");
+    assert_eq!(b.events[0].event_id, "new");
+}
+
+#[test]
 fn backfill_keeps_doing_full_scans() {
     let (_d, a, proj) = setup();
     let mut a = a.with_read_budget(1);

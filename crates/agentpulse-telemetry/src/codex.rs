@@ -467,15 +467,24 @@ impl Read for Frames<'_> {
 /// preserves mtime when compressing; a strictly newer plain file has appends.
 fn selected_rollout(path: &Path) -> bool {
     let compressed = path.extension().is_some_and(|e| e == "zst");
-    let plain = if compressed {
+    // Most rollouts have no twin. In that case only the tailer needs to
+    // stat the file we just found.
+    let twin = if compressed {
         path.with_extension("")
     } else {
-        path.to_path_buf()
+        path.with_extension("jsonl.zst")
     };
-    let archive = plain.with_extension("jsonl.zst");
     let regular = |p: &Path| fs::symlink_metadata(p).ok().filter(|m| m.is_file());
-    let (Some(p), Some(z)) = (regular(&plain), regular(&archive)) else {
+    let Some(other) = regular(&twin) else {
         return true;
+    };
+    let Some(current) = regular(path) else {
+        return true;
+    };
+    let (p, z) = if compressed {
+        (other, current)
+    } else {
+        (current, other)
     };
     let prefer_compressed = z.len() > 0
         && !(p.len() > 0
