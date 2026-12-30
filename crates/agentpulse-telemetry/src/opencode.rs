@@ -67,21 +67,29 @@ fn queries(v2: bool) -> Queries {
     };
     let (inherited, newest) = if v2 {
         (
-            // A fork copies its parent's settled history under new IDs, keeping
-            // the original times, before the fork itself was created.
+            // A fork copies its parent's settled history up to the boundary,
+            // keeping each sequence number, under the ID `<msg id>_<seq>`; its
+            // own IDs have no underscore after `msg_`. A boundary whose parent
+            // message is gone leaves only the ID and sequence to go by.
             "AND NOT coalesce((SELECT s.fork_session_id IS NOT NULL
-                AND session_message.time_created <= s.time_created
+                AND substr(session_message.id, -length(session_message.seq) - 1) = '_' || session_message.seq
+                AND coalesce(session_message.seq <= (SELECT p.seq FROM session_message p
+                    WHERE p.session_id = s.fork_session_id AND p.id = CASE WHEN json_valid(s.fork_boundary)
+                        THEN json_extract(s.fork_boundary, '$.messageID') END), 1)
                 FROM session_v2 s WHERE s.id = session_message.session_id), 0)",
-            // A running compaction is unfinished work too.
+            // A running compaction is unfinished work too. Newest by sequence,
+            // as OpenCode orders them.
             "CASE type WHEN 'compaction' THEN json_extract(data, '$.status') = 'running'
                 ELSE json_extract(data, '$.time.completed') IS NULL AND json_type(data, '$.error') IS NULL END
-               FROM session_message WHERE session_id = ?1 AND type IN ('assistant', 'compaction')",
+               FROM session_message WHERE session_id = ?1 AND type IN ('assistant', 'compaction')
+               ORDER BY seq DESC LIMIT 1",
         )
     } else {
         (
             "",
             "json_extract(data, '$.time.completed') IS NULL AND json_type(data, '$.error') IS NULL
-               FROM message WHERE session_id = ?1 AND json_extract(data, '$.role') = 'assistant'",
+               FROM message WHERE session_id = ?1 AND json_extract(data, '$.role') = 'assistant'
+               ORDER BY time_created DESC, id DESC LIMIT 1",
         )
     };
     Queries {
@@ -113,8 +121,7 @@ fn queries(v2: bool) -> Queries {
         // its subagents last wrote anything.
         live_state: format!(
             "SELECT
-                (SELECT {newest}
-                   ORDER BY time_created DESC, id DESC LIMIT 1),
+                (SELECT {newest}),
                 max(coalesce((SELECT max(time_updated) FROM {message} WHERE session_id IN
                         (SELECT ?1 UNION ALL SELECT id FROM {session} WHERE parent_id = ?1)), 0),
                     coalesce((SELECT max(time_updated) FROM {part} WHERE session_id IN

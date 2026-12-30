@@ -196,9 +196,9 @@ fn incomplete_store_still_reports_an_error() {
 // also contain all three legacy tables, and some v1 stores have session_message.
 const SCHEMA_V2: &str = "
 CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, fork_session_id text,
-  directory text, time_created integer, time_updated integer);
+  fork_boundary text, directory text, time_created integer, time_updated integer);
 CREATE TABLE session_message (id text PRIMARY KEY, session_id text, type text,
-  time_created integer, time_updated integer, data text);
+  seq integer, time_created integer, time_updated integer, data text);
 CREATE TABLE session_part (session_id text, time_updated integer);
 CREATE TABLE kv (key text PRIMARY KEY, value text NOT NULL, time_created integer,
   time_updated integer);";
@@ -214,11 +214,24 @@ impl Fixture {
             .unwrap();
     }
 
+    /// The next sequence number in its session, as OpenCode assigns them.
     fn v2_message(&self, id: &str, sid: &str, kind: &str, time: i64, data: &Value) {
+        let seq: i64 = self
+            .conn
+            .query_row(
+                "SELECT coalesce(max(seq), 0) + 1 FROM session_message WHERE session_id = ?1",
+                [sid],
+                |r| r.get(0),
+            )
+            .unwrap();
+        self.v2_message_at(id, sid, kind, seq, time, data);
+    }
+
+    fn v2_message_at(&self, id: &str, sid: &str, kind: &str, seq: i64, time: i64, data: &Value) {
         self.conn
             .execute(
-                "INSERT INTO session_message VALUES (?1, ?2, ?3, ?4, ?4, ?5)",
-                params![id, sid, kind, time, data.to_string()],
+                "INSERT OR REPLACE INTO session_message VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
+                params![id, sid, kind, seq, time, data.to_string()],
             )
             .unwrap();
     }
@@ -249,34 +262,48 @@ fn events(b: &PollBatch) -> Vec<(&str, u64)> {
 
 #[test]
 fn fork_counts_its_own_requests_not_the_copied_history() {
-    let f = Fixture::with_schema(SCHEMA_V2);
-    f.v2_session(S1, None, None, T);
-    f.v2_message(
-        "m1",
-        S1,
-        "assistant",
-        T + 1,
-        &v2_assistant(json!("v2"), T + 1, 20, 0.5),
-    );
-    // OpenCode copies settled history under new IDs with the original times.
-    f.v2_session(S2, None, Some(S1), T + 10);
-    f.v2_message(
-        "evt_1",
-        S2,
-        "assistant",
-        T + 1,
-        &v2_assistant(json!("v2"), T + 1, 20, 0.5),
-    );
-    f.v2_message(
-        "m2",
-        S2,
-        "assistant",
-        T + 20,
-        &v2_assistant(json!("v2"), T + 20, 5, 0.1),
-    );
-    let b = f.adapter().poll(&HashMap::new(), 0).unwrap();
-    assert_eq!(events(&b), [("m1", 20), ("m2", 5)]);
-    assert_eq!(delta(&b, S2).timestamps_ms, [T + 20, T + 20]);
+    for parent_kept in [true, false] {
+        let f = Fixture::with_schema(SCHEMA_V2);
+        let reply = |t, n| v2_assistant(json!("v2"), t, n, 0.1);
+        f.v2_session(S1, None, None, T);
+        f.v2_message_at("msg_0parent", S1, "assistant", 1, T + 1, &reply(T + 1, 20));
+        f.v2_message_at("msg_0later", S1, "assistant", 2, T + 40, &reply(T + 40, 7));
+        // A fork at T+20 copies up to msg_0parent as `<event msg id>_<seq>`.
+        // The clock went back, so the copy's time is after the fork, and the
+        // fork's own request starts in the fork's millisecond.
+        f.v2_session(S2, None, Some(S1), T + 20);
+        f.conn
+            .execute(
+                "UPDATE session_v2 SET fork_boundary = ?2 WHERE id = ?1",
+                params![S2, r#"{"type":"after","messageID":"msg_0parent"}"#],
+            )
+            .unwrap();
+        f.v2_message_at(
+            "msg_0forkevt_1",
+            S2,
+            "assistant",
+            1,
+            T + 30,
+            &reply(T + 30, 20),
+        );
+        f.v2_message_at("msg_0own", S2, "assistant", 2, T + 20, &reply(T + 20, 5));
+        if !parent_kept {
+            f.conn
+                .execute_batch(&format!(
+                    "DELETE FROM session_message WHERE session_id = '{S1}';
+                     DELETE FROM session_v2 WHERE id = '{S1}'"
+                ))
+                .unwrap();
+        }
+        let b = f.adapter().poll(&HashMap::new(), 0).unwrap();
+        if parent_kept {
+            let all = [("msg_0parent", 20), ("msg_0own", 5), ("msg_0later", 7)];
+            assert_eq!(events(&b), all);
+        } else {
+            assert_eq!(events(&b), [("msg_0own", 5)]);
+        }
+        assert_eq!(delta(&b, S2).timestamps_ms, [T + 20, T + 20]);
+    }
 }
 
 #[test]
@@ -381,21 +408,18 @@ fn a_running_compaction_is_busy() {
     let f = Fixture::with_schema(SCHEMA_V2);
     let now = now_ms();
     f.v2_session(S1, None, None, now - 5_000);
-    f.v2_message(
-        "m1",
-        S1,
-        "assistant",
-        now - 4_000,
-        &v2_assistant(json!("v2"), now - 4_000, 4, 0.0),
-    );
+    // Same millisecond, and the compaction's ID sorts first: only seq says it is newer.
+    let reply = v2_assistant(json!("v2"), now - 1_000, 4, 0.0);
+    f.v2_message_at("msg_b", S1, "assistant", 1, now - 1_000, &reply);
     let running = json!({"status": "running", "reason": "auto", "summary": MARKER});
-    f.v2_message("c1", S1, "compaction", now - 1_000, &running);
+    f.v2_message_at("msg_a", S1, "compaction", 2, now - 1_000, &running);
     f.run(11, now - 10_000, DIR);
     let mut a = f.adapter();
     a.poll(&HashMap::new(), 0).unwrap();
     assert_eq!(a.live_sessions().unwrap()[0].state, LiveState::Busy);
+    // OpenCode settles the compaction in place.
     let done = json!({"status": "completed", "reason": "auto", "summary": MARKER});
-    f.v2_message("c2", S1, "compaction", now, &done);
+    f.v2_message_at("msg_a", S1, "compaction", 2, now, &done);
     a.poll(&HashMap::new(), 0).unwrap();
     assert_eq!(a.live_sessions().unwrap()[0].state, LiveState::Idle);
 }
@@ -419,8 +443,9 @@ fn v2_reads_fresh_and_upgraded_stores() {
         });
         f.conn
             .execute(
-                "INSERT INTO session_message VALUES ('m1', ?1, 'assistant', ?2, ?2, ?3),
-                 ('m2', ?4, 'assistant', ?2+2, ?2+2, ?5)",
+                "INSERT INTO session_message (id, session_id, type, seq, time_created,
+                   time_updated, data) VALUES ('m1', ?1, 'assistant', 1, ?2, ?2, ?3),
+                 ('m2', ?4, 'assistant', 1, ?2+2, ?2+2, ?5)",
                 params![KID, T, data.to_string(), S1, r#"{"model":{"id":"parent"}}"#],
             )
             .unwrap();

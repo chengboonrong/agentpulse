@@ -53,12 +53,15 @@ fn executable() -> Option<PathBuf> {
     )
 }
 
+/// The first regular file this user may execute.
 fn first_executable(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::ffi::OsStrExt;
     paths.into_iter().find(|p| {
         p.is_absolute()
-            && std::fs::metadata(p)
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            && p.is_file()
+            && std::ffi::CString::new(p.as_os_str().as_bytes())
+                // SAFETY: a NUL-terminated path that access(2) only reads.
+                .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::X_OK) } == 0)
     })
 }
 
@@ -180,8 +183,8 @@ fn parse(bytes: &[u8]) -> Option<Vec<Balance>> {
             let Some(fraction) = bucket["remaining_fraction"].as_f64() else {
                 continue;
             };
-            // Absent or false only: any other value is not a balance to show.
-            let enabled = matches!(bucket["disabled"], Value::Null | Value::Bool(false));
+            // Absent or false only: any other value, null too, is not a balance to show.
+            let enabled = matches!(bucket.get("disabled"), None | Some(Value::Bool(false)));
             if !enabled || !(0.0..=1.0).contains(&fraction) {
                 continue;
             }
@@ -228,6 +231,7 @@ mod tests {
                 {"window":"5h","remaining_fraction":0},
                 {"window":"weekly","disabled":true,"remaining_fraction":1},
                 {"window":"weekly","disabled":"true","remaining_fraction":0.75},
+                {"window":"weekly","disabled":null,"remaining_fraction":0.33},
                 {"window":"5h","disabled":false,"remaining_fraction":0.25}]},
             {"name":"Claude and GPT models","buckets":[
                 {"window":"5h","remaining_fraction":1},
@@ -255,8 +259,14 @@ mod tests {
 
     #[test]
     fn a_file_that_cannot_run_does_not_hide_a_later_install() {
+        use std::os::unix::fs::PermissionsExt;
+        // Execute permission for others only, not for the owner running the check.
+        let others = std::env::temp_dir().join(format!("agy-others-{}", std::process::id()));
+        std::fs::write(&others, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&others, std::fs::Permissions::from_mode(0o601)).unwrap();
         // /etc/hosts is a regular file without execute permission.
-        let found = first_executable(["/etc/hosts", "/bin/sh"].map(PathBuf::from));
+        let found = first_executable([others.clone(), "/etc/hosts".into(), "/bin/sh".into()]);
+        std::fs::remove_file(&others).unwrap();
         assert_eq!(found, Some(PathBuf::from("/bin/sh")));
         assert_eq!(first_executable([PathBuf::from("/etc/hosts")]), None);
     }

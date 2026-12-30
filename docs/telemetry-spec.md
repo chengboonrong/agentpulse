@@ -666,11 +666,17 @@ is retained.
   build of this support that read the new tables under the legacy key during a migration,
   before any new 2.x activity, can still skip sessions copied after that read.
 - **Forks.** A fork (`fork_session_id` set) starts with copies of its parent's settled
-  messages under new IDs and with the original times. Messages created no later than
-  the fork itself are skipped, so only the fork's own requests count.
+  messages up to `fork_boundary`. Each copy keeps the parent message's `seq` and gets the
+  ID `<fork event message ID>_<seq>`; OpenCode's own message IDs have no underscore after
+  `msg_`, and the fork's own messages get later sequence numbers. A message in a fork whose
+  ID ends in `_<its seq>` and whose `seq` is no later than the boundary message's is a copy
+  and is skipped, whatever its times; the fork's own requests count. If the parent or its
+  boundary message is gone, the ID and `seq` alone decide. OpenCode 2.0.0 to 2.6.7 all
+  copy this way.
 - **Compaction** is its own `compaction` message, not an assistant one, so its tokens
   and cost are not counted yet. A running one (`status` `running`) counts as an
-  unfinished response for Busy.
+  unfinished response for Busy when it is the session's newest assistant or compaction
+  message by `seq`, as OpenCode orders them.
 
 ### Source and privacy
 - One SQLite database in WAL mode, opened read-only (250 ms busy timeout, reopened after an
@@ -689,8 +695,8 @@ is retained.
 | `session` | `id`, `parent_id`, `directory`, `time_created`, `time_updated` | Root session, folder, live match |
 | `message` | `id`, `session_id`, `time_created`, `time_updated`, the JSON fields above | Tokens, cost, model, activity, error |
 | `part` | `session_id`, `time_updated` | Busy recency |
-| `session_v2` (2.x) | as `session`, plus `fork_session_id` | As above; skips a fork's copied history |
-| `session_message`, `session_part` (2.x) | as `message` and `part`, role from `type` | As above |
+| `session_v2` (2.x) | as `session`, plus `fork_session_id` and `fork_boundary` `$.messageID` | As above; skips a fork's copied history |
+| `session_message`, `session_part` (2.x) | as `message` and `part`, role from `type`, plus `seq` | As above; `seq` orders Busy and identifies fork copies |
 | `kv` (2.x) | `value` `$.phase` of `migration.v1-v2` | Whether migration is complete |
 
 ### Token accounting
