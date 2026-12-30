@@ -16,7 +16,8 @@ use agentpulse_cost::PriceBook;
 use agentpulse_platform_macos::gpu_utilization;
 use agentpulse_process::{ProcTable, Sampler, attribute, verify};
 use agentpulse_storage::{
-    DayUsage, Lane, ModelCacheReads, Request, SessionRow, Store, Totals, UsageBreakdown,
+    DayUsage, Lane, ModelCacheReads, PriceRecovery, Request, SessionRow, Store, Totals,
+    UsageBreakdown,
 };
 use chrono::{DateTime, Local, NaiveDate, TimeZone};
 
@@ -45,7 +46,7 @@ pub struct Snapshot {
     pub sessions: Vec<AgentSession>,
     /// Since local midnight, all shown agents.
     pub today_tokens: TokenUsage,
-    /// Estimated, or Unavailable when there are events but none is priced.
+    /// Estimated, or Unavailable when a zero subtotal omits unpriced events.
     pub today_cost_usd: Reading<f64>,
     pub today_unpriced_events: u64,
     /// Output tokens/s over the last 30 s, all shown agents.
@@ -174,6 +175,10 @@ pub struct Collector {
     sources: Vec<Source>,
     store: Store,
     prices: PriceBook,
+    price_pass: Option<PriceRecovery>,
+    price_sources: Vec<Box<dyn AgentAdapter>>,
+    price_offsets: HashMap<String, FileCursor>,
+    price_after: i64,
     sampler: Sampler,
     offsets: HashMap<String, FileCursor>,
     /// Per agent, so a hidden agent's output leaves the rate.
@@ -220,6 +225,10 @@ impl Collector {
         config_errors: Vec<String>,
     ) -> anyhow::Result<Self> {
         Ok(Self {
+            price_pass: Some(store.price_recovery()?),
+            price_sources: Vec::new(),
+            price_offsets: HashMap::new(),
+            price_after: 0,
             offsets: store.offsets()?,
             tracker: Tracker::load(&store)?,
             sources: adapters
@@ -261,6 +270,72 @@ impl Collector {
             observe_error: None,
             ingested: IngestStats::default(),
         })
+    }
+
+    pub fn replay_prices(&mut self, adapter: impl AgentAdapter + 'static) {
+        self.price_sources.push(Box::new(adapter));
+    }
+
+    /// One independent transaction per tick. Returning to the collector
+    /// between pages lets live ingestion and shutdown continue normally.
+    fn recover_prices(&mut self) -> anyhow::Result<bool> {
+        let price = |e: &agentpulse_core::UsageEvent| self.prices.cost(e);
+        if let Some(pass) = &mut self.price_pass {
+            let changed = pass.pending() && self.store.recover_prices(pass, &price)?;
+            if !pass.pending() {
+                self.price_sources
+                    .retain(|s| pass.legacy.contains(&s.provider()));
+                self.price_pass = None;
+            }
+            return Ok(changed);
+        }
+        let Some(source) = self.price_sources.last_mut() else {
+            return Ok(false);
+        };
+        if self.price_offsets.is_empty() {
+            let before = self.price_after;
+            self.price_offsets = self
+                .store
+                .price_offsets(&mut self.price_after, &self.offsets)?;
+            if self.price_after == before {
+                self.price_sources.pop();
+                self.price_after = 0;
+                return Ok(false);
+            }
+            if self.price_offsets.is_empty() {
+                return Ok(false);
+            }
+        }
+        let batch = match source.poll(&self.price_offsets, i64::MAX) {
+            Ok(batch) => batch,
+            Err(e) => {
+                // Discovery failed for this provider only. Leave its unfinished
+                // paths for the next launch, then start the next provider at zero.
+                self.config_errors
+                    .push(format!("{}: {e:#}", source.provider().label()));
+                self.price_sources.pop();
+                self.price_after = 0;
+                self.price_offsets.clear();
+                return Ok(false);
+            }
+        };
+        let changed = self.store.recover_tiers(&batch, &price)?;
+        for f in batch.files {
+            if f.offset == 0
+                || self
+                    .offsets
+                    .get(&f.path)
+                    .is_some_and(|old| old.offset <= f.offset)
+            {
+                self.price_offsets.remove(&f.path);
+            } else {
+                self.price_offsets.insert(f.path.clone(), f);
+            }
+        }
+        if !batch.more {
+            self.price_offsets.clear();
+        }
+        Ok(changed)
     }
 
     /// Which session's requests the snapshots carry; None for none.
@@ -314,7 +389,14 @@ impl Collector {
     pub fn tick_with(&mut self, mut cleanup: Option<(&Cleanup, &mut dyn Host)>) -> Snapshot {
         let now = now_ms();
         let midnight = local_midnight_ms(now);
-        let mut changed = false;
+        let mut changed = self.recover_prices().unwrap_or_else(|e| {
+            // No busy retry on a failing store. Committed pages survive restart.
+            self.price_pass = None;
+            self.price_sources.clear();
+            self.config_errors
+                .push(rust_i18n::t!("common.storage_error", error = format!("{e:#}")).to_string());
+            false
+        });
 
         for src in &mut self.sources {
             let provider = src.adapter.provider();
@@ -472,7 +554,9 @@ impl Collector {
 
         self.metered.retain(|_, m| m.0 > now - RATE_WINDOW_MS);
 
-        let indexing = self.sources.iter().any(|s| s.more);
+        let indexing = self.price_pass.is_some()
+            || !self.price_sources.is_empty()
+            || self.sources.iter().any(|s| s.more);
         let stale = cache_stale(self.cache.as_ref(), changed, &live_ids, midnight);
         if stale {
             let rows: anyhow::Result<Vec<Vec<SessionRow>>> = self
@@ -825,7 +909,13 @@ fn cache_saving<'a>(
 ) -> (f64, u64) {
     rows.into_iter().fold((0.0, 0), |(usd, skipped), m| {
         let skipped = skipped + m.unpriced_events;
-        match prices.net_cache_saving(&m.model, m.cache_read, m.cache_write_5m, m.cache_write_1h) {
+        match prices.net_cache_saving(
+            &m.model,
+            m.cache_read,
+            m.cache_write_5m,
+            m.cache_write_1h,
+            m.cache_write_30m,
+        ) {
             Some(saved) => (usd + saved, skipped),
             None => (usd, skipped + m.events),
         }
@@ -951,7 +1041,7 @@ pub fn build_snapshot(
                             .filter(|_| !status.is_live() && status != SessionStatus::History),
                         active_ms: r.active_ms,
                         tokens: r.tokens,
-                        cost_usd: cost_reading(r.cost_usd, r.priced_events, r.unpriced_events),
+                        cost_usd: cost_reading(r.cost_usd, r.unpriced_events),
                         unpriced_events: r.unpriced_events,
                         output_rate: rates
                             .get(&(g.provider, r.session_id.clone()))
@@ -988,11 +1078,7 @@ pub fn build_snapshot(
     Snapshot {
         taken_at_ms: now_ms,
         today_tokens: totals.tokens,
-        today_cost_usd: cost_reading(
-            totals.cost_usd,
-            totals.priced_events,
-            totals.unpriced_events,
-        ),
+        today_cost_usd: cost_reading(totals.cost_usd, totals.unpriced_events),
         today_unpriced_events: totals.unpriced_events,
         output_rate: 0.0,
         rate_history: Vec::new(),
@@ -1025,8 +1111,8 @@ fn resources(sessions: &[AgentSession]) -> (Option<f32>, Option<u64>) {
     )
 }
 
-fn cost_reading(usd: f64, priced: u64, unpriced: u64) -> Reading<f64> {
-    if priced == 0 && unpriced > 0 {
+fn cost_reading(usd: f64, unpriced: u64) -> Reading<f64> {
+    if usd == 0. && unpriced > 0 {
         Reading::Unavailable
     } else {
         Reading::Estimated(usd)
@@ -1456,6 +1542,12 @@ mod tests {
     }
 
     #[test]
+    fn zero_subtotal_with_unknown_prices_is_unavailable() {
+        assert_eq!(cost_reading(0., 1), Reading::Unavailable);
+        assert_eq!(cost_reading(0., 0), Reading::Estimated(0.));
+    }
+
+    #[test]
     fn backfilled_events_do_not_raise_rate() {
         let (mut c, fake) = collector();
         let old = now_ms() - 600_000;
@@ -1565,6 +1657,34 @@ mod tests {
         assert_eq!(get(&s, "costed").cost_usd, Reading::Estimated(0.5));
         assert_eq!(get(&s, "plain").recorded_cost, Reading::Unavailable);
         assert_eq!(s.today_cost_usd, Reading::Estimated(1.0));
+    }
+
+    #[test]
+    fn failing_price_source_does_not_cancel_the_next_agent() {
+        let (mut c, _) = collector();
+        let good = Fake::new(P);
+        let bad = Fake::new(Provider::Codex);
+        bad.polls
+            .lock()
+            .unwrap()
+            .push_back(Err(anyhow::anyhow!("unreadable folder")));
+        c.sources.clear(); // No normal polling to add paths during replay.
+        c.price_pass = None;
+        c.replay_prices(good);
+        c.replay_prices(bad);
+        let cursor = batch(vec![], vec![]).files.pop().unwrap();
+        c.price_offsets.insert(cursor.path.clone(), cursor);
+        let snap = c.tick();
+        assert!(snap.indexing);
+        assert_eq!(c.price_sources.last().unwrap().provider(), P);
+        assert_eq!(c.price_after, 0);
+        assert!(c.price_offsets.is_empty());
+        assert!(
+            snap.errors
+                .iter()
+                .any(|s| s.starts_with("Codex:") && s.contains("unreadable folder"))
+        );
+        assert!(!c.tick().indexing);
     }
 
     #[test]
@@ -2029,6 +2149,7 @@ mod tests {
                 cache_read: 1_000_000,
                 cache_write_5m: 1_000_000,
                 cache_write_1h: 0,
+                cache_write_30m: 0,
                 events: 4,
                 // Unknown tier: not in the sums, only counted.
                 unpriced_events: 2,
@@ -2039,6 +2160,7 @@ mod tests {
                 cache_read: 5_000_000,
                 cache_write_5m: 0,
                 cache_write_1h: 0,
+                cache_write_30m: 0,
                 events: 0,
                 unpriced_events: 3,
             },

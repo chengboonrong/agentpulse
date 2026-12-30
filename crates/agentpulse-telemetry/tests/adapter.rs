@@ -162,6 +162,34 @@ fn unchanged_files_yield_empty_batch() {
 }
 
 #[test]
+fn claude_geography_on_new_growing_and_replayed_responses() {
+    for (geo, unknown) in [("not_available", false), ("", false), ("other", true)] {
+        let (dir, mut adapter, proj) = setup();
+        let path = proj.join("s1.jsonl");
+        let record = |out| {
+            asst(T1, "e", "claude-opus-5-6", out).replace(
+                r#""input_tokens""#,
+                &format!(r#""inference_geo":"{geo}","input_tokens""#),
+            )
+        };
+        write(&path, &[record(1)]);
+        let first = adapter.poll(&HashMap::new(), 0).unwrap();
+        assert_eq!(first.events[0].unknown_tier, unknown);
+        append(&path, &format!("{}\n", record(2)));
+        let grown = adapter.poll(&offsets(&first), 0).unwrap();
+        let mut replay = ClaudeCodeAdapter::price_replay(dir.path().to_owned());
+        let mut tracked = offsets(&first);
+        tracked.values_mut().next().unwrap().offset = 0;
+        let recovered = replay.poll(&tracked, i64::MAX).unwrap();
+        for b in [grown, recovered] {
+            assert_eq!(b.events[0].usage.output, 2);
+            assert_eq!(b.events[0].unknown_tier, unknown);
+            assert!(!b.events[0].us_inference);
+        }
+    }
+}
+
+#[test]
 fn cache_write_split_and_fallback() {
     let (_d, mut a, proj) = setup();
     let split = r#"{"type":"assistant","timestamp":"2026-11-13T02:00:01Z","message":{"id":"a","model":"m","usage":{"cache_creation_input_tokens":300,"cache_creation":{"ephemeral_5m_input_tokens":100,"ephemeral_1h_input_tokens":200},"speed":"fast","inference_geo":"us"}}}"#;

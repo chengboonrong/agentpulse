@@ -415,7 +415,7 @@ fn today_tokens(s: &Snapshot, t: Theme) -> Div {
         .child(pair(rust_i18n::t!("usage.output").as_ref(), tk.output))
         .child(pair(
             rust_i18n::t!("usage.cache_write").as_ref(),
-            tk.cache_write_5m + tk.cache_write_1h,
+            tk.cache_write_5m + tk.cache_write_30m + tk.cache_write_1h,
         ))
         .child(pair(
             rust_i18n::t!("usage.cache_read").as_ref(),
@@ -1195,11 +1195,7 @@ pub(super) fn session_detail(
             t,
         ))
         .child(figure(
-            if unpriced as usize == n {
-                DASH.into()
-            } else {
-                approx(sum)
-            },
+            usage_cost(sum, unpriced),
             rust_i18n::t!("usage.requests_estimate", n = format::integer(n as u64)).as_ref(),
             t,
         ))

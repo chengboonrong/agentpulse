@@ -113,7 +113,14 @@ fn open_collector() -> anyhow::Result<Collector> {
         GooseAdapter::default_root()
             .map(|db| Box::new(GooseAdapter::new(db)) as Box<dyn AgentAdapter>),
     );
-    Collector::new(adapters, store, prices, errors)
+    let mut collector = Collector::new(adapters, store, prices, errors)?;
+    if let Some(root) = ClaudeCodeAdapter::default_root() {
+        collector.replay_prices(ClaudeCodeAdapter::price_replay(root));
+    }
+    if let Some(root) = CodexAdapter::default_root() {
+        collector.replay_prices(CodexAdapter::price_replay(root));
+    }
+    Ok(collector)
 }
 
 fn gui(options: ui::Options) -> anyhow::Result<()> {

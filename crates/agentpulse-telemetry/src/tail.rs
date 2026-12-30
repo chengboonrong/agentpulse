@@ -54,6 +54,7 @@ pub(crate) struct Tailer {
     pub full_scans: u64,
     /// Also reject symlinks in directory components, including the root.
     pub strict_paths: bool,
+    pub price_replay: bool,
 }
 
 impl Tailer {
@@ -66,6 +67,16 @@ impl Tailer {
             file_budget: usize::MAX,
             full_scans: 0,
             strict_paths: false,
+            price_replay: false,
+        }
+    }
+
+    pub fn price_replay() -> Self {
+        Self {
+            price_replay: true,
+            read_budget: 8 * 1024 * 1024,
+            file_budget: 16,
+            ..Self::new()
         }
     }
 
@@ -94,6 +105,62 @@ impl Tailer {
         allowed: impl Fn(&TranscriptFile) -> bool,
         mut read: impl FnMut(&str, &TranscriptFile, &mut File, u64, u64) -> std::io::Result<u64>,
     ) -> anyhow::Result<(Vec<FileCursor>, bool)> {
+        if self.price_replay {
+            // No normal discovery cache or live-file seeding. A failed read
+            // consumes its budget too. A zero cursor skips that path for this
+            // pass only, without marking it complete in storage.
+            let groups = match discover() {
+                Ok(groups) => groups,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((vec![], false)),
+                Err(e) => return Err(e.into()),
+            };
+            let mut files = Vec::new();
+            let mut remaining = self.read_budget;
+            for (sid, group) in groups {
+                for f in group {
+                    let Some(cursor) = offsets.get(f.path.to_string_lossy().as_ref()) else {
+                        continue;
+                    };
+                    if files.len() == self.file_budget || remaining == 0 {
+                        return Ok((files, true));
+                    }
+                    let mut next = cursor.clone();
+                    next.offset = 0;
+                    let Ok((mut handle, meta, start)) = open_checked(&f.path, Some(cursor), false)
+                    else {
+                        files.push(next);
+                        continue;
+                    };
+                    let identity = identity_of(&meta);
+                    if cursor.identity.is_some_and(|i| i != identity) || start != cursor.offset {
+                        files.push(next);
+                        continue;
+                    }
+                    let archive = f.path.extension().is_some_and(|e| e == "zst");
+                    let limit = if archive {
+                        meta.len()
+                    } else {
+                        meta.len().min(start + remaining)
+                    };
+                    let end = read(&sid, &f, &mut handle, start, limit);
+                    if let Ok(end) = end
+                        && end > start
+                    {
+                        next.offset = end;
+                        next.identity = Some(identity);
+                    } else if !archive && limit < meta.len() && remaining < self.read_budget {
+                        // The next line may fit in a fresh budget.
+                        return Ok((files, true));
+                    }
+                    remaining = remaining.saturating_sub(limit - start);
+                    files.push(next);
+                    if archive || limit < meta.len() {
+                        return Ok((files, true));
+                    }
+                }
+            }
+            return Ok((files, false));
+        }
         if let Some(s) = &mut self.scan {
             s.missing.retain(|i| live.contains(i));
         }
@@ -344,6 +411,41 @@ pub(crate) fn open_checked(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replay_charges_failed_reads_against_its_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("example.jsonl");
+        fs::write(&path, b"data").unwrap();
+        let key = path.to_string_lossy().into_owned();
+        let offsets = HashMap::from([(
+            key.clone(),
+            FileCursor {
+                path: key,
+                offset: 0,
+                identity: None,
+            },
+        )]);
+        let file = TranscriptFile {
+            path,
+            is_main: true,
+        };
+        let mut tail = Tailer::price_replay();
+        tail.read_budget = 4;
+        let (cursors, more) = tail
+            .poll(
+                &HashSet::new(),
+                &offsets,
+                0,
+                || Ok(vec![("s".into(), vec![file.clone(), file])]),
+                |_| true,
+                |_, _, _, _, _| Err(std::io::Error::other("unreadable")),
+            )
+            .unwrap();
+        assert!(more);
+        assert_eq!(cursors.len(), 1);
+        assert_eq!(cursors[0].offset, 0);
+    }
 
     #[test]
     fn immutable_archive_skips_callback_and_restarts_with_full_budget() {

@@ -512,6 +512,7 @@ fn buckets_and_recorded_cost() {
             cache_read: 300,
             cache_write_5m: 40,
             cache_write_1h: 0,
+            cache_write_30m: 0,
         }
     );
     assert_eq!(e.recorded_usd, Some(0.0123));
