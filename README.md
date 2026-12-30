@@ -106,7 +106,7 @@ paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple
   and tails their transcripts (OpenCode's are read from its SQLite store).
   Each row says which agent it is.
 - Imports only [GitHub Copilot CLI shutdown summaries](docs/telemetry-spec.md#github-copilot-cli)
-  for completed and failed sessions. Token increases count on the day of shutdown.
+  for completed and failed sessions. The first import checks only journals modified since local midnight or 24 hours ago, whichever is earlier. Token increases count on the day of shutdown.
   Each increase is inferred from successive summaries, so totals can be too low or
   too high: a resumed session that restarts its counters can be undercounted, and
   counters that go down, for example after a correction, count again in full.
@@ -190,7 +190,7 @@ while a phone is paired, and the connection is encrypted with the pairing's keys
 ## Install
 
 AgentPulse requires macOS 14 or later on Apple Silicon. Choose one of these ways to
-install the notarized Mac release (v0.0.19), then open AgentPulse from Applications.
+install the notarized Mac app, then open AgentPulse from Applications.
 
 ### Homebrew
 
