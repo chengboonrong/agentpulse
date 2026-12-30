@@ -217,6 +217,15 @@ then reinstall and open the version that made that backup. Do not mix files
 from different backups. Restoring returns your history to the time of the
 backup. Later activity may be lost.
 
+For a 0.0.19 backup, download the DMG or ZIP from the
+[AgentPulse 0.0.19 release](https://github.com/chengboonrong/agentpulse/releases/tag/v0.0.19).
+The install script and Homebrew cask don’t let you select an older version.
+
+If you use a custom `pricing.toml` from 0.0.19, it replaces the built-in table.
+Add `cache_write_30m` to each applicable GPT model and its `[model.long_context]`
+section, if present. See the [built-in rates](crates/agentpulse-cost/pricing.toml).
+Without the applicable rate, Codex responses with cache writes stay unpriced.
+
 ### Homebrew
 
 ```sh

@@ -784,8 +784,8 @@ Evaluated every collector tick by `agentpulse_core::resolve_status`:
 `cost = Σ bucket_tokens × rate / 1e6`, per response, times 2.0 for fast mode and 1.1 for
 US-only inference. Haiku 5.5 switches to its long-context rates when a request's prompt
 exceeds 100,000 tokens. Rates are first-party API list prices; subscription plans and cloud
-partners bill differently, which is why the figure is labelled an estimate. Responses from
-a model with no price are counted as unpriced and shown as such.
+partners bill differently, which is why the figure is labelled an estimate. New responses
+from a model with no price are counted as unpriced and shown as such.
 
 The table lists the supported tiers. For example, Opus 5.6 supports Fast and
 Sonnet 5.6 does not. A zero subtotal with missing prices displays as unavailable.
@@ -805,8 +805,14 @@ up to 128 cursors at a time. Each tick handles up to 16 files with an 8 MiB
 plain-text budget. A compressed rollout must verify as a unit and is limited to
 32 MiB decoded. Unmatched events stay unpriced.
 
-Two known recovery limits apply.
+**Known pricing and recovery limits**
 
+- If a previously priced response grows and the fuller record has an unknown
+  model or tier, AgentPulse keeps the earlier, smaller cost. The response is
+  still counted as priced, so totals can be low.
+- If a folder error stops recovery for one agent, recovery continues for the
+  others. The error message stays visible until you quit and reopen AgentPulse.
+  Only then does the app retry recovery for that agent.
 - A newly discovered path can be marked checked even when it contains old
   unpriced events. A moved rollout or a path forgotten during an upgrade
   from schema 1 can therefore miss replay on later launches.
