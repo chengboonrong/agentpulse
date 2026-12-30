@@ -104,9 +104,11 @@ dependencies = [
  "libc",
  "png 0.18.1",
  "raw-window-handle",
+ "rusqlite",
  "rust-i18n",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
 ]

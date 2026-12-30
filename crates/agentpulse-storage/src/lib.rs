@@ -126,6 +126,11 @@ const DAILY_USAGE_SQL: &str = "SELECT date(ts / 1000, 'unixepoch', 'localtime') 
         SUM(input - cache_write_30m), SUM(cache_write_5m + cache_write_1h + cache_write_30m), SUM(cache_read)
     FROM usage_events WHERE provider = ?1 AND ts >= ?2 AND ts < ?3
     GROUP BY day ORDER BY day";
+const TOTALS_SQL: &str = "SELECT SUM(input - cache_write_30m), SUM(output),
+        SUM(cache_write_5m), SUM(cache_write_1h), SUM(cache_read),
+        COALESCE(SUM(cost_usd), 0.0), COUNT(cost_usd),
+        COUNT(*) - COUNT(cost_usd), COUNT(DISTINCT session_id), SUM(cache_write_30m)
+    FROM usage_events WHERE provider = ?1 AND ts >= ?2 GROUP BY provider";
 const FIRST_EVENT_SQL: &str = "SELECT MIN(ts) FROM usage_events WHERE provider = ?1";
 const LANES_SQL: &str = "SELECT e.session_id, s.project_path, e.ts FROM usage_events e
     LEFT JOIN sessions s ON s.provider = e.provider AND s.session_id = e.session_id
@@ -377,6 +382,14 @@ fn apply_copilot(tx: &rusqlite::Transaction<'_>, e: &UsageEvent) -> Result<()> {
     Ok(())
 }
 
+/// Another connection holds the writer lock or invalidated our WAL snapshot.
+pub fn is_busy(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<rusqlite::Error>()
+        .and_then(rusqlite::Error::sqlite_error_code)
+        == Some(rusqlite::ErrorCode::DatabaseBusy)
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -586,8 +599,9 @@ impl Store {
         )?;
         let mut rows = stmt.query([*after])?;
         let mut page = HashMap::new();
+        let mut next = *after;
         while let Some(row) = rows.next()? {
-            *after = row.get(0)?;
+            next = row.get(0)?;
             let path: String = row.get(1)?;
             if row.get::<_, Option<bool>>(2)?.is_none()
                 && (path.ends_with(".jsonl") || path.ends_with(".jsonl.zst"))
@@ -598,6 +612,7 @@ impl Store {
                 page.insert(path, cursor);
             }
         }
+        *after = next;
         Ok(page)
     }
 
@@ -1084,33 +1099,37 @@ impl Store {
     /// Each provider's totals over events at or after `since_ms`. A provider
     /// without such events, or one this version does not know, is absent.
     pub fn totals_by_provider(&self, since_ms: i64) -> Result<BTreeMap<Provider, Totals>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT provider, SUM(input - cache_write_30m), SUM(output),
-                    SUM(cache_write_5m), SUM(cache_write_1h), SUM(cache_read),
-                    COALESCE(SUM(cost_usd), 0.0), COUNT(cost_usd),
-                    COUNT(*) - COUNT(cost_usd), COUNT(DISTINCT session_id), SUM(cache_write_30m)
-             FROM usage_events WHERE ts >= ?1 GROUP BY provider",
-        )?;
-        let rows = stmt.query_map(params![since_ms], |r| {
-            let totals = Totals {
-                tokens: TokenUsage {
-                    input: r.get::<_, i64>(1)? as u64,
-                    output: r.get::<_, i64>(2)? as u64,
-                    cache_write_5m: r.get::<_, i64>(3)? as u64,
-                    cache_write_1h: r.get::<_, i64>(4)? as u64,
-                    cache_read: r.get::<_, i64>(5)? as u64,
-                    cache_write_30m: r.get::<_, i64>(10)? as u64,
-                },
-                cost_usd: r.get(6)?,
-                priced_events: r.get::<_, i64>(7)? as u64,
-                unpriced_events: r.get::<_, i64>(8)? as u64,
-                sessions: r.get::<_, i64>(9)? as u64,
-            };
-            // A newer build's agent is left out on purpose, as from sessions and Usage days.
-            Ok(Provider::parse(&r.get::<_, String>(0)?).map(|p| (p, totals)))
-        })?;
-        let rows: Vec<Option<(Provider, Totals)>> = rows.collect::<rusqlite::Result<_>>()?;
-        Ok(rows.into_iter().flatten().collect())
+        // Grouping across all providers scans the entire provider/time index.
+        // Seek to the cutoff for each known provider in one read snapshot.
+        let tx = self.conn.unchecked_transaction()?;
+        let mut stmt = tx.prepare(TOTALS_SQL)?;
+        let mut totals = BTreeMap::new();
+        for p in Provider::ALL {
+            let row = stmt
+                .query_row(params![p.as_str(), since_ms], |r| {
+                    Ok(Totals {
+                        tokens: TokenUsage {
+                            input: r.get::<_, i64>(0)? as u64,
+                            output: r.get::<_, i64>(1)? as u64,
+                            cache_write_5m: r.get::<_, i64>(2)? as u64,
+                            cache_write_1h: r.get::<_, i64>(3)? as u64,
+                            cache_read: r.get::<_, i64>(4)? as u64,
+                            cache_write_30m: r.get::<_, i64>(9)? as u64,
+                        },
+                        cost_usd: r.get(5)?,
+                        priced_events: r.get::<_, i64>(6)? as u64,
+                        unpriced_events: r.get::<_, i64>(7)? as u64,
+                        sessions: r.get::<_, i64>(8)? as u64,
+                    })
+                })
+                .optional()?;
+            if let Some(row) = row {
+                totals.insert(p, row);
+            }
+        }
+        drop(stmt);
+        tx.commit()?;
+        Ok(totals)
     }
 }
 
@@ -1642,7 +1661,8 @@ mod tests {
                 [],
             )
             .unwrap();
-        let t = s.totals_by_provider(0).unwrap();
+        assert!(s.totals_by_provider(101).unwrap().is_empty());
+        let t = s.totals_by_provider(100).unwrap();
         assert_eq!(t.keys().copied().collect::<Vec<_>>(), [P, Provider::Codex]);
         let claude = &t[&P];
         assert_eq!(
@@ -2165,6 +2185,7 @@ mod tests {
         let s = Store::open_in_memory().unwrap();
         for sql in [
             DAILY_USAGE_SQL,
+            TOTALS_SQL,
             FIRST_EVENT_SQL,
             LANES_SQL,
             USAGE_BREAKDOWN_SQL,
@@ -2181,8 +2202,10 @@ mod tests {
                 .map(Result::unwrap)
                 .collect();
             assert!(
-                plan.iter()
-                    .any(|step| step.contains("INDEX usage_events_provider_ts (provider=?")),
+                plan.iter().any(
+                    |step| step.contains("INDEX usage_events_provider_ts (provider=?")
+                        && (sql != TOTALS_SQL || step.contains("ts>?"))
+                ),
                 "{sql}\n{plan:#?}"
             );
         }
