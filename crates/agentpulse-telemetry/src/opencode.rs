@@ -7,8 +7,9 @@
 //! selects a `data` column or a session's `title`, `summary_diffs`, `revert`,
 //! `permission` or `metadata`: JSON fields are pulled with `json_extract` /
 //! `json_type` inside SQLite, naming only the role, model id, completion time,
-//! token counts and cost, so content never leaves SQLite. Of an error only
-//! whether there is one is read. Parts supply only update times. The store is
+//! token counts, cost and a 2.x compaction's status, so content never leaves
+//! SQLite. Of an error only whether there is one is read. Parts supply only
+//! update times; 2.x `kv` only whether migration is complete. The store is
 //! opened read-only. Nothing read is logged.
 
 use std::collections::{BTreeMap, HashMap};

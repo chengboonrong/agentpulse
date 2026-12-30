@@ -217,6 +217,20 @@ class SiteRules(unittest.TestCase):
             self.assertTrue(resolved.is_file())
         self.assertIn("./", [h for h, _ in self.privacy_page.anchors])
 
+    def test_quota_check_disclosure(self):
+        # One paragraph says the unreleased quota check runs agy, which contacts Google.
+        label, unreleased = {
+            "en": ("Check quota", "unreleased"),
+            "zh-Hans": ("查询额度", "尚未发布"),
+            "zh-Hant": ("查詢額度", "尚未發布"),
+            "ja": ("割り当てを確認", "未リリース"),
+            "ms": ("Semak kuota", "belum dikeluarkan"),
+        }[self.lang]
+        paragraphs = re.findall(r"<p>(.*?)</p>", self.privacy_html, re.S)
+        self.assertTrue(any(all(t in p for t in (label, unreleased, "<code>main</code>",
+                                                   "<code>agy</code>", "Google"))
+                            for p in paragraphs))
+
     def test_relay_disclosures(self):
         # Both pages cover parallel delivery, optional push metadata and offline removal.
         direct, urgency, offline, once, idle = {

@@ -661,7 +661,10 @@ is retained.
   at the legacy one, so sessions copied late are read; re-read responses keep their
   IDs and are not counted twice. A legacy cursor newer than every legacy message was
   moved by an earlier build that read the new tables under it; the store is then read
-  from the start.
+  from the start. Limits: sessions OpenCode imports from `opencode-next.db` keep their
+  times, so imported usage older than the legacy cursor is not backfilled. A pre-release
+  build of this support that read the new tables under the legacy key during a migration,
+  before any new 2.x activity, can still skip sessions copied after that read.
 - **Forks.** A fork (`fork_session_id` set) starts with copies of its parent's settled
   messages under new IDs and with the original times. Messages created no later than
   the fork itself are skipped, so only the fork's own requests count.
@@ -675,16 +678,20 @@ is retained.
 - It also holds every prompt, reply, tool call and diff: `message.data`, `part.data` and the
   session's `title`, `summary_diffs`, `revert`, `permission` and `metadata`. None of these is
   ever selected. Every value is pulled inside SQLite with `json_extract` / `json_type`
-  naming only `role`, `modelID`, `time.completed`, `tokens.*` and `cost`, so content never
-  leaves SQLite. Of `error` only whether it is set is read (`json_type IS NOT NULL`); of
-  `part` only `time_updated`. A unit test checks that no query names a `data` column outside
-  those functions.
+  naming only `role`, `modelID` (2.x: `model.id`), `time.completed`, `tokens.*`, `cost` and,
+  for a 2.x compaction, `status`, so content never leaves SQLite. Of `error` only whether it
+  is set is read (`json_type IS NOT NULL`); of `part` only `time_updated`. Of 2.x `kv` only
+  whether the `migration.v1-v2` value's `phase` is `completed`. A unit test checks that no
+  query names a `data` column outside those functions.
 
 | Table | Read | Use |
 |---|---|---|
 | `session` | `id`, `parent_id`, `directory`, `time_created`, `time_updated` | Root session, folder, live match |
 | `message` | `id`, `session_id`, `time_created`, `time_updated`, the JSON fields above | Tokens, cost, model, activity, error |
 | `part` | `session_id`, `time_updated` | Busy recency |
+| `session_v2` (2.x) | as `session`, plus `fork_session_id` | As above; skips a fork's copied history |
+| `session_message`, `session_part` (2.x) | as `message` and `part`, role from `type` | As above |
+| `kv` (2.x) | `value` `$.phase` of `migration.v1-v2` | Whether migration is complete |
 
 ### Token accounting
 - One event per assistant message with `time.completed` set; event id is the message id,
