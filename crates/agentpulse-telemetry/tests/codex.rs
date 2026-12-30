@@ -281,7 +281,7 @@ fn subagent_tokens_belong_to_the_root_session() {
 }
 
 #[test]
-fn cache_writes_are_billed_as_input() {
+fn cache_writes_without_retention_stay_unpriced() {
     let f = Fixture::new();
     let u = usage(T2, "resp_1", ROOT_T, ROOT_T, "turn-1", 1_000, 600, 50).replace(
         r#""cache_write_input_tokens":0"#,
@@ -289,6 +289,7 @@ fn cache_writes_are_billed_as_input() {
     );
     write(&f.rollout(ROOT_T), &[meta(ROOT_T, ROOT_T), u]);
     let b = f.adapter().poll(&HashMap::new(), 0).unwrap();
+    assert!(b.events[0].unknown_tier);
     assert_eq!(
         b.events[0].usage,
         TokenUsage {
@@ -445,6 +446,32 @@ fn open_rollout_already_read_to_the_end_still_reports_its_session() {
     assert_eq!(l.state, LiveState::Busy);
     assert_eq!(l.started_at_ms, Some(1_794_535_201_000));
     assert_eq!(l.project_path.as_deref(), Some("/synthetic/proj"));
+}
+
+#[test]
+fn price_replay_is_limited_to_tracked_paths_and_keeps_tier_across_pages() {
+    let f = Fixture::new();
+    let path = f.rollout(ROOT_T);
+    write(
+        &path,
+        &[
+            meta(ROOT_T, ROOT_T),
+            settings(T1, "gpt-6.2-astra", r#""fast""#),
+            usage(T2, "resp", ROOT_T, ROOT_T, "turn", 10, 0, 1),
+        ],
+    );
+    let mut tracked = offsets(&f.adapter().poll(&HashMap::new(), 0).unwrap());
+    let cursor = tracked.values_mut().next().unwrap();
+    let budget = cursor.offset - 1;
+    cursor.offset = 0;
+    write(&f.rollout(SUB_T), &archive_lines());
+    let mut replay = CodexAdapter::price_replay(f.root.clone()).with_read_budget(budget);
+    let first = replay.poll(&tracked, 0).unwrap();
+    assert!(first.events.is_empty() && first.more);
+    let second = replay.poll(&offsets(&first), 0).unwrap();
+    assert_eq!(second.events.len(), 1);
+    assert!(second.events[0].fast);
+    assert_eq!(second.events[0].model, "gpt-6.2-astra");
 }
 
 #[test]

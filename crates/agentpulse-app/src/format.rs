@@ -372,13 +372,15 @@ pub fn recorded_cost(c: Reading<RecordedCost>) -> Option<String> {
 }
 
 pub fn recorded_cost_in(c: Reading<RecordedCost>, locale: &str) -> Option<String> {
-    c.value().map(|c| {
-        if c.unknown_models {
-            format!("{} +?", cost_in(c.usd, locale))
-        } else {
-            cost_in(c.usd, locale)
-        }
-    })
+    c.value()
+        .filter(|c| !c.unknown_models || c.usd != 0.)
+        .map(|c| {
+            if c.unknown_models {
+                format!("{} +?", cost_in(c.usd, locale))
+            } else {
+                cost_in(c.usd, locale)
+            }
+        })
 }
 
 static HOME: LazyLock<Option<String>> = LazyLock::new(|| std::env::var("HOME").ok());
@@ -538,6 +540,7 @@ mod tests {
             )
         };
         assert_eq!(rec(1.244, false, "en").unwrap(), "$1.24");
+        assert_eq!(rec(0.0, true, "en"), None);
         assert_eq!(rec(0.0, false, "en").unwrap(), "$0.00");
         assert_eq!(rec(18.1075, true, "en").unwrap(), "$18.11 +?");
         assert_eq!(rec(18.1075, true, "ms").unwrap(), "USD18.11 +?");

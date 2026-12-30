@@ -1195,11 +1195,7 @@ pub(super) fn session_detail(
             t,
         ))
         .child(figure(
-            if unpriced as usize == n {
-                DASH.into()
-            } else {
-                approx(sum)
-            },
+            usage_cost(sum, unpriced),
             rust_i18n::t!("usage.requests_estimate", n = format::integer(n as u64)).as_ref(),
             t,
         ))

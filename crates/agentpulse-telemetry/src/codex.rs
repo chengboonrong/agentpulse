@@ -90,6 +90,12 @@ impl CodexAdapter {
         }
     }
 
+    pub fn price_replay(root: PathBuf) -> Self {
+        let mut adapter = Self::new(root).with_open_files(Vec::new);
+        adapter.tail = Tailer::price_replay();
+        adapter
+    }
+
     /// Replaces the scan of open rollouts per `codex` process (for tests).
     pub fn with_open_files(mut self, f: impl FnMut() -> Vec<OpenFiles> + Send + 'static) -> Self {
         self.open_files = Box::new(f);
@@ -219,6 +225,7 @@ impl Window {
 struct Usage {
     input_tokens: Option<u64>,
     cached_input_tokens: Option<u64>,
+    cache_write_input_tokens: Option<u64>,
     output_tokens: Option<u64>,
 }
 
@@ -365,8 +372,8 @@ fn to_event(p: &Payload, st: &FileState, session_id: &str, ts: i64) -> Option<Us
     let u = p.usage.as_ref()?;
     let event_id = p.response_id.clone().filter(|r| !r.is_empty())?;
     let cached = u.cached_input_tokens.unwrap_or(0);
-    // input_tokens includes cached input. Cache writes stay in input: OpenAI
-    // bills them as normal input.
+    // Writes remain in the input count, but without the 30m/12h split
+    // their price cannot be determined from this record.
     let usage = TokenUsage {
         input: u.input_tokens.unwrap_or(0).saturating_sub(cached),
         output: u.output_tokens.unwrap_or(0),
@@ -397,7 +404,7 @@ fn to_event(p: &Payload, st: &FileState, session_id: &str, ts: i64) -> Option<Us
         usage,
         fast,
         us_inference: false,
-        unknown_tier,
+        unknown_tier: unknown_tier || u.cache_write_input_tokens.unwrap_or(0) > 0,
         recorded_usd: None,
     })
 }
@@ -564,6 +571,7 @@ impl AgentAdapter for CodexAdapter {
         let failed_archives = &mut self.failed_archives;
         let archive_limits = &mut self.archive_limits;
         let root = &self.root;
+        let replay = self.tail.price_replay;
         (batch.files, batch.more) = self.tail.poll(
             &live,
             offsets,
@@ -582,7 +590,13 @@ impl AgentAdapter for CodexAdapter {
                     let result = (|| {
                         handle.rewind()?;
                         let mut input = handle.take(size);
-                        read_stream(Frames::new(&mut input), |l| {
+                        let limit = if replay {
+                            32 * 1024 * 1024 + 1
+                        } else {
+                            u64::MAX
+                        };
+                        let mut decoded = Frames::new(&mut input).take(limit);
+                        read_stream(&mut decoded, |l| {
                             fold_line(
                                 l,
                                 thread,
@@ -592,7 +606,11 @@ impl AgentAdapter for CodexAdapter {
                                     events: &mut events,
                                 }),
                             )
-                        })
+                        })?;
+                        if decoded.limit() == 0 {
+                            return Err(std::io::Error::other("archive exceeds replay budget"));
+                        }
+                        Ok::<_, std::io::Error>(())
                     })();
                     if let Err(e) = result {
                         // A transient I/O error is retried; a bad archive waits for a change.
@@ -651,6 +669,9 @@ impl AgentAdapter for CodexAdapter {
                     fold_line(l, thread, st, Some(&mut out))
                 })?;
                 st.offset = end;
+                if replay && (end == start || size >= handle.metadata()?.len()) {
+                    files.remove(f.path.to_string_lossy().as_ref());
+                }
                 Ok(end)
             },
         )?;

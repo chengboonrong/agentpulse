@@ -192,8 +192,10 @@ its first bytes is parsed for the metadata fields above rather than dropped.
   their parent.
 - `input_tokens` includes cached input. Buckets: cache read = `cached_input_tokens`;
   input = `input_tokens` − cached, saturating at 0; output = `output_tokens`. Cache writes
-  (`cache_write_input_tokens`) stay in input, as OpenAI bills them as normal input; no
-  cache-write bucket is filled. Every local record had 0 cache writes.
+  (`cache_write_input_tokens`) stay in input for token accounting. When nonzero,
+  the missing split between 30-minute and 12-hour retention leaves the response
+  unpriced. See [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
+  (checked 2026-12-31).
 - The token figures of `token_count` events (`payload.info`) are not read. They repeat the
   same usage cumulatively.
 - Model: the `turn_context` of the record's `turn_id`, else the latest
@@ -243,8 +245,8 @@ its first bytes is parsed for the metadata fields above rather than dropped.
 ### Cost
 Rates are OpenAI API list prices (source and date in `pricing.toml`). A request above
 272,000 prompt tokens uses the long-context rates. `service_tier` `fast` or `priority` is
-billed at 2×; `default` or no tier at standard rates; any other tier is left unpriced. Cache
-writes are priced as input (see Token accounting); the cache-write rate is unused.
+billed at 2×. A missing or `default` tier uses standard rates. Other tiers and
+cache writes with unknown retention stay unpriced.
 
 ## Grok CLI
 
@@ -740,7 +742,7 @@ local models record 0. A message without `cost` falls back to the price table.
 
 ## Usage charts
 
-All from `usage_events`; costs are the per-response estimates stored at ingestion.
+All from `usage_events`. Costs are stored at ingestion or recovered later when rates become available.
 
 | Chart | Derivation |
 |---|---|
@@ -776,6 +778,25 @@ US-only inference. Haiku 5.5 switches to its long-context rates when a request's
 exceeds 100,000 tokens. Rates are first-party API list prices; subscription plans and cloud
 partners bill differently, which is why the figure is labelled an estimate. Responses from
 a model with no price are counted as unpriced and shown as such.
+
+The table lists the supported tiers. For example, Opus 5.6 supports Fast and
+Sonnet 5.6 does not. A zero subtotal with missing prices displays as unavailable.
+A known zero without missing prices still displays as zero.
+
+At startup the collector checks up to 1,024 stored events per tick, through the
+last row present at startup. It fills only missing prices using the active price
+table and the saved Fast, US-only and unknown-tier flags. Restarting the check
+leaves completed prices intact, including recorded zeroes.
+
+Before schema version 7, Claude Code and Codex did not store these flags.
+For those events a separate pass reads previously tracked transcripts under the
+configured roots. It requires matching provider, response, session, model,
+timestamp and token buckets. It checkpoints completed files with the updates
+and leaves ingestion cursors, activity and token counts unchanged. Replay loads
+up to 128 cursors at a time. Each tick handles up to 16 files with an 8 MiB plain-text budget. A compressed rollout must verify
+as a unit and is limited to 32 MiB decoded. Missing files, lines too large to fit,
+oversized archives and unmatched records can leave legacy events unpriced.
+No tier is inferred from a model name.
 
 An event that carries the agent's own charge (Grok's `costUsdTicks`, OpenCode's `cost`) uses that figure
 instead of the price table.

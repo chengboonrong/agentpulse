@@ -33,6 +33,8 @@ struct Model {
     #[serde(flatten)]
     rates: Rates,
     long_context: Option<LongContext>,
+    fast_available: Option<bool>,
+    cache_writes_available: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -98,7 +100,12 @@ impl PriceBook {
         cache_write_5m: u64,
         cache_write_1h: u64,
     ) -> Option<f64> {
-        let r = &self.lookup(model)?.rates;
+        let model = self.lookup(model)?;
+        if model.cache_writes_available == Some(false) && (cache_write_5m > 0 || cache_write_1h > 0)
+        {
+            return None;
+        }
+        let r = &model.rates;
         Some(
             (cache_read as f64 * (r.input - r.cache_read)
                 - cache_write_5m as f64 * (r.cache_write_5m - r.input)
@@ -122,7 +129,15 @@ impl PriceBook {
             return None;
         }
         let model = self.lookup(&event.model)?;
+        if event.fast && model.fast_available == Some(false) {
+            return None;
+        }
         let u = &event.usage;
+        if model.cache_writes_available == Some(false)
+            && (u.cache_write_5m > 0 || u.cache_write_1h > 0)
+        {
+            return None;
+        }
         let r = match &model.long_context {
             Some(lc) if u.prompt() > lc.threshold => &lc.rates,
             _ => &model.rates,
@@ -352,6 +367,56 @@ mod tests {
     }
 
     #[test]
+    fn current_claude_buckets_and_tiers() {
+        let book = PriceBook::builtin();
+        let mut e = ev(
+            "claude-opus-5-6",
+            TokenUsage {
+                input: 10,
+                output: 20,
+                cache_write_5m: 30,
+                cache_write_1h: 40,
+                cache_read: 50,
+            },
+        );
+        close(book.cost(&e), 920. / 1e6);
+        e.us_inference = true;
+        e.fast = true;
+        close(book.cost(&e), 920. * 2. * 1.1 / 1e6);
+        e.model = "claude-sonnet-5-6".into();
+        assert_eq!(book.cost(&e), None);
+        e.fast = false;
+        close(book.cost(&e), 460. * 1.1 / 1e6);
+        e.model = "claude-sonnet-5-7".into();
+        assert_eq!(book.cost(&e), None);
+    }
+
+    #[test]
+    fn current_codex_prices_include_cached_input_in_threshold() {
+        let book = PriceBook::builtin();
+        for (model, scale) in [
+            ("gpt-6.2-sol", 1.),
+            ("gpt-6.2-astra", 4.),
+            ("gpt-6.3-astra", 4.),
+        ] {
+            close(
+                book.cost(&codex(model, 272_000, 200_000, 100)),
+                scale * 0.165,
+            );
+            let mut e = codex(model, 272_001, 200_000, 100);
+            close(book.cost(&e), scale * 0.329504);
+            e.usage.cache_write_5m = 1;
+            assert_eq!(book.cost(&e), None);
+            e.usage.cache_write_5m = 0;
+            e.fast = true;
+            close(book.cost(&e), scale * 0.659008);
+            e.unknown_tier = true;
+            assert_eq!(book.cost(&e), None);
+        }
+        assert_eq!(book.cost(&codex("gpt-6.3-sol", 100, 0, 1)), None);
+    }
+
+    #[test]
     fn builtin_contains_every_model() {
         let book = PriceBook::builtin();
         for id in [
@@ -361,6 +426,8 @@ mod tests {
             "claude-mythos-5-1",
             "claude-fable-5",
             "claude-mythos-5",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
             "claude-opus-5-5",
             "claude-opus-5",
             "claude-opus-4-8",
@@ -376,6 +443,9 @@ mod tests {
             "claude-sonnet-4",
             "claude-haiku-5-5",
             "claude-haiku-4-5",
+            "gpt-6.3-astra",
+            "gpt-6.2-astra",
+            "gpt-6.2-sol",
             "gpt-6-astra",
             "gpt-6.1-sol",
             "gpt-6.1-terra",
@@ -384,14 +454,14 @@ mod tests {
         ] {
             assert!(book.models.contains_key(id), "missing {id}");
         }
-        assert_eq!(book.models.len(), 26);
+        assert_eq!(book.models.len(), 31);
     }
 
     #[test]
     fn load_missing_path_is_builtin() {
         let dir = std::env::temp_dir().join("agentpulse-cost-missing");
         let book = PriceBook::load(&dir.join("nope.toml")).unwrap();
-        assert_eq!(book.models.len(), 26);
+        assert_eq!(book.models.len(), 31);
     }
 
     const ONE_MODEL: &str = r#"

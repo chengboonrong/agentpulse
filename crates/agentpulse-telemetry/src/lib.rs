@@ -94,6 +94,13 @@ impl ClaudeCodeAdapter {
         }
     }
 
+    pub fn price_replay(root: PathBuf) -> Self {
+        Self {
+            root,
+            tail: Tailer::price_replay(),
+        }
+    }
+
     pub fn with_rescan_interval(mut self, d: Duration) -> Self {
         self.tail.rescan_interval = d;
         self
@@ -234,7 +241,8 @@ fn to_event(r: &Record, session_id: &str, ts: i64) -> Option<UsageEvent> {
         usage,
         fast: u.speed.as_deref() == Some("fast"),
         us_inference: u.inference_geo.as_deref() == Some("us"),
-        unknown_tier: false,
+        unknown_tier: !matches!(u.speed.as_deref(), None | Some("standard" | "fast"))
+            || !matches!(u.inference_geo.as_deref(), None | Some("global" | "us")),
         recorded_usd: None,
     })
 }

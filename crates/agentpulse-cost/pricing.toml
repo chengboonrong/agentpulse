@@ -7,6 +7,26 @@ us_inference_multiplier = 1.1  # Anthropic US-only inference
 # ---- Anthropic (Claude Code)
 # Source: https://platform.claude.com/docs/en/about-claude/pricing (read 2026-11-13).
 
+# 5.6 checked 2026-12-31 at the pricing URL above and
+# https://platform.claude.com/docs/en/build-with-claude/fast-mode
+# No long-context premium. US-only 1.1x stacks with Opus Fast 2x.
+[[model]]
+id = "claude-opus-5-6"
+input = 4.0
+output = 20.0
+cache_write_5m = 5.0
+cache_write_1h = 8.0
+cache_read = 0.2
+
+[[model]]
+id = "claude-sonnet-5-6"
+fast_available = false
+input = 2.0
+output = 10.0
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+cache_read = 0.1
+
 [[model]]
 id = "claude-fable-5-2"
 input = 8.0
@@ -184,9 +204,61 @@ cache_read = 0.1
 
 # ---- OpenAI (Codex)
 # Source: https://developers.openai.com/api/docs/pricing (read 2026-11-13).
-# Standard tier. The long-context rates apply to a request whose prompt (input
-# including cached input) exceeds 272,000 tokens. OpenAI bills cache writes as
-# input, and the Codex adapter counts them there.
+# 6.2 and 6.3 checked 2026-12-31 at the pricing URL above and
+# https://developers.openai.com/api/docs/models/gpt-6.2-astra
+# Standard, Fast (formerly Priority) 2x. Above 272,000 input tokens
+# including reads, long rates apply to the entire request.
+# https://developers.openai.com/api/docs/guides/prompt-caching
+# Explicit 30m/12h writes cost 1.25x/2.5x input. Codex lacks the TTL
+# split so such requests stay unpriced. The 5m/1h buckets are unused.
+
+[[model]]
+id = "gpt-6.2-sol"
+cache_writes_available = false
+input = 2.0
+output = 10.0
+cache_write_5m = 0.0
+cache_write_1h = 0.0
+cache_read = 0.1
+[model.long_context]
+threshold = 272000
+input = 4.0
+output = 15.0
+cache_write_5m = 0.0
+cache_write_1h = 0.0
+cache_read = 0.2
+
+[[model]]
+id = "gpt-6.2-astra"
+cache_writes_available = false
+input = 8.0
+output = 40.0
+cache_write_5m = 0.0
+cache_write_1h = 0.0
+cache_read = 0.4
+[model.long_context]
+threshold = 272000
+input = 16.0
+output = 60.0
+cache_write_5m = 0.0
+cache_write_1h = 0.0
+cache_read = 0.8
+
+[[model]]
+id = "gpt-6.3-astra"
+cache_writes_available = false
+input = 8.0
+output = 40.0
+cache_write_5m = 0.0
+cache_write_1h = 0.0
+cache_read = 0.4
+[model.long_context]
+threshold = 272000
+input = 16.0
+output = 60.0
+cache_write_5m = 0.0
+cache_write_1h = 0.0
+cache_read = 0.8
 
 [[model]]
 id = "gpt-6-astra"
