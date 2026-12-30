@@ -219,21 +219,62 @@ class SiteRules(unittest.TestCase):
 
     def test_relay_disclosures(self):
         # Both pages cover parallel delivery, optional push metadata and offline removal.
-        direct, urgency, offline, once, idle, unreleased = {
-            "en": ("still tries", "urgency", "offline", "one-time attempt", "30 days of inactivity", "unreleased"),
-            "zh-Hans": ("仍会尝试", "紧急程度", "离线", "尝试一次", "30 天无活动", "尚未发布"),
-            "zh-Hant": ("仍會嘗試", "緊急程度", "離線", "嘗試一次", "30 天沒有活動", "尚未發布"),
-            "ja": ("リレーにも", "緊急度", "オフライン", "一度だけ", "30 日後", "未リリース"),
+        direct, urgency, offline, once, idle = {
+            "en": ("still tries", "urgency", "offline", "one-time attempt", "30 days of inactivity"),
+            "zh-Hans": ("仍会尝试", "紧急程度", "离线", "尝试一次", "30 天无活动"),
+            "zh-Hant": ("仍會嘗試", "緊急程度", "離線", "嘗試一次", "30 天沒有活動"),
+            "ja": ("リレーにも", "緊急度", "オフライン", "一度だけ", "30 日後"),
             "ms": ("masih cuba", "tahap kesegeraan", "luar talian",
-                   "sekali sahaja", "30 hari tanpa aktiviti", "belum dikeluarkan"),
+                   "sekali sahaja", "30 hari tanpa aktiviti"),
         }[self.lang]
         policy = "".join(self.privacy_page.text)
         for term in (direct, "APNs", urgency, offline):
             self.assertIn(term, self.visible_text)
             self.assertIn(term, policy)
-        for term in ("v0.0.18", once, idle, unreleased):
+        for term in ("v0.0.18", once, idle):
             self.assertIn(term, policy)
-        self.assertRegex(policy, r"\bmain\b")
+
+    def test_offline_unpairing_by_platform(self):
+        mac, mobile, stale = {
+            "en": (
+                "If you unpair while offline, AgentPulse v0.0.19 for Mac saves the relay deletion "
+                "request and retries it while the app is running.",
+                "The iOS and Android code on main also retries these requests, "
+                "but this change is unreleased.",
+                "The unreleased code on main",
+            ),
+            "zh-Hans": (
+                "离线解除配对时，Mac 版 AgentPulse v0.0.19 "
+                "会保存发给中继的删除请求，并在应用运行时重试。",
+                "main 分支上的 iOS 和 Android 代码也会重试这些请求，但此功能尚未发布。",
+                "尚未发布的 main 分支代码",
+            ),
+            "zh-Hant": (
+                "離線解除配對時，Mac 版 AgentPulse v0.0.19 "
+                "會儲存傳給中繼的刪除請求，並在應用程式執行時重試。",
+                "main 分支上的 iOS 和 Android 程式碼也會重試這些請求，但此功能尚未發布。",
+                "尚未發布的 main 分支程式碼",
+            ),
+            "ja": (
+                "オフラインでペアリングを解除すると、Mac 版 AgentPulse v0.0.19 "
+                "はリレーへの削除リクエストを保存し、アプリの実行中に再試行します。",
+                "main ブランチの iOS 版と Android 版のコードでも再試行しますが、"
+                "この機能は未リリースです。",
+                "未リリースの main ブランチ",
+            ),
+            "ms": (
+                "Jika anda memutuskan pasangan semasa di luar talian, AgentPulse v0.0.19 "
+                "untuk Mac menyimpan permintaan pemadaman untuk geganti dan mencubanya "
+                "semula semasa aplikasi berjalan.",
+                "Kod iOS dan Android pada cabang main juga mencuba semula permintaan ini, "
+                "tetapi fungsi ini belum dikeluarkan.",
+                "Kod pada cabang main yang belum dikeluarkan",
+            ),
+        }[self.lang]
+        policy = " ".join("".join(self.privacy_page.text).split())
+        self.assertIn(mac, policy)
+        self.assertIn(mobile, policy)
+        self.assertNotIn(stale, policy)
 
     def test_demo_matches_language_and_loads_on_demand(self):
         video, = self.page.videos
