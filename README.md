@@ -175,6 +175,9 @@ standard `Accept-Encoding`, no cookies and no system profile. A pre-release is n
 to Sparkle; its button opens the release's GitHub page. Sparkle installs the update only
 if its signature checks out, and keeps the running version otherwise. Values AgentPulse
 cannot measure are shown as unavailable, not as zero.
+Clicking **Check quota** under [Antigravity CLI quota](#antigravity-cli-quota) runs your
+installed `agy`, which contacts Google with its own sign-in. AgentPulse reads none of its
+credentials and keeps only the balances, in memory.
 
 Phones (in the sidebar; opt-in, see [docs/mobile.md](docs/mobile.md)) make no request until
 a phone is being paired or is paired. Pairing goes through the AgentPulse relay at

@@ -804,6 +804,13 @@ automatically" is on (the default), at the next data refresh if a check became d
 Mac slept, and whenever "Check Now" is clicked, on or off. A failed check keeps any update
 already found. Nothing is downloaded or installed by itself: a newer release shows a notice.
 
+[Antigravity CLI quota](#antigravity-cli-quota) makes no request of its own. Only clicking
+**Check quota** runs the installed `agy --version` and `agy usage --json` (working folder `/`,
+auto-update turned off, stdin and stderr on /dev/null, stdout capped at 64 KiB, 3 s and 15 s timeouts, its
+process group killed afterwards). The CLI contacts Google with its own sign-in; AgentPulse
+reads none of its credentials or files, logs none of its output and keeps only each group's
+name, window, remaining fraction and reset time, in memory.
+
 Clicking "Install Update" (the notice or Settings) or the menu's "Update Available" item loads
 Sparkle 2, which is not started before that click; for a release GitHub marks as a
 pre-release, which Sparkle's feed never has, it opens the release's page instead. Sparkle then makes its own HTTPS requests through an NSURLSession with
