@@ -28,7 +28,7 @@
     <a href="ms/privacy.html" hreflang="ms" lang="ms">Bahasa Melayu</a>
   </nav>
   <h1 id="privacy-h">Privacy policy</h1>
-  <p>Last updated 27 December 2026. This covers AgentPulse for Mac, iPhone, iPad, Apple Watch and Android phones and tablets.</p>
+  <p>Last updated 30 December 2026. This covers AgentPulse for Mac, iPhone, iPad, Apple Watch and Android phones and tablets.</p>
   <p>AgentPulse requires no account and has no analytics, advertising, tracking or crash reporting. Pairing a phone or tablet is optional.</p>
 </section>
 
@@ -53,7 +53,7 @@
   <p>When configured, the relay forwards alerts to Apple with fixed text and encrypted event details.</p>
   <h3>Removing a pairing</h3>
   <p>In the v0.0.18 source, unpairing makes a one-time attempt to remove the pairing from the relay. The Mac requests deletion from the relay. A mobile device asks the Mac to do this and tries the relay itself if that message fails. If you’re offline, the app can remove the pairing locally while data remains on the relay. It does not queue a retry.</p>
-  <p>The relay code schedules deletion after 30 days of inactivity. Activity from the other device can extend that period. The unreleased code on <code>main</code> saves pending deletion requests and retries them later.</p>
+  <p>The relay code schedules deletion after 30 days of inactivity. Activity from the other device can extend that period. If you unpair while offline, AgentPulse v0.0.19 for Mac saves the relay deletion request and retries it while the app is running. The iOS and Android code on <code>main</code> also retries these requests, but this change is unreleased.</p>
   <h3>Other privacy details</h3>
   <p>Cloudflare may keep standard request logs, such as IP addresses, as described in its <a href="https://www.cloudflare.com/privacypolicy/">privacy policy</a>.</p>
   <p>The iPhone, iPad and Android apps use the camera only to scan the pairing QR code. Nothing from the camera is stored or sent.</p>

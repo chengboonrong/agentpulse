@@ -28,7 +28,7 @@
     <a href="../ms/privacy.html" hreflang="ms" lang="ms">Bahasa Melayu</a>
   </nav>
   <h1 id="privacy-h">隐私政策</h1>
-  <p>最后更新于 2026 年 12 月 27 日。本政策适用于 Mac、iPhone、iPad、Apple Watch 以及 Android 手机和平板电脑上的 AgentPulse。</p>
+  <p>最后更新于 2026 年 12 月 30 日。本政策适用于 Mac、iPhone、iPad、Apple Watch 以及 Android 手机和平板电脑上的 AgentPulse。</p>
   <p>AgentPulse 无需账号，不分析使用行为，不展示广告，不跟踪用户，也不上报崩溃信息。是否配对手机或平板电脑由你决定。</p>
 </section>
 
@@ -53,7 +53,7 @@
   <p>如果已配置推送，中继会向 Apple 转发提醒，其中包含固定文案和加密的事件详情。</p>
   <h3>解除配对</h3>
   <p>根据 v0.0.18 的源码，解除配对时，应用只会当场尝试一次删除中继上的配对。Mac 会请求中继删除配对。移动设备会先通知 Mac 执行删除，通知失败时再自行向中继请求删除。离线时，本地配对可能已移除，中继上的数据却仍然存在。应用不会保存请求供日后重试。</p>
-  <p>中继代码会安排在配对连续 30 天无活动后删除数据。另一台设备继续使用配对会延后到期时间。尚未发布的 <code>main</code> 分支代码会保存待处理的删除请求并稍后重试。</p>
+  <p>中继代码会安排在配对连续 30 天无活动后删除数据。另一台设备继续使用配对会延后到期时间。离线解除配对时，Mac 版 AgentPulse v0.0.19 会保存发给中继的删除请求，并在应用运行时重试。<code>main</code> 分支上的 iOS 和 Android 代码也会重试这些请求，但此功能尚未发布。</p>
   <h3>其他隐私信息</h3>
   <p>Cloudflare 可能会保留包含 IP 地址等信息的常规请求日志，详见其<a href="https://www.cloudflare.com/privacypolicy/">隐私政策</a>。</p>
   <p>iPhone、iPad 和 Android 版应用只在扫描配对二维码时使用摄像头，不会保存或发送摄像头拍摄的内容。</p>
