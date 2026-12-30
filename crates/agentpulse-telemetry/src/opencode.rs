@@ -64,16 +64,37 @@ fn queries(v2: bool) -> Queries {
             "$.modelID",
         )
     };
+    let (inherited, newest) = if v2 {
+        (
+            // A fork copies its parent's settled history under new IDs, keeping
+            // the original times, before the fork itself was created.
+            "AND NOT coalesce((SELECT s.fork_session_id IS NOT NULL
+                AND session_message.time_created <= s.time_created
+                FROM session_v2 s WHERE s.id = session_message.session_id), 0)",
+            // A running compaction is unfinished work too.
+            "CASE type WHEN 'compaction' THEN json_extract(data, '$.status') = 'running'
+                ELSE json_extract(data, '$.time.completed') IS NULL AND json_type(data, '$.error') IS NULL END
+               FROM session_message WHERE session_id = ?1 AND type IN ('assistant', 'compaction')",
+        )
+    } else {
+        (
+            "",
+            "json_extract(data, '$.time.completed') IS NULL AND json_type(data, '$.error') IS NULL
+               FROM message WHERE session_id = ?1 AND json_extract(data, '$.role') = 'assistant'",
+        )
+    };
     Queries {
-        // Messages updated after the watermark, metadata only.
+        // Messages updated after the watermark, metadata only. A model id
+        // that is not text is ignored rather than stored whole.
         messages: format!(
             "SELECT id, session_id, time_created, time_updated,
-                {role}, json_extract(data, '{model}'),
+                {role}, CASE json_type(data, '{model}') WHEN 'text' THEN json_extract(data, '{model}') END,
                 json_extract(data, '$.time.completed'), json_type(data, '$.error') IS NOT NULL,
                 json_extract(data, '$.tokens.input'), json_extract(data, '$.tokens.output'),
                 json_extract(data, '$.tokens.reasoning'), json_extract(data, '$.tokens.cache.read'),
                 json_extract(data, '$.tokens.cache.write'), json_extract(data, '$.cost')
-              FROM {message} WHERE time_updated > ?1 ORDER BY time_updated, id LIMIT ?2"
+              FROM {message} WHERE time_updated > ?1 {inherited}
+              ORDER BY time_updated, id LIMIT ?2"
         ),
 
         session: format!("SELECT parent_id, directory FROM {session} WHERE id = ?1"),
@@ -91,8 +112,7 @@ fn queries(v2: bool) -> Queries {
         // its subagents last wrote anything.
         live_state: format!(
             "SELECT
-                (SELECT json_extract(data, '$.time.completed') IS NULL AND json_type(data, '$.error') IS NULL
-                   FROM {message} WHERE session_id = ?1 AND {role} = 'assistant'
+                (SELECT {newest}
                    ORDER BY time_created DESC, id DESC LIMIT 1),
                 max(coalesce((SELECT max(time_updated) FROM {message} WHERE session_id IN
                         (SELECT ?1 UNION ALL SELECT id FROM {session} WHERE parent_id = ?1)), 0),
@@ -115,9 +135,9 @@ pub struct OpenCodeAdapter {
     db: PathBuf,
     conn: Option<Connection>,
     processes: ProcessesFn,
-    /// The store's stamp and the cursor after the last poll: both unchanged
-    /// means nothing new to read.
-    last: Option<(Stamp, Option<u64>, &'static Queries)>,
+    /// The store's stamp, cursor key and cursor after the last poll: all
+    /// unchanged means nothing new to read.
+    last: Option<(Stamp, String, Option<u64>, &'static Queries)>,
     /// Session id → (root session id, the root's folder).
     roots: HashMap<String, (String, Option<String>)>,
     live: Vec<Live>,
@@ -166,39 +186,46 @@ impl OpenCodeAdapter {
         batch: &mut PollBatch,
     ) -> rusqlite::Result<()> {
         let procs = (self.processes)();
-        let key = self.db.to_string_lossy().into_owned();
         let stamp = stamp(&self.db);
-        let cursor = offsets.get(&key).map(|c| c.offset);
-        if let Some((previous, offset, sql)) = self.last
-            && previous == stamp
-            && offset == cursor
+        if let Some((previous, key, offset, sql)) = &self.last
+            && *previous == stamp
+            && offsets.get(key).map(|c| c.offset) == *offset
         {
             self.live = live(conn, &procs, sql)?;
             return Ok(());
         }
 
-        // Some v1 installations already have session_message. Only session_v2
-        // identifies the new layout. An empty database can precede bootstrap.
-        let (empty, v2): (bool, bool) = conn
-            .prepare_cached(
-                "SELECT count(*) = 0, count(*) FILTER (WHERE name = 'session_v2') > 0
-                 FROM sqlite_schema WHERE type = 'table'",
-            )?
-            .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        if empty {
+        let Some(layout) = layout(conn)? else {
+            // An empty database can precede bootstrap.
             self.last = None;
             self.roots.clear();
             self.live.clear();
             return Ok(());
-        }
-        let sql = if v2 { &*V2 } else { &*V1 };
-        if self.last.is_some_and(|(_, _, old)| !std::ptr::eq(old, sql)) {
+        };
+        let legacy_key = self.db.to_string_lossy().into_owned();
+        let (sql, key) = match layout {
+            Layout::Legacy => (&*V1, legacy_key.clone()),
+            Layout::Migrating => (&*V2, format!("{legacy_key}#migrating")),
+            Layout::Migrated => (&*V2, format!("{legacy_key}#v2")),
+        };
+        if self
+            .last
+            .as_ref()
+            .is_some_and(|(_, _, _, old)| !std::ptr::eq(*old, sql))
+        {
             self.roots.clear();
         }
         self.live = live(conn, &procs, sql)?;
+        let cursor = offsets.get(&key).map(|c| c.offset);
         // The cursor is a `time_updated` watermark in ms, not a byte offset,
         // so the collector's "bytes read" figure is meaningless for OpenCode.
-        let watermark = cursor.map_or(since_ms - 1, |c| c as i64);
+        let watermark = match cursor {
+            Some(c) => c as i64,
+            None if layout == Layout::Migrated => {
+                replay_from(conn, offsets.get(&legacy_key).map(|c| c.offset), since_ms)?
+            }
+            None => since_ms - 1,
+        };
         let rows: Vec<Msg> = conn
             .prepare_cached(&sql.messages)?
             .query_map(params![watermark, MAX_ROWS as i64], Msg::from_row)?
@@ -214,7 +241,7 @@ impl OpenCodeAdapter {
             };
             next = Some(wm as u64);
             batch.files.push(FileCursor {
-                path: key,
+                path: key.clone(),
                 offset: wm as u64,
                 identity: None,
             });
@@ -281,9 +308,82 @@ impl OpenCodeAdapter {
             .events
             .sort_by(|a, b| (a.ts_ms, &a.event_id).cmp(&(b.ts_ms, &b.event_id)));
         // Cut off by the cap: the rest is unread although the store is unchanged.
-        self.last = (!batch.more).then_some((stamp, next, sql));
+        self.last = (!batch.more).then_some((stamp, key, next, sql));
         Ok(())
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Layout {
+    /// `session`, `message` and `part` only.
+    Legacy,
+    /// OpenCode 2.x is copying legacy sessions into its own tables, one at a
+    /// time and keeping their original times.
+    Migrating,
+    Migrated,
+}
+
+/// None for a database without tables. Some v1 installations already have
+/// session_message, so only session_v2 identifies the new layout. Migration
+/// is complete when OpenCode says so or there is no legacy session table.
+fn layout(conn: &Connection) -> rusqlite::Result<Option<Layout>> {
+    let (empty, v2, legacy, kv): (bool, bool, bool, bool) = conn
+        .prepare_cached(
+            "SELECT count(*) = 0, count(*) FILTER (WHERE name = 'session_v2') > 0,
+                count(*) FILTER (WHERE name = 'session') > 0, count(*) FILTER (WHERE name = 'kv') > 0
+             FROM sqlite_schema WHERE type = 'table'",
+        )?
+        .query_row([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+    if empty {
+        return Ok(None);
+    }
+    if !v2 {
+        return Ok(Some(Layout::Legacy));
+    }
+    let done = !legacy
+        || kv
+            && conn
+                .prepare_cached(
+                    "SELECT CASE WHEN json_valid(value)
+                        THEN json_extract(value, '$.phase') = 'completed' END
+                     FROM kv WHERE key = 'migration.v1-v2'",
+                )?
+                .query_row([], |r| r.get::<_, Option<bool>>(0))
+                .optional()?
+                .flatten()
+                .unwrap_or(false);
+    Ok(Some(if done {
+        Layout::Migrated
+    } else {
+        Layout::Migrating
+    }))
+}
+
+/// Where the first read of a migrated store starts. Migration copies legacy
+/// rows late with their old times, so a cursor that moved on in the meantime
+/// would skip them: replay from the legacy cursor instead (re-read responses
+/// keep their IDs, so nothing counts twice). A legacy cursor past every
+/// legacy row was moved by new-layout reads before this rule existed, and its
+/// gap is unknown: replay everything.
+fn replay_from(conn: &Connection, legacy: Option<u64>, since_ms: i64) -> rusqlite::Result<i64> {
+    let Some(legacy) = legacy else {
+        return Ok(since_ms - 1);
+    };
+    let has_messages: bool = conn
+        .prepare_cached(
+            "SELECT count(*) > 0 FROM sqlite_schema WHERE type = 'table' AND name = 'message'",
+        )?
+        .query_row([], |r| r.get(0))?;
+    let newest: Option<i64> = if has_messages {
+        conn.prepare_cached("SELECT max(time_updated) FROM message")?
+            .query_row([], |r| r.get(0))?
+    } else {
+        None
+    };
+    Ok(match newest {
+        Some(n) if legacy as i64 > n => -1,
+        _ => legacy as i64,
+    })
 }
 
 fn db_from(xdg: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {

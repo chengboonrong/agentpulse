@@ -646,11 +646,25 @@ sessions. The original layout was verified against OpenCode 1.19.3. The adapter
 retries an empty store on the next poll. When `session_v2` exists it uses the
 [OpenCode 2.6.7 layout](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/session/sql.ts)
 with `session_v2`, `session_message` and `session_part` in place of the three tables
-below. It reads the role from `type` and model ID from `$.model.id`. Some legacy
-stores already have `session_message`, so that table alone cannot identify the layout.
-Mixed stores use only the newer tables. Previously indexed history is retained.
-In that layout a compaction is its own `compaction` message, not an assistant one, so its
-tokens and cost are not counted yet.
+below. It reads the role from `type` and model ID from `$.model.id`, only when that
+is text. Some legacy stores already have `session_message`, so that table alone cannot
+identify the layout. Mixed stores use only the newer tables. Previously indexed history
+is retained.
+- **Migration.** OpenCode copies legacy sessions into the new tables one at a time,
+  keeping their IDs and times, and records `{"phase":"completed"}` under
+  `migration.v1-v2` in `kv` when done (no legacy `session` table also counts as done).
+  While it runs, the new tables are read with their own cursor and the legacy cursor
+  stays where it was. The first read after completion uses a third cursor that starts
+  at the legacy one, so sessions copied late are read; re-read responses keep their
+  IDs and are not counted twice. A legacy cursor newer than every legacy message was
+  moved by an earlier build that read the new tables under it; the store is then read
+  from the start.
+- **Forks.** A fork (`fork_session_id` set) starts with copies of its parent's settled
+  messages under new IDs and with the original times. Messages created no later than
+  the fork itself are skipped, so only the fork's own requests count.
+- **Compaction** is its own `compaction` message, not an assistant one, so its tokens
+  and cost are not counted yet. A running one (`status` `running`) counts as an
+  unfinished response for Busy.
 
 ### Source and privacy
 - One SQLite database in WAL mode, opened read-only (250 ms busy timeout, reopened after an

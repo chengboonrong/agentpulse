@@ -195,11 +195,210 @@ fn incomplete_store_still_reports_an_error() {
 // Relevant columns from the v2.6.7 bootstrap schema. Upgraded databases may
 // also contain all three legacy tables, and some v1 stores have session_message.
 const SCHEMA_V2: &str = "
-CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, directory text,
-  time_created integer, time_updated integer);
+CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, fork_session_id text,
+  directory text, time_created integer, time_updated integer);
 CREATE TABLE session_message (id text PRIMARY KEY, session_id text, type text,
   time_created integer, time_updated integer, data text);
-CREATE TABLE session_part (session_id text, time_updated integer);";
+CREATE TABLE session_part (session_id text, time_updated integer);
+CREATE TABLE kv (key text PRIMARY KEY, value text NOT NULL, time_created integer,
+  time_updated integer);";
+
+impl Fixture {
+    fn v2_session(&self, id: &str, parent: Option<&str>, fork: Option<&str>, created: i64) {
+        self.conn
+            .execute(
+                "INSERT INTO session_v2 (id, parent_id, fork_session_id, directory, time_created,
+                   time_updated) VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+                params![id, parent, fork, DIR, created],
+            )
+            .unwrap();
+    }
+
+    fn v2_message(&self, id: &str, sid: &str, kind: &str, time: i64, data: &Value) {
+        self.conn
+            .execute(
+                "INSERT INTO session_message VALUES (?1, ?2, ?3, ?4, ?4, ?5)",
+                params![id, sid, kind, time, data.to_string()],
+            )
+            .unwrap();
+    }
+
+    fn migration(&self, phase: &str) {
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO kv VALUES ('migration.v1-v2', ?1, 0, 0)",
+                [json!({ "phase": phase }).to_string()],
+            )
+            .unwrap();
+    }
+}
+
+/// A settled v2 assistant response with `n` input tokens.
+fn v2_assistant(model: Value, completed: i64, n: u64, cost: f64) -> Value {
+    json!({"model": {"id": model}, "time": {"completed": completed}, "content": [MARKER],
+           "tokens": {"input": n, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}},
+           "cost": cost})
+}
+
+fn events(b: &PollBatch) -> Vec<(&str, u64)> {
+    b.events
+        .iter()
+        .map(|e| (e.event_id.as_str(), e.usage.total()))
+        .collect()
+}
+
+#[test]
+fn fork_counts_its_own_requests_not_the_copied_history() {
+    let f = Fixture::with_schema(SCHEMA_V2);
+    f.v2_session(S1, None, None, T);
+    f.v2_message(
+        "m1",
+        S1,
+        "assistant",
+        T + 1,
+        &v2_assistant(json!("v2"), T + 1, 20, 0.5),
+    );
+    // OpenCode copies settled history under new IDs with the original times.
+    f.v2_session(S2, None, Some(S1), T + 10);
+    f.v2_message(
+        "evt_1",
+        S2,
+        "assistant",
+        T + 1,
+        &v2_assistant(json!("v2"), T + 1, 20, 0.5),
+    );
+    f.v2_message(
+        "m2",
+        S2,
+        "assistant",
+        T + 20,
+        &v2_assistant(json!("v2"), T + 20, 5, 0.1),
+    );
+    let b = f.adapter().poll(&HashMap::new(), 0).unwrap();
+    assert_eq!(events(&b), [("m1", 20), ("m2", 5)]);
+    assert_eq!(delta(&b, S2).timestamps_ms, [T + 20, T + 20]);
+}
+
+#[test]
+fn rows_migrated_after_a_poll_are_still_counted() {
+    let f = Fixture::with_schema(SCHEMA);
+    f.session(S1, None, DIR, T - 100, T - 50);
+    let old = |c| assistant("v1", Some(c), [7, 0, 0, 0, 0], None);
+    f.message("msg_a", S1, T - 50, T - 50, old(T - 50));
+    let b = f.adapter().poll(&HashMap::new(), 0).unwrap();
+    assert_eq!(events(&b), [("msg_a", 7)]);
+    let mut saved = offsets(&b);
+    // Written while AgentPulse was not running, then OpenCode 2.6.7 starts.
+    f.message("msg_b", S1, T, T, old(T));
+    f.conn.execute_batch(SCHEMA_V2).unwrap();
+    f.migration("sessions");
+    f.v2_session(S2, None, None, T + 90);
+    f.v2_message(
+        "m_new",
+        S2,
+        "assistant",
+        T + 100,
+        &v2_assistant(json!("v2"), T + 100, 3, 0.0),
+    );
+    let b = f.adapter().poll(&saved, 0).unwrap();
+    assert_eq!(events(&b), [("m_new", 3)]);
+    saved.extend(offsets(&b));
+    // The migration copies the older session later, keeping its times and IDs.
+    f.v2_session(S1, None, None, T - 100);
+    for (id, t) in [("msg_a", T - 50), ("msg_b", T)] {
+        f.v2_message(
+            id,
+            S1,
+            "assistant",
+            t,
+            &v2_assistant(json!("v1"), t, 7, 0.0),
+        );
+    }
+    f.migration("completed");
+    // A restart: a new adapter with the saved cursors.
+    let b = f.adapter().poll(&saved, 0).unwrap();
+    assert_eq!(events(&b), [("msg_b", 7), ("m_new", 3)]);
+}
+
+#[test]
+fn a_cursor_moved_by_new_layout_reads_replays_the_migrated_store() {
+    let f = Fixture::with_schema(&format!("{SCHEMA}{SCHEMA_V2}"));
+    f.session(S1, None, DIR, T, T);
+    f.message(
+        "msg_b",
+        S1,
+        T,
+        T,
+        assistant("v1", Some(T), [7, 0, 0, 0, 0], None),
+    );
+    f.migration("completed");
+    f.v2_session(S1, None, None, T);
+    f.v2_message(
+        "msg_b",
+        S1,
+        "assistant",
+        T,
+        &v2_assistant(json!("v1"), T, 7, 0.0),
+    );
+    f.v2_message(
+        "m_new",
+        S1,
+        "assistant",
+        T + 100,
+        &v2_assistant(json!("v2"), T + 100, 3, 0.0),
+    );
+    // An earlier build kept the new layout's watermark under the legacy key.
+    let key = f.db.to_string_lossy().into_owned();
+    let saved = HashMap::from([(
+        key.clone(),
+        FileCursor {
+            path: key,
+            offset: (T + 100) as u64,
+            identity: None,
+        },
+    )]);
+    let b = f.adapter().poll(&saved, 0).unwrap();
+    assert_eq!(events(&b), [("msg_b", 7), ("m_new", 3)]);
+}
+
+#[test]
+fn a_model_id_that_is_not_text_is_ignored() {
+    let f = Fixture::with_schema(SCHEMA_V2);
+    f.v2_session(S1, None, None, T);
+    let data = v2_assistant(json!({"name": MARKER}), T + 1, 4, 0.0);
+    f.v2_message("m1", S1, "assistant", T + 1, &data);
+    let b = f.adapter().poll(&HashMap::new(), 0).unwrap();
+    assert_eq!(
+        (b.events[0].model.as_str(), b.events[0].usage.total()),
+        ("", 4)
+    );
+    assert_eq!(delta(&b, S1).model, None);
+    assert!(!format!("{b:?}").contains(MARKER));
+}
+
+#[test]
+fn a_running_compaction_is_busy() {
+    let f = Fixture::with_schema(SCHEMA_V2);
+    let now = now_ms();
+    f.v2_session(S1, None, None, now - 5_000);
+    f.v2_message(
+        "m1",
+        S1,
+        "assistant",
+        now - 4_000,
+        &v2_assistant(json!("v2"), now - 4_000, 4, 0.0),
+    );
+    let running = json!({"status": "running", "reason": "auto", "summary": MARKER});
+    f.v2_message("c1", S1, "compaction", now - 1_000, &running);
+    f.run(11, now - 10_000, DIR);
+    let mut a = f.adapter();
+    a.poll(&HashMap::new(), 0).unwrap();
+    assert_eq!(a.live_sessions().unwrap()[0].state, LiveState::Busy);
+    let done = json!({"status": "completed", "reason": "auto", "summary": MARKER});
+    f.v2_message("c2", S1, "compaction", now, &done);
+    a.poll(&HashMap::new(), 0).unwrap();
+    assert_eq!(a.live_sessions().unwrap()[0].state, LiveState::Idle);
+}
 
 #[test]
 fn v2_reads_fresh_and_upgraded_stores() {
@@ -208,7 +407,8 @@ fn v2_reads_fresh_and_upgraded_stores() {
         let now = now_ms();
         f.conn
             .execute(
-                "INSERT INTO session_v2 VALUES (?1, NULL, ?2, ?3, ?3), (?4, ?1, ?2, ?3, ?3)",
+                "INSERT INTO session_v2 (id, parent_id, directory, time_created, time_updated)
+                 VALUES (?1, NULL, ?2, ?3, ?3), (?4, ?1, ?2, ?3, ?3)",
                 params![S1, DIR, T, KID],
             )
             .unwrap();
