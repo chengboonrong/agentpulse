@@ -1,9 +1,10 @@
 # Architecture
 
 AgentPulse watches AI coding agents running on this Mac. It reads the files the agents
-already write, measures their processes, and shows the result in a native window. Its only
-network call is the update check (see [telemetry-spec.md](telemetry-spec.md#network)), and it
-stores no conversation content.
+already write, measures their processes, and shows the result in a native window. On its own
+it makes one network call, the update check. Clicking **Check quota** runs the Antigravity
+CLI, which contacts Google, and a paired phone uses the relay (see
+[telemetry-spec.md](telemetry-spec.md#network)). It stores no conversation content.
 
 ## Data flow
 

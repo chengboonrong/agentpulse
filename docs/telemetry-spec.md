@@ -446,8 +446,11 @@ in memory on the Mac. An absent reset time stays unknown.
   ends when the check finishes. It never applies to background collection
   or other providers. These are release checks, not runtime memory controls.
 - Measure the first and repeated live checks. Verify that memory stabilizes
-  after warm-up and that no check-owned helper remains two seconds after a
-  successful check, failure, timeout or quit.
+  after warm-up and that no helper in the check's process group remains two
+  seconds after a successful check, failure, timeout or quit. A helper that
+  moves to its own session or process group (`setsid`, `setpgid`) is out of
+  reach: AgentPulse signals only the check's group and its unreaped leader,
+  never a process it cannot tie to the check, so such a helper can outlive it.
 
 ## GitHub Copilot CLI
 
@@ -822,10 +825,11 @@ already found. Nothing is downloaded or installed by itself: a newer release sho
 
 [Antigravity CLI quota](#antigravity-cli-quota) makes no request of its own. Only clicking
 **Check quota** runs the installed `agy --version` and `agy usage --json` (working folder `/`,
-auto-update turned off, stdin and stderr on /dev/null, stdout capped at 64 KiB, 3 s and 15 s timeouts, its
-process group killed afterwards). The CLI contacts Google with its own sign-in; AgentPulse
-reads none of its credentials or files, logs none of its output and keeps only each group's
-name, window, remaining fraction and reset time, in memory.
+auto-update turned off, stdin and stderr on /dev/null, stdout capped at 64 KiB, 3 s and 15 s
+timeouts, its process group killed afterwards). The CLI contacts Google with its own sign-in
+and may start helpers configured for it. AgentPulse reads none of the CLI's credentials or
+files and logs none of its output. It parses the reply in memory and keeps only each group's
+name, window, remaining fraction and reset time.
 
 Clicking "Install Update" (the notice or Settings) or the menu's "Update Available" item loads
 Sparkle 2, which is not started before that click; for a release GitHub marks as a

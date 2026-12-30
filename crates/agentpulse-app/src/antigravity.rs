@@ -46,10 +46,20 @@ pub fn initial() -> Quota {
 fn executable() -> Option<PathBuf> {
     // Finder's PATH usually omits both Homebrew and the CLI installer.
     let local = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/agy"));
-    local
-        .into_iter()
-        .chain(["/opt/homebrew/bin/agy", "/usr/local/bin/agy"].map(PathBuf::from))
-        .find(|p| p.is_absolute() && p.is_file())
+    first_executable(
+        local
+            .into_iter()
+            .chain(["/opt/homebrew/bin/agy", "/usr/local/bin/agy"].map(PathBuf::from)),
+    )
+}
+
+fn first_executable(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    paths.into_iter().find(|p| {
+        p.is_absolute()
+            && std::fs::metadata(p)
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
 }
 
 pub fn refresh(cancel: async_channel::Receiver<()>) -> Option<Reading> {
@@ -170,7 +180,9 @@ fn parse(bytes: &[u8]) -> Option<Vec<Balance>> {
             let Some(fraction) = bucket["remaining_fraction"].as_f64() else {
                 continue;
             };
-            if bucket["disabled"] == true || !(0.0..=1.0).contains(&fraction) {
+            // Absent or false only: any other value is not a balance to show.
+            let enabled = matches!(bucket["disabled"], Value::Null | Value::Bool(false));
+            if !enabled || !(0.0..=1.0).contains(&fraction) {
                 continue;
             }
             let reset_s = match &bucket["reset_time"] {
@@ -214,7 +226,9 @@ mod tests {
             {"name":"Gemini Models","buckets":[
                 {"window":"weekly","remaining_fraction":0.75,"reset_time":"2026-12-29T10:50:07Z"},
                 {"window":"5h","remaining_fraction":0},
-                {"window":"weekly","disabled":true,"remaining_fraction":1}]},
+                {"window":"weekly","disabled":true,"remaining_fraction":1},
+                {"window":"weekly","disabled":"true","remaining_fraction":0.75},
+                {"window":"5h","disabled":false,"remaining_fraction":0.25}]},
             {"name":"Claude and GPT models","buckets":[
                 {"window":"5h","remaining_fraction":1},
                 {"window":"weekly"},{"window":"5h","remaining_fraction":1.2},
@@ -222,20 +236,29 @@ mod tests {
         ]}}}"#,
         )
         .unwrap();
-        assert_eq!(balances.len(), 3);
+        assert_eq!(balances.len(), 4);
         assert_eq!(balances[0].minutes, 10_080);
         assert_eq!(balances[0].remaining_percent, 75.);
         assert_eq!(balances[0].reset_s, Some(1798541407));
         assert_eq!(balances[1].remaining_percent, 0.);
-        assert_eq!(balances[2].group, "Claude and GPT models");
-        assert_eq!(balances[2].minutes, 300);
-        assert_eq!(balances[2].remaining_percent, 100.);
-        assert_eq!(balances[2].reset_s, None);
+        assert_eq!(balances[2].remaining_percent, 25.);
+        assert_eq!(balances[3].group, "Claude and GPT models");
+        assert_eq!(balances[3].minutes, 300);
+        assert_eq!(balances[3].remaining_percent, 100.);
+        assert_eq!(balances[3].reset_s, None);
         assert!(parse(br#"{"status":"ERROR"}"#).is_none());
         assert!(
             parse(br#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[]}}}"#)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_file_that_cannot_run_does_not_hide_a_later_install() {
+        // /etc/hosts is a regular file without execute permission.
+        let found = first_executable(["/etc/hosts", "/bin/sh"].map(PathBuf::from));
+        assert_eq!(found, Some(PathBuf::from("/bin/sh")));
+        assert_eq!(first_executable([PathBuf::from("/etc/hosts")]), None);
     }
 
     #[test]

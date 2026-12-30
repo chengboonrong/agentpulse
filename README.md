@@ -273,8 +273,9 @@ and weekly balances by model group and any reset times Google reports. This appe
 when AgentPulse starts with `agy` in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`.
 Use Antigravity CLI 1.5.22 or later with a Google account.
 
-Only that click runs [`agy usage --json`](https://antigravity.google/docs/cli/commands/usage/).
-The CLI contacts Google using its own sign-in. AgentPulse keeps the reading in memory
+Only that click runs `agy --version` and then [`agy usage --json`](https://antigravity.google/docs/cli/commands/usage/).
+The CLI contacts Google using its own sign-in and may start helpers configured for it.
+AgentPulse keeps the reading in memory
 on this Mac until the next check or quit. Check again after a reset or account switch.
 These balances belong to Antigravity. Gemini CLI and Claude Code have separate limits.
 
