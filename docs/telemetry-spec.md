@@ -428,6 +428,27 @@ are added to the price table.
 - As with Qwen, a directory swapped to a symlink between its check and opening can
   still be followed.
 
+## Antigravity CLI quota
+
+**Usage → Antigravity CLI → Check quota** asks the installed CLI for the
+remaining fraction and reset time of each five-hour and weekly model group.
+Only a user action can start a check, and only one check runs at a time.
+The CLI handles sign-in and can start configured helpers. The reading stays
+in memory on the Mac. An absent reset time stays unknown.
+
+### Mac release checks
+
+- Include all assets in the 25 MiB installed size limit. Measure combined
+  resident memory (RSS) for AgentPulse and its subprocesses. The idle limit
+  is 150 MiB and the normal peak limit is 250 MiB.
+- Only while an explicit Antigravity quota check is running, the combined
+  peak limit is **425 MiB**, including `agy` and its helpers. The exception
+  ends when the check finishes. It never applies to background collection
+  or other providers. These are release checks, not runtime memory controls.
+- Measure the first and repeated live checks. Verify that memory stabilizes
+  after warm-up and that no check-owned helper remains two seconds after a
+  successful check, failure, timeout or quit.
+
 ## GitHub Copilot CLI
 
 AgentPulse shows **shutdown history only**. A recent shutdown is already Completed

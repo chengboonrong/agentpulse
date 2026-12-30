@@ -16,8 +16,10 @@ use gpui::{
 use super::{
     AppView, CONTENT_PAD, Theme, Tooltip, axis_max, card, heading, secondary, section_label, sp, ty,
 };
+use crate::antigravity::Quota;
 use crate::collector::{Day, Key, Snapshot, USAGE_DAYS, UsageCharts};
 use crate::format::{self, DASH};
+use crate::hub::Hub;
 use gpui::{FontWeight, ScrollHandle, WeakEntity};
 
 fn notes_gap(notes: Vec<Div>) -> impl Iterator<Item = Div> {
@@ -215,6 +217,8 @@ pub(super) fn usage(
     notes: Vec<Div>,
     t: Theme,
     scroll: &ScrollHandle,
+    hub: &Hub,
+    entity: &gpui::Entity<Hub>,
 ) -> impl IntoElement {
     let page = scroll_page("usage", scroll)
         .child(
@@ -231,7 +235,10 @@ pub(super) fn usage(
                 )),
         )
         .children(notes_gap(notes))
-        .child(today_tokens(s, t).mt(px(sp::L)));
+        .child(today_tokens(s, t).mt(px(sp::L)))
+        .when(!matches!(hub.antigravity, Quota::NotInstalled), |d| {
+            d.child(antigravity_quota(hub, entity, t).mt(px(sp::L)))
+        });
     match &s.usage {
         None => page.child(secondary(rust_i18n::t!("usage.indexed").as_ref(), t).mt(px(sp::GROUP))),
         Some(u) => page
@@ -851,6 +858,67 @@ fn timeline(u: &UsageCharts, now: i64, t: Theme) -> Div {
 }
 
 // ------------------------------------------------------------- plan limits
+
+/// Quota is per model group and may be available without any tracked sessions.
+fn antigravity_quota(hub: &Hub, entity: &gpui::Entity<Hub>, t: Theme) -> Div {
+    let now = crate::hub::now_ms();
+    let mut panel = card(t)
+        .gap(px(sp::S))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(px(sp::S))
+                .child(section_label("Antigravity CLI", t))
+                .child(if matches!(hub.antigravity, Quota::Checking(_)) {
+                    secondary(&rust_i18n::t!("settings.checking"), t).into_any_element()
+                } else {
+                    super::settings::button("agy-refresh", &rust_i18n::t!("usage.check_quota"), t)
+                        .on_click(super::settings::on_hub(entity, Hub::refresh_quota))
+                        .into_any_element()
+                }),
+        )
+        .child(secondary(&rust_i18n::t!("usage.agy_notice"), t));
+    if matches!(hub.antigravity, Quota::Failed) {
+        return panel.child(secondary(&rust_i18n::t!("usage.agy_failed"), t));
+    }
+    if let Quota::Loaded(reading) = &hub.antigravity {
+        for b in &reading.balances {
+            let value = if b.reset_s.is_some_and(|s| s <= now / 1000) {
+                rust_i18n::t!("menubar.out_of_date").to_string()
+            } else {
+                let mut text = rust_i18n::t!(
+                    "usage.remaining",
+                    percent = format::percent(b.remaining_percent, 1)
+                )
+                .to_string();
+                if let Some(at) = b.reset_s {
+                    text += &format!(
+                        " · {}",
+                        rust_i18n::t!("usage.resets", time = format::reset_label(at, now))
+                    );
+                }
+                text
+            };
+            panel = panel.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_between()
+                    .gap(px(sp::XS))
+                    .child(format!("{} · {}", b.group, window_name(Some(b.minutes))))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(value)),
+            );
+        }
+        panel = panel.child(secondary(
+            &rust_i18n::t!("usage.as_of", time = format::start_time(reading.at_ms, now)),
+            t,
+        ));
+    }
+    panel
+}
 
 /// "weekly", "5-hour", "daily": the window as people name it.
 pub(super) fn window_name(minutes: Option<u64>) -> String {

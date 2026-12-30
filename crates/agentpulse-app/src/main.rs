@@ -1,5 +1,6 @@
 rust_i18n::i18n!("locales", fallback = "en");
 
+mod antigravity;
 mod cleanup;
 mod collector;
 mod desktop_strip;

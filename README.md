@@ -263,6 +263,18 @@ cargo test --workspace
 | Log level | `AGENTPULSE_LOG=debug` |
 | Cat coats | Under **Appearance → Agent cats**, pick an agent, coat and eye colour. Choices are saved to `settings.json` |
 
+### Antigravity CLI quota
+
+In **Usage → Antigravity CLI**, click **Check quota** to see the remaining five-hour
+and weekly balances by model group and any reset times Google reports. This appears
+when AgentPulse starts with `agy` in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`.
+Use Antigravity CLI 1.5.22 or later with a Google account.
+
+Only that click runs [`agy usage --json`](https://antigravity.google/docs/cli/commands/usage/).
+The CLI contacts Google using its own sign-in. AgentPulse keeps the reading in memory
+on this Mac until the next check or quit. Check again after a reset or account switch.
+These balances belong to Antigravity. Gemini CLI and Claude Code have separate limits.
+
 ### Claude Code plan limits
 
 Claude Code writes its 5-hour and weekly plan usage nowhere on disk. It hands it only to a
