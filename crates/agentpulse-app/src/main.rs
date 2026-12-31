@@ -36,7 +36,32 @@ use tracing_subscriber::filter::LevelFilter;
 
 const USAGE: &str = "usage: agentpulse [--dump | --bench]";
 
-fn main() -> anyhow::Result<()> {
+// Keep the cause for classification, but never render SQL, private values or
+// an anyhow backtrace for a localized startup error, even in a debug shell.
+#[derive(Debug)]
+struct LaunchMessage(String);
+
+impl std::fmt::Display for LaunchMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(err) => {
+            if let Some(message) = err.downcast_ref::<LaunchMessage>() {
+                eprintln!("{message}");
+            } else {
+                eprintln!("Error: {err:?}");
+            }
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> anyhow::Result<()> {
     localization::initialize();
     let level = std::env::var("AGENTPULSE_LOG")
         .ok()
@@ -72,9 +97,48 @@ fn data_dir() -> anyhow::Result<PathBuf> {
     Ok(PathBuf::from(home).join("Library/Application Support/AgentPulse"))
 }
 
-fn open_collector() -> anyhow::Result<Collector> {
+fn startup_error(err: anyhow::Error, message: String, interactive: bool) -> anyhow::Error {
+    if interactive {
+        agentpulse_platform_macos::startup_alert(&message, &rust_i18n::t!("common.quit"));
+    }
+    err.context(LaunchMessage(message))
+}
+
+fn after_upgrade(
+    err: anyhow::Error,
+    backup: Option<&std::path::Path>,
+    interactive: bool,
+) -> anyhow::Error {
+    use agentpulse_storage::{BackupReceipt, OpenIssue};
+    let Some(path) = backup else {
+        return err;
+    };
+    let err = err.context(BackupReceipt::Upgraded(path.to_owned()));
+    let message = match OpenIssue::classify(&err) {
+        OpenIssue::Busy | OpenIssue::Space | OpenIssue::Invalid | OpenIssue::Access => {
+            localization::history_error(&err, path)
+        }
+        _ => format!(
+            "{} {}",
+            rust_i18n::t!("backup.startup"),
+            localization::backup_saved(path)
+        ),
+    };
+    startup_error(err, message, interactive)
+}
+
+fn open_collector(interactive: bool) -> anyhow::Result<(Collector, Option<PathBuf>)> {
     let dir = data_dir()?;
-    let store = Store::open(&dir.join("agentpulse.db"))?;
+    let (store, backup) = Store::open_with_backup(&dir.join("agentpulse.db")).map_err(|err| {
+        let message = localization::history_error(&err, &dir);
+        startup_error(err, message, interactive)
+    })?;
+    let collector = prepare_collector(store, &dir)
+        .map_err(|err| after_upgrade(err, backup.as_deref(), interactive))?;
+    Ok((collector, backup))
+}
+
+fn prepare_collector(store: Store, dir: &std::path::Path) -> anyhow::Result<Collector> {
     let mut errors = Vec::new();
     let prices = PriceBook::load(&dir.join("pricing.toml")).unwrap_or_else(|e| {
         tracing::warn!(error = %format!("{e:#}"), "using built-in prices");
@@ -123,6 +187,14 @@ fn open_collector() -> anyhow::Result<Collector> {
     Ok(collector)
 }
 
+fn cli_collector() -> anyhow::Result<Collector> {
+    let (collector, backup) = open_collector(false)?;
+    if let Some(path) = backup {
+        eprintln!("{}", localization::backup_saved(&path));
+    }
+    Ok(collector)
+}
+
 fn gui(options: ui::Options) -> anyhow::Result<()> {
     // A screenshot run never signals or notifies, and no clock reaches a warning or an
     // end. It still writes to the database: it records agents' children and sets
@@ -145,8 +217,9 @@ fn gui(options: ui::Options) -> anyhow::Result<()> {
     let settings = settings::Settings::load(&dir);
     let widgets = widget_export::WidgetExporter::detect(settings.clone());
     let phones = phones::PhoneLink::spawn(&dir, settings.clone())?;
+    let (collector, backup) = open_collector(!inert)?;
     collector::spawn(
-        open_collector()?,
+        collector,
         tx,
         command_rx,
         settings.clone(),
@@ -154,13 +227,15 @@ fn gui(options: ui::Options) -> anyhow::Result<()> {
         Some(phones.clone()),
         host,
         cleanup,
-    )?;
-    ui::run(rx, command_tx, options, settings, phones);
+    )
+    .map_err(|err| after_upgrade(err.into(), backup.as_deref(), !inert))?;
+    let backup = backup.as_deref().map(localization::backup_saved);
+    ui::run(rx, command_tx, options, settings, phones, backup);
     Ok(())
 }
 
 fn dump() -> anyhow::Result<()> {
-    let mut c = open_collector()?;
+    let mut c = cli_collector()?;
     let start = Instant::now();
     while c.tick().indexing {}
     let took = start.elapsed();
@@ -215,7 +290,7 @@ impl Host for InertHost {
 }
 
 fn bench() -> anyhow::Result<()> {
-    let mut c = open_collector()?;
+    let mut c = cli_collector()?;
     while c.tick().indexing {}
     const TICKS: u32 = 20;
     // Clean-up runs as in the app, but no clock starts and nothing is signalled or notified.

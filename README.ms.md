@@ -169,28 +169,69 @@ setempat kepada skema 7. Sejarah dan caj yang direkodkan dikekalkan.
 **Naik taraf ini tidak boleh dibatalkan. AgentPulse 0.0.19 dan versi terdahulu
 tidak boleh membuka pangkalan data yang telah dinaik taraf.**
 
+Pada kali pertama dibuka, termasuk melalui `--dump` atau `--bench`, AgentPulse
+menyimpan sandaran peribadi yang lengkap di sebelah `agentpulse.db` sebelum
+menaik taraf pangkalan data lama. Angka 6 dalam `agentpulse-schema-6-<id>.db`
+ialah versi skema sebelum naik taraf. Sediakan ruang tambahan kira-kira sebesar
+pangkalan data serta ruang untuk fail sementara. Setiap sandaran yang siap kekal
+sehingga anda memadamnya. Jika naik taraf terganggu, mungkin ada salinan
+tambahan. Jika sandaran gagal, selesaikan masalah yang dipaparkan dan buka
+semula AgentPulse. Pemasangan baharu tidak menghasilkan sandaran.
+Sesiapa yang boleh menulis dalam folder ini boleh mengubah sejarah dan
+sandarannya, jadi folder peribadi lebih selamat.
+
+Jika folder dikongsi atau disegerakkan, tutup semua salinan pada **setiap Mac**
+dan tunggu penyegerakan selesai sebelum menaik taraf atau memulihkan data.
+Kunci SQLite tidak meliputi salinan yang disegerakkan. Jika folder atau
+pangkalan data ialah pautan, gunakan lokasi dan nama sebenar pangkalan data
+serta fail iringannya dalam semua langkah. Jika nama fail sasaran terakhir ialah
+`history`, gantikan `agentpulse.db` dengan `history` dalam langkah di bawah,
+termasuk nama seperti `history-wal` dan semasa pemulihan. Semak konflik fail
+di setiap pautan dahulu. Elakkan pautan keras.
+
+Jika pangkalan data tiada atau kosong tetapi fail pemulihan masih ada, simpan
+semua fail. Tutup semua salinan AgentPulse dan pulihkan pangkalan data asal
+bersama fail iringan yang sepadan sebelum membuka semula aplikasi. Jangan
+gabungkan fail jika anda tidak pasti fail itu sepadan.
+
+Pada exFAT dan FAT32, AgentPulse tidak dapat menyimpan sandaran peribadi tanpa
+risiko menimpa fail. Tutup semua salinan dan salin seluruh folder data termasuk
+pangkalan data sebenar serta fail iringannya ke folder APFS peribadi setempat.
+Semak salinan dan tetapkan AgentPulse supaya menggunakannya sebelum dibuka
+semula. Simpan fail asal.
+
 1. Sebelum mengemas kini, pilih **Keluar AgentPulse** pada bar menu. Menutup
    tetingkap sahaja membiarkan aplikasi terus berjalan. Hentikan juga semua
    salinan AgentPulse yang dijalankan melalui baris perintah.
 2. Dalam Finder, pilih **Pergi → Pergi ke Folder** dan masukkan
    `~/Library/Application Support/AgentPulse`. Jika anda menetapkan
    `AGENTPULSE_DATA_DIR`, buka direktori itu.
-3. Buat folder peribadi baharu di luar direktori data. Salin `agentpulse.db`
+3. **Sandaran manual (pilihan).** Buat folder peribadi baharu di luar direktori data. Salin `agentpulse.db`
    ke dalamnya bersama `agentpulse.db-wal`, `agentpulse.db-shm` dan
    `agentpulse.db-journal` jika fail tersebut wujud.
    Sebelum mengemas kini, bandingkan nama dan saiz setiap fail salinan dengan fail asal.
 
-Untuk kembali ke versi terdahulu, hentikan semua salinan AgentPulse sekali lagi.
-Pindahkan pangkalan data yang telah dinaik taraf bersama semua fail iringannya
-ke **folder lain** untuk disimpan. Salin semula seluruh set sandaran sebelum
-kemas kini ke direktori data. Kemudian pasang semula dan buka versi yang
-digunakan semasa sandaran dibuat. Jangan campurkan fail daripada sandaran
-yang berlainan. Sejarah akan kembali ke waktu sandaran dibuat. Rekod aktiviti
-selepas itu mungkin hilang.
+Untuk kembali ke versi terdahulu, hentikan semua salinan AgentPulse dan biarkan
+aplikasi tertutup. Pindahkan `agentpulse.db` yang dinaik taraf bersama semua
+fail iringan di atas ke **folder lain**. Untuk sandaran automatik, salin hanya
+fail sandaran pilihan anda ke direktori data dan namakan salinan itu
+`agentpulse.db`. Simpan sandaran asal. Untuk sandaran manual, salin semula
+keseluruhan set dengan nama fail asal. Jangan campurkan set sandaran.
+Pasang semula dan buka versi yang digunakan sebelum naik taraf. Rekod
+selepas waktu sandaran mungkin hilang.
 
 Untuk sandaran 0.0.19, muat turun DMG atau ZIP daripada
 [keluaran AgentPulse 0.0.19](https://github.com/chengboonrong/agentpulse/releases/tag/v0.0.19).
 Skrip pemasangan dan Homebrew Cask tidak membenarkan anda memilih versi lama.
+
+**Selepas gangguan**, tutup semua salinan dan tunggu penyegerakan selesai.
+Dalam Finder, tekan **Command-Shift-.** untuk memaparkan item tersembunyi.
+Setelah memastikan sejarah masih ada, padam hanya folder sementara
+`.agentpulse-<id>.tmp` yang ditinggalkan di sebelahnya, termasuk `copy.db` dan
+fail iringannya. Versi pratonton lama mungkin meninggalkan fail dengan nama
+sementara yang sama serta akhiran `-journal`, `-wal` atau `-shm`. ID terdiri
+daripada 24 aksara perenambelasan. Jangan padam pangkalan data aktif, fail
+iringannya atau sandaran lengkap `agentpulse-schema-…`. Jika ragu, simpan fail.
 
 ### Memulihkan anggaran kos yang tiada
 

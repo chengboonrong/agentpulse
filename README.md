@@ -205,26 +205,62 @@ The first launch of this build upgrades the local database to schema 7. It keeps
 your history and existing prices. **The upgrade is one-way. AgentPulse 0.0.19
 and older cannot open the upgraded database.**
 
+On first open, including `--dump` or `--bench`, AgentPulse saves a private,
+standalone backup next to `agentpulse.db` before upgrading an older database.
+For example, `agentpulse-schema-6-<id>.db` contains the schema number **before**
+the upgrade. Allow roughly another database’s worth of space plus room for
+temporary files. Each completed copy stays until you delete it. An interrupted
+upgrade can leave an extra copy. If the backup fails, fix the reported problem
+and reopen AgentPulse. A fresh install needs no backup.
+Anyone who can write to the folder can change both your history and its backup,
+so a private folder is safer.
+
+If you share or sync the folder, quit every copy on **every Mac** and wait for
+sync to finish before upgrading or restoring. SQLite locks do not coordinate
+separate synced copies. For a linked folder or database, work beside the actual
+database, using its real name and matching companions throughout these steps.
+For example, if the final target is `history`, replace `agentpulse.db` with
+`history` below, including in names like `history-wal` and when restoring.
+Check for conflicts beside each link first. Do not use hard links.
+
+If the database is missing or empty but recovery files remain, keep every file.
+With all copies closed, restore the original database and its matching files
+together before reopening. Never guess which database a journal belongs to.
+
+On exFAT and FAT32, AgentPulse cannot publish a private backup without risking
+replacement. With all copies closed, copy the complete data folder, including
+the actual database and its companions, to a private local APFS folder. Check
+the copy and point AgentPulse at it before reopening. Keep the original.
+
 1. Before updating, choose **Quit AgentPulse** from the menu bar. Closing the
    window leaves the app running. Stop any command-line copies too.
 2. In Finder, choose **Go → Go to Folder** and enter
    `~/Library/Application Support/AgentPulse`. If you set `AGENTPULSE_DATA_DIR`,
    use that directory instead.
-3. Copy `agentpulse.db` and any accompanying `agentpulse.db-wal`,
+3. **Optional manual backup.** Copy `agentpulse.db` and any accompanying `agentpulse.db-wal`,
    `agentpulse.db-shm` and `agentpulse.db-journal` files together to a new,
    private folder outside the data directory. Before updating, compare the
    file names and sizes in the backup with the originals.
 
-To return to your previous version, quit all copies again. Move the upgraded
-database and all its companion files together to a **different** folder for
-safekeeping. Copy the complete pre-update set back into the data directory,
-then reinstall and open the version that made that backup. Do not mix files
-from different backups. Restoring returns your history to the time of the
-backup. Later activity may be lost.
+To roll back, quit **all** copies again and keep them closed. Move the upgraded
+`agentpulse.db` and all its companion files listed above together to a **different**
+folder. For an automatic backup, copy just the chosen backup into the data
+directory as `agentpulse.db`, leaving the backup intact. For a manual backup,
+copy the entire saved set back with its original names. Never mix sets.
+Reinstall and open the version used before the upgrade. Activity after the
+backup may be lost.
 
 For a 0.0.19 backup, download the DMG or ZIP from the
 [AgentPulse 0.0.19 release](https://github.com/chengboonrong/agentpulse/releases/tag/v0.0.19).
 The install script and Homebrew cask don’t let you select an older version.
+
+**After an interruption**, quit all copies again and wait for sync. In Finder,
+press **Command-Shift-.** to show hidden items. Only after confirming you have
+your history, remove abandoned `.agentpulse-<id>.tmp` staging folders beside it
+(including `copy.db` and its companions). Earlier previews may leave a file with
+that same temporary name and suffixes `-journal`, `-wal` or `-shm`. The ID is 24
+hexadecimal characters. Leave the live database, its companions and finished
+`agentpulse-schema-…` backups alone. If unsure, keep the files.
 
 ### Recovering missing prices
 

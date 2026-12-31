@@ -221,6 +221,68 @@ cleared `ingest_files`, so an existing install re-reads its recent transcripts o
 cost records it had already passed (usage upserts are idempotent; about 0.1 s). The recorded
 cost is upserted only by a record with a later as-of time, so re-reading changes nothing.
 
+### Backups before schema 7
+
+GUI startup (including screenshots), `--dump` and `--bench` synchronously open the
+same store before the collector thread starts. A new, empty database and a
+current database need no backup. For an older database, reserve the writer with
+`BEGIN IMMEDIATE` and recheck the version. A separate SQLite reader takes a
+snapshot including committed WAL frames. The online backup API cannot use the
+connection already in a write transaction as its reader.
+
+Before opening SQLite, follow at most 40 database links, resolving the parent
+directory at each step. Stop if any link has its own `-wal`, `-shm` or `-journal`.
+Only the final, recognizable history may have companions. Use its name and
+directory for the reader, writer, SQLite companions and backup. Refuse hard
+links and unsafe companion entries. A missing main file with a WAL or rollback
+journal, or a zero-byte main file with a nonempty WAL or rollback journal,
+must stop before SQLite can discard recovery data. Keep the complete set for
+offline repair. A lone shared-memory index contains no history.
+Check for SQLite read-only fallback and restrict the owned source's mode before
+copying. Stage the copy and its SQLite sidecars in a
+private temporary directory beside the database. On macOS, clear inherited
+access rules on the staging directory and copy before writing. Close it in DELETE
+mode, reopen it alone and check its size, old version, table and column names and
+`quick_check`. This check skips uniqueness and index-to-table comparisons.
+On macOS, flush the file, rename it exclusively to `agentpulse-schema-<old>-<id>.db`
+and flush the directories. Confirm that the published file is the same private,
+standalone file that passed validation. Only then apply every pending migration
+and update `user_version` in the reserved transaction. SQLite may recover journals
+and maintain sidecars during open. Switching to WAL before the copy could change
+the source, and SQLite cannot switch inside the transaction. Request WAL after
+commit and use NORMAL only with confirmed WAL. If contention keeps the database
+in rollback mode, use EXTRA and request WAL again on the next open.
+
+Allow space for roughly one database plus temporary files. A failed backup stops
+the upgrade. Reopen after fixing the problem to retry. Each finished copy stays
+until manually deleted. A crash before commit may leave a complete backup or an
+unpublished temporary file. A retry takes a fresh snapshot because an older
+app may have written new data. Use local storage with SQLite locks and durable
+exclusive rename support. Anyone who can write to the folder can change both
+the history and its backup, so a private folder is safer. The Overview and CLI show
+the saved path locally on the upgrading launch.
+
+SQLite locks do not span synced replicas. Before upgrading, restoring or
+cleaning up, quit all copies on every Mac sharing or syncing the folder and
+wait for sync to finish. On the tested macOS exFAT and FAT32 volumes, setting
+the private ACL and exclusive rename both failed with ENOTSUP. Keep the
+original and copy the whole offline set to private local APFS storage first.
+
+After confirming the history is intact, show hidden entries in Finder with
+Command-Shift-. and remove only abandoned `.agentpulse-<id>.tmp` staging
+directories, including their `copy.db` and companions. The ID is 24 hex digits.
+Earlier previews used that temporary filename directly with possible
+`-journal`, `-wal` and `-shm` suffixes. Never remove the live database set or
+finished backups during cleanup. No launch scans for or reuses old stages.
+
+For an optional manual copy and offline restore, [follow the upgrade steps](../README.md#before-upgrading-from-0019-or-earlier).
+Quit every GUI and CLI copy first. A manual backup includes the database and all
+existing `-wal`, `-shm` and `-journal` files. To restore, move that entire live set
+aside, then copy just the chosen automatic backup under the original database
+name (normally `agentpulse.db`) or restore one complete manual set. For links, use
+the final target’s directory, name and matching companions throughout. Reopen
+with the original version. Later activity may be lost.
+
 Not stored: prompts, responses, tool inputs or outputs, file contents, API keys. The parser
 does not deserialize those fields at all.
 

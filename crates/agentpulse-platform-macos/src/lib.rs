@@ -55,3 +55,22 @@ pub fn preferred_locale() -> String {
         .map(|locale| locale.to_string())
         .unwrap_or_else(|| "en".into())
 }
+
+/// The store opens before GPUI has a window or an event loop.
+pub fn startup_alert(message: &str, quit: &str) {
+    use objc2_app_kit::{NSAlert, NSApplication, NSApplicationActivationPolicy};
+    use objc2_foundation::NSString;
+    let main = MainThreadMarker::new().expect("startup is on the main thread");
+    let app = NSApplication::sharedApplication(main);
+    // GPUI normally finishes AppKit launch. This early exit needs its own
+    // accessible application and event routing for the modal Quit button.
+    app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    app.finishLaunching();
+    let alert = NSAlert::new(main);
+    alert.setMessageText(&NSString::from_str("AgentPulse"));
+    alert.setInformativeText(&NSString::from_str(message));
+    alert.addButtonWithTitle(&NSString::from_str(quit));
+    app.activate();
+    alert.window().makeKeyAndOrderFront(None);
+    alert.runModal();
+}

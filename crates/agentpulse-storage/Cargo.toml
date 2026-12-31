@@ -8,7 +8,7 @@ license.workspace = true
 [dependencies]
 agentpulse-core.workspace = true
 anyhow.workspace = true
-rusqlite.workspace = true
+rusqlite = { workspace = true, features = ["backup"] }
 serde.workspace = true
 
 [dev-dependencies]
