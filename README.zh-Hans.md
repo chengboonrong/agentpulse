@@ -162,7 +162,7 @@ AgentPulse 需要搭载 Apple 芯片的 Mac，并运行 macOS 14 或更高版本
 
 1. 更新前，从菜单栏选择 **退出 AgentPulse**。仅关闭窗口时，应用仍会在后台运行。也请停止所有从命令行启动的 AgentPulse 进程。
 2. 在“访达”中选择 **前往 → 前往文件夹**，输入 `~/Library/Application Support/AgentPulse`。如果设置了 `AGENTPULSE_DATA_DIR`，请打开该目录。
-3. 在数据目录之外新建一个仅自己可访问的文件夹。将 `agentpulse.db` 和所有现存的配套文件（`agentpulse.db-wal`、`agentpulse.db-shm`、`agentpulse.db-journal`）一起复制进去，核对备份后再更新。
+3. 在数据目录之外新建一个仅自己可访问的文件夹。将 `agentpulse.db` 和所有现存的配套文件（`agentpulse.db-wal`、`agentpulse.db-shm`、`agentpulse.db-journal`）一起复制进去。更新前，逐一核对备份文件的名称和大小是否与原件一致。
 
 要回退到之前的版本，请再次退出所有 AgentPulse 进程。将升级后的数据库和全部配套文件一起移到**另一个文件夹**中妥善保管。
 将更新前备份的整套文件复制回数据目录，然后重新安装并打开备份时使用的版本。请勿混用不同备份中的文件。恢复后，历史记录会回到备份时的状态，之后的活动记录可能会丢失。
@@ -172,9 +172,13 @@ AgentPulse 需要搭载 Apple 芯片的 Mac，并运行 macOS 14 或更高版本
 ### 补算缺失的费用
 
 启动时，AgentPulse 会尝试补算缺失的费用，保留已记录的金额，包括零。较早的 Claude Code 和 Codex 响应需要在之前跟踪的会话日志中找到匹配记录。
-数据库锁可能导致补算停止，已保存的数据不会丢失。本次运行期间不会自动重试。锁解除后，请退出并重新打开 AgentPulse。如果无法访问某个智能体的文件夹，请先恢复访问权限。详见[已知限制](docs/telemetry-spec.md#known-pricing-and-recovery-limits)。
+数据库锁可能导致补算停止，已保存的数据不会丢失。本次运行期间不会自动重试。锁解除后，请退出并重新打开 AgentPulse。
+AgentPulse 可能会跳过无法访问的子文件夹而不显示提示。请先恢复文件夹的访问权限，再重新打开应用。详见[已知限制](docs/telemetry-spec.md#known-pricing-and-recovery-limits)。
 
-数据目录中的自定义 `pricing.toml` 会替换整张内置价格表。0.0.19 的价格表缺少 Claude Opus 5.6、Claude Sonnet 5.6、GPT-6.2 Sol、GPT-6.2 Astra 和 GPT-6.3 Astra。
+数据目录中的自定义 `pricing.toml` 会替换整张内置价格表。首次启动前，请检查文件内容。文件有效时，缺少的费率不会自动补齐。
+文件无效时，AgentPulse 会报错并使用内置费率。之后修正文件也不会改变补算时已保存的估算金额。
+
+0.0.19 的价格表缺少 Claude Opus 5.6、Claude Sonnet 5.6、GPT-6.2 Sol、GPT-6.2 Astra 和 GPT-6.3 Astra。
 请从[内置价格表](crates/agentpulse-cost/pricing.toml)复制每个缺失模型的完整 `[[model]]` 条目，包括其 `[model.long_context]` 部分（如有）。
 对于已有的 GPT 模型，请在模型条目及其长上下文部分（如有）分别添加对应的 `cache_write_30m` 费率。缺少适用费率时，含缓存写入的 Codex 响应仍无法计价。保存后，请退出并重新打开 AgentPulse。
 
@@ -237,7 +241,7 @@ cargo test --workspace
 | Grok CLI 目录 | `GROK_HOME`，默认为 `~/.grok` |
 | Qwen Code 目录 | `QWEN_RUNTIME_DIR`，默认为 `~/.qwen` |
 | Gemini CLI 目录 | `GEMINI_CLI_HOME` 下的 `.gemini`，默认路径为 `~/.gemini` |
-| 价格表 | 在数据目录中放入 `pricing.toml` 即可替换内置价格表。编辑后，请退出并重新打开 AgentPulse。格式参见 [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
+| 价格表 | 数据目录中有效的 `pricing.toml` 会替换整张[内置价格表](crates/agentpulse-cost/pricing.toml)。文件无效时会使用内置费率，之后修正文件也不会改变补算时已保存的估算金额。编辑后，请退出并重新打开 AgentPulse。 |
 | 动画开关 | `AGENTPULSE_ANIMATION=on` 或 `off` 可覆盖“播放动画”设置。要在菜单栏和触控栏播放动画，还需开启“让菜单栏猫咪动起来”。macOS 开启“减少动态效果”后，所有猫咪动画都会停止。 |
 | 动画速度 | 在“设置”中调整。可用 `AGENTPULSE_ANIMATION_SPEED=1.5` 覆盖应用设置，取值范围为 0.25 至 3 |
 | 日志级别 | `AGENTPULSE_LOG=debug` |

@@ -103,7 +103,10 @@ Session totals are sums over rows, never running counters.
 At startup the app loads the [embedded rates](../crates/agentpulse-cost/pricing.toml)
 or a complete replacement from `pricing.toml` in the data directory (by default
 `~/Library/Application Support/AgentPulse`). If loading the custom table fails,
-the app reports the error and uses the embedded rates.
+the app reports the error and uses the embedded rates. Correcting the file later
+does not change estimates saved during recovery. A valid table never draws
+missing rates from the embedded table.
+
 Ingestion prefers an agent's recorded charge. Otherwise it estimates each
 response at the applicable model and tier rates. Missing prices are stored as
 SQL `NULL`, distinct from a known zero.
@@ -119,7 +122,8 @@ new rate without rereading the transcript.
 
 Recovery commits in batches. A database error such as a lock stops both passes
 for that run. Committed work survives. A folder discovery error stops replay
-only for the affected provider. Resolve the lock or restore folder access, then
+only for the affected provider. Discovery may skip an unreadable subfolder
+without a message in the app. Resolve the lock or restore folder access, then
 quit and reopen the app to retry. See [pricing and recovery limits](telemetry-spec.md#known-pricing-and-recovery-limits).
 
 ### Process sampling uses libproc directly, not sysinfo

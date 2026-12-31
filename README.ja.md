@@ -121,7 +121,7 @@ AgentPulse には Apple シリコン搭載 Mac と macOS 14 以降が必要で�
 
 1. 更新前にメニューバーから **AgentPulse を終了** を選びます。ウィンドウを閉じてもアプリは動作し続けます。コマンドラインから起動した AgentPulse もすべて終了してください。
 2. Finder で **移動 → フォルダへ移動** を選び、`~/Library/Application Support/AgentPulse` を入力します。`AGENTPULSE_DATA_DIR` を設定している場合は、そのディレクトリを開きます。
-3. データディレクトリの外に、自分だけがアクセスできる新しいフォルダを作ります。`agentpulse.db` と、存在するすべての関連ファイル（`agentpulse.db-wal`、`agentpulse.db-shm`、`agentpulse.db-journal`）をまとめてコピーし、更新前にコピーを確認してください。
+3. データディレクトリの外に、自分だけがアクセスできる新しいフォルダを作ります。`agentpulse.db` と、存在するすべての関連ファイル（`agentpulse.db-wal`、`agentpulse.db-shm`、`agentpulse.db-journal`）をまとめてコピーします。更新前に、コピー元とコピー先で各ファイルの名前とサイズが一致することを確認してください。
 
 以前のバージョンに戻すには、再度すべての AgentPulse を終了します。更新後のデータベースと関連ファイル一式を**別のフォルダ**に移して保管します。
 更新前にバックアップした一式をデータディレクトリにコピーして戻し、バックアップ時に使っていたバージョンを再インストールして起動します。
@@ -132,11 +132,14 @@ AgentPulse には Apple シリコン搭載 Mac と macOS 14 以降が必要で�
 
 ### 未計算の料金を補うには
 
-起動時に、ゼロを含む保存済みの金額は変えずに、未計算の料金を推定します。古い Claude Code と Codex の応答には、追跡済みのログ内に一致する記録が必要です。
+起動時に、ゼロを含む保存済みの金額は変えずに、未計算の料金について推定を試みます。古い Claude Code と Codex の応答には、追跡済みのログ内に一致する記録が必要です。
 データベースのロックで処理が止まっても保存済みのデータは失われません。そのままでは自動的に再試行されないため、ロックが解除されたら AgentPulse を終了して起動し直してください。
-エージェントのフォルダにアクセスできない場合は、先にアクセス権を復旧してください。[既知の制限](docs/telemetry-spec.md#known-pricing-and-recovery-limits)もご覧ください。
+アクセスできないサブフォルダは、メッセージが表示されないままスキップされることがあります。起動し直す前にフォルダへのアクセス権を復旧してください。[既知の制限](docs/telemetry-spec.md#known-pricing-and-recovery-limits)もご覧ください。
 
-データディレクトリのカスタム `pricing.toml` は組み込み価格表全体を置き換えます。0.0.19 の価格表には Claude Opus 5.6、Claude Sonnet 5.6、GPT-6.2 Sol、GPT-6.2 Astra、GPT-6.3 Astra がありません。
+データディレクトリのカスタム `pricing.toml` は組み込み価格表全体を置き換えます。初回起動前に内容を確認してください。ファイルが有効な場合、不足している単価は補われません。
+ファイルが無効な場合はエラーが表示され、組み込み単価が使われます。後から修正しても、補完時に保存された推定額は変わりません。
+
+0.0.19 の価格表には Claude Opus 5.6、Claude Sonnet 5.6、GPT-6.2 Sol、GPT-6.2 Astra、GPT-6.3 Astra がありません。
 [組み込み価格表](crates/agentpulse-cost/pricing.toml)から、不足している各モデルの `[[model]]` 項目全体を、`[model.long_context]` があればその部分も含めてコピーしてください。
 既存の GPT モデルには、各モデルと、該当する場合は長文用のセクションにも、それぞれ対応する `cache_write_30m` の単価を追加します。
 該当する単価がないと、キャッシュ書き込みを含む Codex の応答の料金は計算されません。保存後、AgentPulse を終了して起動し直してください。
@@ -196,7 +199,7 @@ cargo test --workspace
 | Grok CLI ディレクトリ | `GROK_HOME`（既定：`~/.grok`） |
 | Qwen Code ディレクトリ | `QWEN_RUNTIME_DIR`（既定：`~/.qwen`） |
 | Gemini CLI ディレクトリ | `GEMINI_CLI_HOME` 配下の `.gemini`（既定：`~/.gemini`） |
-| 価格表 | データディレクトリに `pricing.toml` を置くと組み込み価格表を置き換えます。編集後はアプリを終了して起動し直してください。形式：[crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
+| 価格表 | データディレクトリの有効な `pricing.toml` は[組み込み価格表](crates/agentpulse-cost/pricing.toml)全体を置き換えます。無効な場合は組み込み単価が使われ、後から修正しても補完時に保存された推定額は変わりません。編集後はアプリを終了して起動し直してください。 |
 | アニメーションのオン／オフ | `AGENTPULSE_ANIMATION=on` または `off` で「アニメーションを再生」を上書きできます。メニューバーと Touch Bar で動かすには「メニューバーのネコを動かす」もオンにします。macOS の「視差効果を減らす」が有効な場合はすべてのネコが静止します。 |
 | アニメーション速度 | 設定画面で変更。`AGENTPULSE_ANIMATION_SPEED=1.5`（0.25〜3）で上書き可能 |
 | ログレベル | `AGENTPULSE_LOG=debug` |

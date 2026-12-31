@@ -172,13 +172,13 @@ tidak boleh membuka pangkalan data yang telah dinaik taraf.**
 1. Sebelum mengemas kini, pilih **Keluar AgentPulse** pada bar menu. Menutup
    tetingkap sahaja membiarkan aplikasi terus berjalan. Hentikan juga semua
    salinan AgentPulse yang dijalankan melalui baris perintah.
-2. Dalam Finder, pilih **Go → Go to Folder** dan masukkan
+2. Dalam Finder, pilih **Pergi → Pergi ke Folder** dan masukkan
    `~/Library/Application Support/AgentPulse`. Jika anda menetapkan
    `AGENTPULSE_DATA_DIR`, buka direktori itu.
 3. Buat folder peribadi baharu di luar direktori data. Salin `agentpulse.db`
    ke dalamnya bersama `agentpulse.db-wal`, `agentpulse.db-shm` dan
    `agentpulse.db-journal` jika fail tersebut wujud.
-   Semak salinan sebelum mengemas kini.
+   Sebelum mengemas kini, bandingkan nama dan saiz setiap fail salinan dengan fail asal.
 
 Untuk kembali ke versi terdahulu, hentikan semua salinan AgentPulse sekali lagi.
 Pindahkan pangkalan data yang telah dinaik taraf bersama semua fail iringannya
@@ -199,11 +199,18 @@ yang direkodkan, termasuk sifar. Respons lama Claude Code dan Codex memerlukan
 rekod yang sepadan dalam transkrip yang pernah dijejaki. Jika pangkalan data
 dikunci, pemulihan boleh terhenti tanpa kehilangan data yang disimpan. Tiada
 percubaan semula secara automatik dalam sesi itu. Setelah kunci dilepaskan,
-keluar dan buka semula AgentPulse. Jika folder ejen tidak boleh diakses,
-pulihkan akses dahulu. Lihat [batasan yang diketahui](docs/telemetry-spec.md#known-pricing-and-recovery-limits).
+keluar dan buka semula AgentPulse. AgentPulse mungkin melangkau subfolder yang
+tidak boleh diakses tanpa memaparkan mesej. Pulihkan akses folder sebelum
+membuka semula aplikasi. Lihat [batasan yang diketahui](docs/telemetry-spec.md#known-pricing-and-recovery-limits).
 
 Fail `pricing.toml` tersuai dalam direktori data menggantikan seluruh jadual
-terbina dalam. Jadual 0.0.19 tidak menyenaraikan Claude Opus 5.6, Claude Sonnet 5.6,
+terbina dalam. Semak fail sebelum membuka aplikasi buat kali pertama. Jika fail
+itu sah, kadar yang tiada tidak akan ditambah secara automatik. Jika fail
+tidak sah, AgentPulse memaparkan ralat dan menggunakan kadar terbina dalam.
+Membetulkan fail kemudian tidak akan mengubah anggaran yang disimpan semasa
+pemulihan.
+
+Jadual 0.0.19 tidak menyenaraikan Claude Opus 5.6, Claude Sonnet 5.6,
 GPT-6.2 Sol, GPT-6.2 Astra dan GPT-6.3 Astra. Salin entri `[[model]]` lengkap bagi
 setiap model yang tiada, termasuk bahagian `[model.long_context]` jika ada, daripada
 [jadual terbina dalam](crates/agentpulse-cost/pricing.toml). Untuk setiap model GPT
@@ -272,7 +279,7 @@ cargo test --workspace
 | Direktori Grok CLI | `GROK_HOME` (lalai `~/.grok`) |
 | Direktori Qwen Code | `QWEN_RUNTIME_DIR` (lalai `~/.qwen`) |
 | Direktori Gemini CLI | `GEMINI_CLI_HOME`, kemudian `.gemini` (lalai `~/.gemini`) |
-| Harga | Fail `pricing.toml` dalam direktori data menggantikan jadual terbina dalam. Selepas menyuntingnya, keluar dan buka semula AgentPulse. Lihat [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
+| Harga | Fail `pricing.toml` yang sah dalam direktori data menggantikan seluruh [jadual terbina dalam](crates/agentpulse-cost/pricing.toml). Jika fail tidak sah, kadar terbina dalam digunakan. Pembetulan kemudian tidak mengubah anggaran yang disimpan semasa pemulihan. Selepas menyuntingnya, keluar dan buka semula AgentPulse. |
 | Animasi hidup/mati | `AGENTPULSE_ANIMATION=on` atau `off` mengatasi tetapan **Mainkan animasi**. Untuk animasi pada bar menu dan Touch Bar, hidupkan juga **Animasikan kucing di bar menu**. Kurangkan Pergerakan dalam macOS menghentikan semua animasi kucing. |
 | Kelajuan animasi | Skrin Tetapan. `AGENTPULSE_ANIMATION_SPEED=1.5` (0.25 hingga 3) mengatasinya |
 | Tahap log | `AGENTPULSE_LOG=debug` |
