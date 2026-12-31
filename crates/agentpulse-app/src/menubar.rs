@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use agentpulse_animation::{
-    CatAnimator, CatState, Ink, Look, Palette, SprintRunner, Sprite, frames, rasterize,
-    skid_frames, windup_frames,
+    CatAnimator, CatState, Ink, Look, Palette, Sprite, frames, rasterize, skid_frames,
+    windup_frames,
 };
 use agentpulse_core::{AgentSession, Provider, RateLimits, RateWindow, SessionStatus};
 use agentpulse_platform_macos::{
@@ -516,23 +516,11 @@ impl Pose {
         !matches!(self, Pose::Still(_))
     }
 
-    /// A moving Touch Bar can be mid-transition while the menu bar already
-    /// shows the first frame of the target pose.
-    pub fn frame(
-        self,
-        cat: &CatAnimator,
-        runner: SprintRunner,
-        animate: bool,
-    ) -> (&'static Sprite, SprintRunner) {
-        let pose = if animate {
-            self
-        } else {
-            Pose::Still(cat.state())
-        };
-        match pose {
-            Pose::Still(CatState::Sprinting) => (&runner.frames()[0], runner),
-            Pose::Still(s) => (&frames(s)[0], SprintRunner::Cat),
-            _ => cat.sprite_with_runner(runner),
+    /// The sprite to show: the animator's frame while animated, else the first frame of the pose.
+    pub fn sprite(self, cat: &CatAnimator) -> &'static Sprite {
+        match self {
+            Pose::Still(s) => &frames(s)[0],
+            _ => cat.sprite(),
         }
     }
 }
@@ -707,7 +695,7 @@ pub fn status_label(status: SessionStatus) -> String {
 mod tests {
     use std::time::Duration;
 
-    use agentpulse_animation::{Look, Motion};
+    use agentpulse_animation::{Look, Motion, SprintRunner};
     use agentpulse_core::{Provider, Reading, ResourceUsage, TokenUsage};
 
     use super::*;
@@ -1171,89 +1159,6 @@ mod tests {
     }
 
     #[test]
-    fn menu_bar_stays_still_but_follows_sprints() {
-        let motion = Motion {
-            enabled: true,
-            speed: 1.5,
-        };
-        let still = crate::settings::Animation::default().icon_motion(motion, false);
-        let mut cat = CatAnimator::new();
-        cat.set_input(Some(SessionStatus::Active), 0.0, None);
-        cat.tick(Duration::from_millis(200), still);
-        assert_eq!(cat.next_frame_in(still), None);
-        assert_eq!(cat.sprite().rows(), frames(CatState::Running)[0].rows());
-        cat.set_input(Some(SessionStatus::Active), 100.0, None);
-        assert!(cat.next_frame_in(still).is_some());
-        cat.tick(Duration::from_secs(2), still);
-        assert_eq!(cat.sprite().rows(), frames(CatState::Sprinting)[0].rows());
-        assert_eq!(cat.next_frame_in(still), None);
-        cat.set_input(Some(SessionStatus::Waiting), 0.0, None);
-        cat.tick(Duration::ZERO, still);
-        assert_eq!(Pose::of(&cat), Pose::Still(CatState::LookingAround));
-    }
-
-    #[test]
-    fn menu_bar_opt_in_uses_live_speed_and_respects_disabled_motion() {
-        let live = Motion {
-            enabled: true,
-            speed: 0.5,
-        };
-        let disabled = Motion {
-            enabled: false,
-            ..live
-        };
-        let mut animation = crate::settings::Animation::default();
-        let mut cat = CatAnimator::new();
-        cat.set_input(Some(SessionStatus::Active), 0.0, None);
-        animation.menu_bar = true;
-        assert_eq!(animation.icon_motion(disabled, false), disabled);
-        let moving = animation.icon_motion(live, false);
-        assert_eq!(moving, live);
-        cat.tick(Duration::from_millis(400), moving);
-        assert_ne!(cat.sprite().rows(), frames(CatState::Running)[0].rows());
-        animation.menu_bar = false;
-        let still = animation.icon_motion(live, false);
-        cat.tick(Duration::ZERO, still);
-        assert_eq!(cat.sprite().rows(), frames(CatState::Running)[0].rows());
-        assert_eq!(cat.next_frame_in(still), None);
-    }
-
-    #[test]
-    fn menu_bar_skips_touch_bar_transitions() {
-        let animation = crate::settings::Animation::default();
-        let live = Motion {
-            enabled: true,
-            speed: 1.0,
-        };
-        let motion = animation.icon_motion(live, true);
-        assert_eq!(motion, live);
-        let mut cat = CatAnimator::new();
-        cat.set_input(Some(SessionStatus::Active), 100.0, None);
-        for _ in 0..20 {
-            cat.tick(Duration::from_millis(50), motion);
-            if Pose::of(&cat) == Pose::Windup {
-                break;
-            }
-        }
-        let pose = Pose::of(&cat);
-        assert_eq!(pose, Pose::Windup);
-        let dog = SprintRunner::Dog;
-        assert_eq!(
-            pose.frame(&cat, dog, false).0.rows(),
-            dog.frames()[0].rows()
-        );
-        assert_eq!(pose.frame(&cat, dog, true).1, SprintRunner::Cat);
-        cat.set_input(Some(SessionStatus::Idle), 0.0, None);
-        cat.tick(Duration::ZERO, motion);
-        let pose = Pose::of(&cat);
-        assert_eq!(pose, Pose::Skid);
-        assert_eq!(
-            pose.frame(&cat, dog, false).0.rows(),
-            frames(CatState::Sitting)[0].rows()
-        );
-    }
-
-    #[test]
     fn only_moving_poses_animate() {
         let motion = Motion {
             enabled: true,
@@ -1283,7 +1188,7 @@ mod tests {
         assert_eq!(pose, Pose::Still(CatState::Sitting));
         assert!(!pose.animated());
         assert_eq!(
-            pose.frame(&cat, SprintRunner::Cat, true).0.rows(),
+            pose.sprite(&cat).rows(),
             frames(CatState::Sitting)[0].rows()
         );
     }

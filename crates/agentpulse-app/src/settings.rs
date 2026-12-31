@@ -40,7 +40,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
-use agentpulse_animation::{Look, Motion, SprintRunner, find_coat, find_eye};
+use agentpulse_animation::{Look, SprintRunner, find_coat, find_eye};
 use agentpulse_core::Provider;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -119,15 +119,6 @@ pub struct Animation {
 }
 
 impl Animation {
-    /// The menu bar and Touch Bar share one animator. Only advance frames
-    /// when at least one of them needs motion.
-    pub fn icon_motion(self, motion: Motion, has_touch_bar: bool) -> Motion {
-        Motion {
-            enabled: motion.enabled && (self.menu_bar || (has_touch_bar && self.touch_bar)),
-            ..motion
-        }
-    }
-
     pub fn look_for(self, runner: SprintRunner, cat: Look) -> Look {
         runner.look(cat, self.runner_colours.get(runner))
     }

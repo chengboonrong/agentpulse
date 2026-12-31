@@ -215,7 +215,7 @@ cargo test --workspace
 | Qwen Code 目录 | `QWEN_RUNTIME_DIR`，默认为 `~/.qwen` |
 | Gemini CLI 目录 | `GEMINI_CLI_HOME` 下的 `.gemini`，默认路径为 `~/.gemini` |
 | 价格表 | 在数据目录中放入 `pricing.toml` 即可替换内置价格表。格式参见 [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
-| 动画开关 | 在“设置”中调整。设置 `AGENTPULSE_ANIMATION=on` 或 `AGENTPULSE_ANIMATION=off` 可覆盖应用设置。只要 macOS 开启了“减少动态效果”，动画就会停止 |
+| 动画开关 | `AGENTPULSE_ANIMATION=on` 或 `off` 可覆盖“播放动画”设置。要在菜单栏和触控栏播放动画，还需开启“让菜单栏猫咪动起来”。macOS 开启“减少动态效果”后，所有猫咪动画都会停止。 |
 | 动画速度 | 在“设置”中调整。可用 `AGENTPULSE_ANIMATION_SPEED=1.5` 覆盖应用设置，取值范围为 0.25 至 3 |
 | 日志级别 | `AGENTPULSE_LOG=debug` |
 | 猫咪外观 | 在**外观 → 代理猫咪**中选择助手、毛色和眼睛颜色。选择会保存到 `settings.json` |

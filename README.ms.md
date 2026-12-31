@@ -223,7 +223,7 @@ cargo test --workspace
 | Direktori Qwen Code | `QWEN_RUNTIME_DIR` (lalai `~/.qwen`) |
 | Direktori Gemini CLI | `GEMINI_CLI_HOME`, kemudian `.gemini` (lalai `~/.gemini`) |
 | Harga | Letakkan `pricing.toml` dalam direktori data; ia menggantikan jadual terbina dalam. Format: [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
-| Animasi hidup/mati | Skrin Tetapan. `AGENTPULSE_ANIMATION=on` atau `off` mengatasinya; Kurangkan Pergerakan macOS sentiasa menghentikannya |
+| Animasi hidup/mati | `AGENTPULSE_ANIMATION=on` atau `off` mengatasi tetapan **Mainkan animasi**. Untuk animasi pada bar menu dan Touch Bar, hidupkan juga **Animasikan kucing di bar menu**. Kurangkan Pergerakan dalam macOS menghentikan semua animasi kucing. |
 | Kelajuan animasi | Skrin Tetapan. `AGENTPULSE_ANIMATION_SPEED=1.5` (0.25 hingga 3) mengatasinya |
 | Tahap log | `AGENTPULSE_LOG=debug` |
 | Corak bulu kucing | Di bawah **Penampilan → Kucing ejen**, pilih ejen, corak bulu dan warna mata. Pilihan disimpan ke `settings.json` |

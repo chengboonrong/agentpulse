@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use agentpulse_animation::{CatAnimator, Motion, SprintRunner};
+use agentpulse_animation::{CatAnimator, CatState, Motion, SprintRunner};
 use agentpulse_platform_macos::{MenuRow, StatusItem, TouchBarItem, reduce_motion};
 use gpui::{Context, Task, prelude::*};
 
@@ -494,16 +494,8 @@ impl Hub {
         self.refresh_text();
         // Starts a pending wind-up or skid now rather than at the next timer;
         // a still pose ends the timer.
-        self.tick_cat();
-        self.schedule(cx);
+        self.tick_cat(cx);
         cx.notify();
-    }
-
-    fn tick_cat(&mut self) {
-        let dt = self.last_tick.elapsed();
-        self.last_tick = Instant::now();
-        self.cat.tick(dt, self.icon_motion());
-        self.refresh_icon();
     }
 
     /// Pushes the current frame to the status item, which skips unchanged images.
@@ -515,14 +507,14 @@ impl Hub {
         }
         let s = self.snapshot.as_ref();
         let animation = self.settings.animation();
-        let frame = |animate| {
-            let (sprite, runner) = pose.frame(&self.cat, animation.sprint_runner, animate);
-            let palette = runner
-                .colour(animation.runner_colours.get(runner))
-                .map(|colour| colour.look().palette());
-            (sprite, palette)
+        let (sprite, runner) = if pose == Pose::Loop(CatState::Sprinting) {
+            self.cat.sprite_with_runner(animation.sprint_runner)
+        } else {
+            (pose.sprite(&self.cat), SprintRunner::Cat)
         };
-        let (sprite, palette) = frame(animation.menu_bar);
+        let palette = runner
+            .colour(animation.runner_colours.get(runner))
+            .map(|colour| colour.look().palette());
         let stale = menubar::stale(s, self.stopped, now_ms());
         let dot = menubar::waiting(s, self.stopped);
         let icon = menubar::icon(sprite, stale, dot, palette);
@@ -536,12 +528,11 @@ impl Hub {
         if let Some(bar) = &self.touch_bar
             && animation.touch_bar
         {
-            if animation.menu_bar && palette.is_some() {
+            if palette.is_some() {
                 bar.set_icon(&icon.rgba, icon.width, icon.height);
             } else {
-                let (sprite, palette) = frame(true);
-                let touch = menubar::touch_bar_icon(sprite, stale, dot, palette);
-                bar.set_icon(&touch.rgba, touch.width, touch.height);
+                let ginger = menubar::touch_bar_icon(sprite, stale, dot, None);
+                bar.set_icon(&ginger.rgba, ginger.width, ginger.height);
             }
         }
     }
@@ -617,20 +608,33 @@ impl Hub {
         });
     }
 
-    fn icon_motion(&self) -> Motion {
-        self.settings
-            .animation()
-            .icon_motion(self.motion, self.touch_bar.is_some())
+    /// The Touch Bar mirrors the menu bar frame. Showing it never starts animation.
+    /// A still cat may need a tick to cross a sprint threshold.
+    fn tick_icon(
+        cat: &mut CatAnimator,
+        dt: Duration,
+        motion: Motion,
+        animation: settings::Animation,
+    ) -> Option<Duration> {
+        let motion = Motion {
+            enabled: motion.enabled && animation.menu_bar,
+            ..motion
+        };
+        cat.tick(dt, motion);
+        cat.next_frame_in(motion)
     }
 
-    /// The menu bar is always visible, so this timer does not pause with the
-    /// window. Even a still cat may need a tick to cross a sprint threshold.
-    fn schedule(&mut self, cx: &mut Context<Self>) {
+    /// The menu bar stays visible when the dashboard closes.
+    fn tick_cat(&mut self, cx: &mut Context<Self>) {
+        let dt = self.last_tick.elapsed();
+        self.last_tick = Instant::now();
+        let next = Self::tick_icon(&mut self.cat, dt, self.motion, self.settings.animation());
+        self.refresh_icon();
         self.timer = None;
         if !self.pose.animated() {
             return;
         }
-        let Some(next) = self.cat.next_frame_in(self.icon_motion()) else {
+        let Some(next) = next else {
             return;
         };
         // A 16 pt icon needs no more than 5 fps. Ticking with the real elapsed
@@ -639,11 +643,7 @@ impl Hub {
         let wait = next.saturating_sub(self.last_tick.elapsed());
         self.timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
-            this.update(cx, |hub, cx| {
-                hub.tick_cat();
-                hub.schedule(cx);
-            })
-            .ok();
+            this.update(cx, |hub, cx| hub.tick_cat(cx)).ok();
         }));
     }
 }
@@ -687,5 +687,77 @@ pub fn motion(settings: &Settings) -> Motion {
     Motion {
         enabled: enabled.unwrap_or(a.enabled) && !reduce_motion(),
         speed: speed.unwrap_or(a.speed),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agentpulse_animation::frames;
+    use agentpulse_core::SessionStatus;
+
+    #[test]
+    fn menu_bar_with_touch_bar_shown_only_wakes_for_pending_pose_changes() {
+        let animation = settings::Animation::default();
+        assert!(animation.enabled && animation.touch_bar && !animation.menu_bar);
+        let motion = Motion {
+            enabled: animation.enabled,
+            speed: animation.speed,
+        };
+        let tick = |cat: &mut CatAnimator, dt| Hub::tick_icon(cat, dt, motion, animation);
+        let mut cat = CatAnimator::new();
+        cat.set_input(Some(SessionStatus::Active), 0.0, None);
+        assert_eq!(tick(&mut cat, MENU_BAR_FRAME), None);
+        assert_eq!(cat.sprite().rows(), frames(CatState::Running)[0].rows());
+        cat.set_input(Some(SessionStatus::Active), 100.0, None);
+        assert!(tick(&mut cat, Duration::ZERO).is_some());
+        assert_eq!(tick(&mut cat, Duration::from_secs(2)), None);
+        assert_eq!(Pose::of(&cat), Pose::Loop(CatState::Sprinting));
+        let (sprite, runner) = cat.sprite_with_runner(SprintRunner::Dog);
+        assert_eq!(runner, SprintRunner::Dog);
+        assert_eq!(sprite.rows(), runner.frames()[0].rows());
+        cat.set_input(Some(SessionStatus::Waiting), 0.0, None);
+        assert_eq!(tick(&mut cat, Duration::ZERO), None);
+        assert_eq!(Pose::of(&cat), Pose::Still(CatState::LookingAround));
+    }
+
+    #[test]
+    fn menu_bar_opt_in_follows_live_motion_and_stops_immediately() {
+        let live = Motion {
+            enabled: true,
+            speed: 0.5,
+        };
+        let mut animation = settings::Animation {
+            menu_bar: true,
+            ..Default::default()
+        };
+        let mut cat = CatAnimator::new();
+        cat.set_input(Some(SessionStatus::Active), 0.0, None);
+        let mut control = CatAnimator::new();
+        control.set_input(Some(SessionStatus::Active), 0.0, None);
+        let dt = Duration::from_millis(400);
+        for touch_bar in [true, false] {
+            animation.touch_bar = touch_bar;
+            control.tick(dt, live);
+            assert_eq!(
+                Hub::tick_icon(&mut cat, dt, live, animation),
+                control.next_frame_in(live)
+            );
+            assert_eq!(cat.sprite().rows(), control.sprite().rows());
+        }
+        animation.touch_bar = true;
+        let disabled = Motion {
+            enabled: false,
+            ..live
+        };
+        assert_eq!(Hub::tick_icon(&mut cat, dt, disabled, animation), None);
+        assert!(Hub::tick_icon(&mut cat, dt, live, animation).is_some());
+        assert_ne!(cat.sprite().rows(), frames(CatState::Running)[0].rows());
+        animation.menu_bar = false;
+        assert_eq!(
+            Hub::tick_icon(&mut cat, Duration::ZERO, live, animation),
+            None
+        );
+        assert_eq!(cat.sprite().rows(), frames(CatState::Running)[0].rows());
     }
 }

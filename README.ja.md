@@ -170,7 +170,7 @@ cargo test --workspace
 | Qwen Code ディレクトリ | `QWEN_RUNTIME_DIR`（既定：`~/.qwen`） |
 | Gemini CLI ディレクトリ | `GEMINI_CLI_HOME` 配下の `.gemini`（既定：`~/.gemini`） |
 | 価格表 | データディレクトリに `pricing.toml` を置くと組み込み価格表を置き換えます。形式：[crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
-| アニメーションのオン／オフ | 設定画面で変更。`AGENTPULSE_ANIMATION=on` または `off` で上書き可能。macOS の「視差効果を減らす」が有効な場合は常に停止します |
+| アニメーションのオン／オフ | `AGENTPULSE_ANIMATION=on` または `off` で「アニメーションを再生」を上書きできます。メニューバーと Touch Bar で動かすには「メニューバーのネコを動かす」もオンにします。macOS の「視差効果を減らす」が有効な場合はすべてのネコが静止します。 |
 | アニメーション速度 | 設定画面で変更。`AGENTPULSE_ANIMATION_SPEED=1.5`（0.25〜3）で上書き可能 |
 | ログレベル | `AGENTPULSE_LOG=debug` |
 | ネコの毛色 | **外観 → エージェントのネコ**でエージェント、毛色、目の色を選択。設定は `settings.json` に保存されます |
