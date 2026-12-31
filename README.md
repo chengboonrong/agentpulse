@@ -212,7 +212,8 @@ and older cannot open the upgraded database.**
    use that directory instead.
 3. Copy `agentpulse.db` and any accompanying `agentpulse.db-wal`,
    `agentpulse.db-shm` and `agentpulse.db-journal` files together to a new,
-   private folder outside the data directory. Verify the copies before updating.
+   private folder outside the data directory. Before updating, compare the
+   file names and sizes in the backup with the originals.
 
 To return to your previous version, quit all copies again. Move the upgraded
 database and all its companion files together to a **different** folder for
@@ -225,10 +226,28 @@ For a 0.0.19 backup, download the DMG or ZIP from the
 [AgentPulse 0.0.19 release](https://github.com/chengboonrong/agentpulse/releases/tag/v0.0.19).
 The install script and Homebrew cask don’t let you select an older version.
 
-If you use a custom `pricing.toml` from 0.0.19, it replaces the built-in table.
-Add `cache_write_30m` to each applicable GPT model and its `[model.long_context]`
-section, if present. See the [built-in rates](crates/agentpulse-cost/pricing.toml).
-Without the applicable rate, Codex responses with cache writes stay unpriced.
+### Recovering missing prices
+
+At launch, AgentPulse tries to fill in missing estimates without changing known
+charges, including zeroes. Older Claude Code and Codex responses need matching
+records in previously tracked transcripts. A database lock can stop recovery
+without losing saved data. It won't retry automatically during that run. Once
+the lock clears, quit and reopen AgentPulse. AgentPulse may skip an inaccessible
+subfolder without showing a message. Restore folder access before reopening.
+See [known limits](docs/telemetry-spec.md#known-pricing-and-recovery-limits).
+
+A custom `pricing.toml` in the data directory replaces the entire built-in table.
+Check it before the first launch. AgentPulse doesn't fill gaps in a valid file
+with built-in rates. If the file is invalid, AgentPulse reports the error and
+uses built-in rates. Fixing the file later won't change estimates saved during recovery.
+
+The 0.0.19 table lacks Claude Opus 5.6, Claude Sonnet 5.6, GPT-6.2 Sol,
+GPT-6.2 Astra and GPT-6.3 Astra. Copy each missing model's complete `[[model]]` entry,
+including any `[model.long_context]` section, from the
+[built-in table](crates/agentpulse-cost/pricing.toml). For existing GPT entries,
+add the matching `cache_write_30m` rate to both the model and its long-context
+section, if present. Without that rate, Codex responses with cache writes stay
+unpriced. Save the file, then quit and reopen AgentPulse.
 
 ### Homebrew
 
@@ -295,7 +314,7 @@ cargo test --workspace
 | Gemini CLI directory | `GEMINI_CLI_HOME`, then `.gemini` (default `~/.gemini`) |
 | Goose store | `$GOOSE_PATH_ROOT/data/sessions/sessions.db` or `$XDG_DATA_HOME/goose/sessions/sessions.db` (default `~/.local/share/goose/sessions/sessions.db`) |
 | GitHub Copilot CLI directory | `COPILOT_HOME` (default `~/.copilot`) |
-| Prices | Put a `pricing.toml` in the data directory; it replaces the built-in table. Format: [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
+| Prices | A valid `pricing.toml` in the data directory replaces the [built-in table](crates/agentpulse-cost/pricing.toml) entirely. If the file is invalid, AgentPulse uses built-in rates. Later edits won't change estimates saved during recovery. Quit and reopen after editing. |
 | Animation on/off | `AGENTPULSE_ANIMATION=on` or `off` overrides **Play animations**. The menu bar and Touch Bar also require **Animate the menu bar cat**. macOS Reduce Motion stops all cat animation. |
 | Animation speed | The Settings screen. `AGENTPULSE_ANIMATION_SPEED=1.5` (0.25 to 3) overrides it |
 | Log level | `AGENTPULSE_LOG=debug` |

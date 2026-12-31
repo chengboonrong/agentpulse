@@ -784,8 +784,10 @@ Evaluated every collector tick by `agentpulse_core::resolve_status`:
 `cost = Σ bucket_tokens × rate / 1e6`, per response, times 2.0 for fast mode and 1.1 for
 US-only inference. Haiku 5.5 switches to its long-context rates when a request's prompt
 exceeds 100,000 tokens. Rates are first-party API list prices; subscription plans and cloud
-partners bill differently, which is why the figure is labelled an estimate. New responses
-from a model with no price are counted as unpriced and shown as such.
+partners bill differently, which is why the figure is labelled an estimate.
+On Mac, Usage and session detail show how many responses lack prices.
+Overview, Sessions rows, the menu bar, the desktop strip and Mac widgets can
+show a positive subtotal without indicating how many responses it omits.
 
 The table lists the supported tiers. For example, Opus 5.6 supports Fast and
 Sonnet 5.6 does not. On Mac, totals with both priced and unpriced records
@@ -809,14 +811,27 @@ up to 128 cursors at a time. Each tick handles up to 16 files with an 8 MiB
 plain-text budget. A compressed rollout must verify as a unit and is limited to
 32 MiB decoded. Unmatched events stay unpriced.
 
-**Known pricing and recovery limits**
+An event that carries the agent's own charge (Grok's `costUsdTicks`, OpenCode's `cost`) uses that figure
+instead of the price table.
 
+The price table was checked against Claude Code's own `cost-state` records: recomputing a
+recorded Sonnet 5.5 figure gave the same value to seven decimal places.
+
+### Known pricing and recovery limits
+
+- A valid custom `pricing.toml` replaces the whole table, so missing rates stay
+  missing. An invalid file makes the app use built-in rates. Fixing the file
+  later does not change estimates already saved during recovery.
 - If a previously priced response grows and the fuller record has an unknown
   model or tier, AgentPulse keeps the earlier, smaller cost. The response is
   still counted as priced, so totals can be low.
+- A database lock can stop price recovery for all agents for the rest of the
+  run. Saved events and completed batches remain intact. There is no automatic
+  retry during that run. Once the lock clears, quit and reopen AgentPulse.
 - If a folder error stops recovery for one agent, recovery continues for the
-  others. The error message stays visible until you quit and reopen AgentPulse.
-  Only then does the app retry recovery for that agent.
+  others. An inaccessible subfolder may be skipped without a message in the
+  app. Restore access, then quit and reopen AgentPulse to clear any error
+  and retry recovery.
 - A newly discovered path can be marked checked even when it contains old
   unpriced events. A moved rollout or a path forgotten during an upgrade
   from schema 1 can therefore miss replay on later launches.
@@ -825,12 +840,6 @@ plain-text budget. A compressed rollout must verify as a unit and is limited to
 
 See [backup and restore steps](../README.md#before-upgrading-from-0019-or-earlier)
 before opening the one-way schema 7 upgrade.
-
-An event that carries the agent's own charge (Grok's `costUsdTicks`, OpenCode's `cost`) uses that figure
-instead of the price table.
-
-The price table was checked against Claude Code's own `cost-state` records: recomputing a
-recorded Sonnet 5.5 figure gave the same value to seven decimal places.
 
 ## Processes
 
