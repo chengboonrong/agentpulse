@@ -490,7 +490,8 @@ fn read_only_history_cannot_accumulate_backups() {
 fn standalone_check_rejects_wrong_length_and_damaged_index_page() {
     use std::os::unix::fs::FileExt;
     let dir = tempdir().unwrap();
-    let db = dir.path().join("db");
+    // Direct validation bypasses prepare(), which resolves aliases like macOS /var.
+    let db = dir.path().canonicalize().unwrap().join("db");
     let c = legacy(&db, 6);
     let page: i64 = c
         .query_row(
