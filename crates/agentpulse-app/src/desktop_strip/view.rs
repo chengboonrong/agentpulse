@@ -80,6 +80,20 @@ struct Today {
 }
 
 impl Today {
+    // Keep complete totals in one text run, including their original rounding
+    // and truncation. Only mixed amounts need a separate, fixed-width suffix.
+    fn hud_line(&self, boxed: bool, mut text: String) -> (String, Option<String>) {
+        let cost = format::compact_cost(self.cost, self.unpriced);
+        if self.unpriced > 0 {
+            return (text, cost);
+        }
+        if let Some(cost) = cost {
+            text.push_str(if boxed { " " } else { " · " });
+            text.push_str(&cost);
+        }
+        (text, None)
+    }
+
     fn label(&self) -> String {
         format::cost_label_with_title(
             rust_i18n::t!("strip.label").to_string(),
@@ -327,7 +341,7 @@ impl Render for StripView {
         } else {
             pill_text(&cats, tokens)
         };
-        let cost = format::compact_cost(today.cost, today.unpriced);
+        let (text, cost) = today.hud_line(boxed, text);
         let width = hud_width(boxed, &text, cost.as_deref(), today.unpriced, |line| {
             let run = gpui::TextRun {
                 len: line.len(),
@@ -555,13 +569,15 @@ impl StripView {
             .items_center()
             .justify_between()
             .px(px(6.))
-            .child(
+            .child(if let Some(cost) = cost {
                 div()
                     .flex()
                     .min_w_0()
                     .child(div().truncate().min_w_0().child(text))
-                    .children(cost.map(|c| div().flex_none().child(format!(" · {c}")))),
-            )
+                    .child(div().flex_none().child(format!(" · {cost}")))
+            } else {
+                div().overflow_hidden().whitespace_nowrap().child(text)
+            })
             .child(
                 button(
                     "hud-expand",
@@ -585,17 +601,19 @@ impl StripView {
         &self,
         b: Bounds<Pixels>,
         cats: &[Cat],
-        tokens: String,
+        text: String,
         cost: Option<String>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let total = div()
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .px(px(4.))
-            .child(div().min_w_0().truncate().child(tokens))
-            .children(cost.map(|c| div().flex_none().child(format!(" {c}"))));
+        let total = div().flex_1().min_w_0().px(px(4.));
+        let total = if let Some(cost) = cost {
+            total
+                .flex()
+                .child(div().min_w_0().truncate().child(text))
+                .child(div().flex_none().child(format!(" {cost}")))
+        } else {
+            total.truncate().child(text)
+        };
         panel(b)
             .flex()
             .flex_col()
@@ -900,6 +918,40 @@ mod tests {
             today.label(),
             "AgentPulse desktop strip, Est. cost today ≈ $12,892.00, + 1,235 unpriced records excluded"
         );
+    }
+
+    #[test]
+    fn strip_only_splits_mixed_totals() {
+        use agentpulse_core::Reading::{Estimated, Unavailable};
+        for (boxed, text, sep) in [
+            (true, "101B", " "),
+            (false, "0 WORK · 0 WAIT · 101B", " · "),
+        ] {
+            let line = |cost, unpriced| {
+                Today {
+                    tokens: 101_000_000_000,
+                    cost,
+                    unpriced,
+                }
+                .hud_line(boxed, text.into())
+            };
+            for (usd, amount) in [
+                (1_860_000., "≈ $1,860,000.00"),
+                (1.24, "≈ $1.24"),
+                (0., "$0.00"),
+            ] {
+                assert_eq!(
+                    line(Estimated(usd), 0),
+                    (format!("{text}{sep}{amount}"), None)
+                );
+                assert_eq!(
+                    line(Estimated(usd), 1),
+                    (text.into(), Some(format!("{amount} +?")))
+                );
+            }
+            assert_eq!(line(Unavailable, 2), (text.into(), None));
+            assert_eq!(line(Unavailable, 0), (text.into(), None));
+        }
     }
 
     #[test]

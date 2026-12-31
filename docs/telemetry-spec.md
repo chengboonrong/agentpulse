@@ -785,6 +785,7 @@ Evaluated every collector tick by `agentpulse_core::resolve_status`:
 US-only inference. Haiku 5.5 switches to its long-context rates when a request's prompt
 exceeds 100,000 tokens. Rates are first-party API list prices; subscription plans and cloud
 partners bill differently, which is why the figure is labelled an estimate.
+
 The table lists the supported tiers. For example, Opus 5.6 supports Fast and
 Sonnet 5.6 does not.
 
