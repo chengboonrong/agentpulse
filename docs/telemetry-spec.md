@@ -805,14 +805,23 @@ up to 128 cursors at a time. Each tick handles up to 16 files with an 8 MiB
 plain-text budget. A compressed rollout must verify as a unit and is limited to
 32 MiB decoded. Unmatched events stay unpriced.
 
-**Known pricing and recovery limits**
+An event that carries the agent's own charge (Grok's `costUsdTicks`, OpenCode's `cost`) uses that figure
+instead of the price table.
+
+The price table was checked against Claude Code's own `cost-state` records: recomputing a
+recorded Sonnet 5.5 figure gave the same value to seven decimal places.
+
+### Known pricing and recovery limits
 
 - If a previously priced response grows and the fuller record has an unknown
   model or tier, AgentPulse keeps the earlier, smaller cost. The response is
   still counted as priced, so totals can be low.
+- A database lock can stop price recovery for all agents for the rest of the
+  run. Saved events and completed batches remain intact. There is no automatic
+  retry during that run. Once the lock clears, quit and reopen AgentPulse.
 - If a folder error stops recovery for one agent, recovery continues for the
-  others. The error message stays visible until you quit and reopen AgentPulse.
-  Only then does the app retry recovery for that agent.
+  others. Restore folder access, then quit and reopen AgentPulse to clear the
+  error and retry recovery for that agent.
 - A newly discovered path can be marked checked even when it contains old
   unpriced events. A moved rollout or a path forgotten during an upgrade
   from schema 1 can therefore miss replay on later launches.
@@ -821,12 +830,6 @@ plain-text budget. A compressed rollout must verify as a unit and is limited to
 
 See [backup and restore steps](../README.md#before-upgrading-from-0019-or-earlier)
 before opening the one-way schema 7 upgrade.
-
-An event that carries the agent's own charge (Grok's `costUsdTicks`, OpenCode's `cost`) uses that figure
-instead of the price table.
-
-The price table was checked against Claude Code's own `cost-state` records: recomputing a
-recorded Sonnet 5.5 figure gave the same value to seven decimal places.
 
 ## Processes
 

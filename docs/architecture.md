@@ -100,11 +100,27 @@ converge on one row. On conflict the larger usage wins, so order does not matter
 Session totals are sums over rows, never running counters.
 
 ### Prices are data
-`pricing.toml` is embedded as the default and replaced wholesale by
-`~/Library/Application Support/AgentPulse/pricing.toml` when that file exists. Cost is
-computed per response at ingestion (long-context tiers and fast mode are per-request) and
-stored, so later price changes do not rewrite history. A model with no price yields no
-cost; there is no default rate.
+At startup the app loads the [embedded rates](../crates/agentpulse-cost/pricing.toml)
+or a complete replacement from `pricing.toml` in the data directory (by default
+`~/Library/Application Support/AgentPulse`). If loading the custom table fails,
+the app reports the error and uses the embedded rates.
+Ingestion prefers an agent's recorded charge. Otherwise it estimates each
+response at the applicable model and tier rates. Missing prices are stored as
+SQL `NULL`, distinct from a known zero.
+
+On each launch the collector scans through the last event present at startup,
+up to 1,024 rows per tick. It uses the current table and stored request flags to
+fill eligible gaps. Recovery never reprices a known amount, including zero.
+Claude Code and Codex rows from before schema 7 lack those flags. For unpriced
+rows, a second pass reads previously tracked transcripts and requires a match
+on provider, response ID, session, model, timestamp and token counts. It saves
+recovered flags even if the rate is still missing, so a later launch can use a
+new rate without rereading the transcript.
+
+Recovery commits in batches. A database error such as a lock stops both passes
+for that run. Committed work survives. A folder discovery error stops replay
+only for the affected provider. Resolve the lock or restore folder access, then
+quit and reopen the app to retry. See [pricing and recovery limits](telemetry-spec.md#known-pricing-and-recovery-limits).
 
 ### Process sampling uses libproc directly, not sysinfo
 `sysinfo` 0.40 was tried first and dropped. On macOS it leaves a process's CPU reading at
