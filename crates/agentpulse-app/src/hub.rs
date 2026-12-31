@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use agentpulse_animation::{CatAnimator, CatState, Motion, SprintRunner};
+use agentpulse_animation::{CatAnimator, Motion, SprintRunner};
 use agentpulse_platform_macos::{MenuRow, StatusItem, TouchBarItem, reduce_motion};
 use gpui::{Context, Task, prelude::*};
 
@@ -201,6 +201,12 @@ impl Hub {
     /// Turns the stored animation on or off, saves it and applies it at once.
     pub fn toggle_animation(&mut self, cx: &mut Context<Self>) {
         self.settings.update_animation(|a| a.enabled = !a.enabled);
+        self.refresh_motion();
+        self.follow(cx);
+    }
+
+    pub fn toggle_menu_bar_animation(&mut self, cx: &mut Context<Self>) {
+        self.settings.update_animation(|a| a.menu_bar = !a.menu_bar);
         self.refresh_motion();
         self.follow(cx);
     }
@@ -496,7 +502,7 @@ impl Hub {
     fn tick_cat(&mut self) {
         let dt = self.last_tick.elapsed();
         self.last_tick = Instant::now();
-        self.cat.tick(dt, self.motion);
+        self.cat.tick(dt, self.icon_motion());
         self.refresh_icon();
     }
 
@@ -509,14 +515,14 @@ impl Hub {
         }
         let s = self.snapshot.as_ref();
         let animation = self.settings.animation();
-        let (sprite, runner) = if pose == Pose::Loop(CatState::Sprinting) {
-            self.cat.sprite_with_runner(animation.sprint_runner)
-        } else {
-            (pose.sprite(&self.cat), SprintRunner::Cat)
+        let frame = |animate| {
+            let (sprite, runner) = pose.frame(&self.cat, animation.sprint_runner, animate);
+            let palette = runner
+                .colour(animation.runner_colours.get(runner))
+                .map(|colour| colour.look().palette());
+            (sprite, palette)
         };
-        let palette = runner
-            .colour(animation.runner_colours.get(runner))
-            .map(|colour| colour.look().palette());
+        let (sprite, palette) = frame(animation.menu_bar);
         let stale = menubar::stale(s, self.stopped, now_ms());
         let dot = menubar::waiting(s, self.stopped);
         let icon = menubar::icon(sprite, stale, dot, palette);
@@ -530,11 +536,12 @@ impl Hub {
         if let Some(bar) = &self.touch_bar
             && animation.touch_bar
         {
-            if palette.is_some() {
+            if animation.menu_bar && palette.is_some() {
                 bar.set_icon(&icon.rgba, icon.width, icon.height);
             } else {
-                let ginger = menubar::touch_bar_icon(sprite, stale, dot, None);
-                bar.set_icon(&ginger.rgba, ginger.width, ginger.height);
+                let (sprite, palette) = frame(true);
+                let touch = menubar::touch_bar_icon(sprite, stale, dot, palette);
+                bar.set_icon(&touch.rgba, touch.width, touch.height);
             }
         }
     }
@@ -610,15 +617,20 @@ impl Hub {
         });
     }
 
+    fn icon_motion(&self) -> Motion {
+        self.settings
+            .animation()
+            .icon_motion(self.motion, self.touch_bar.is_some())
+    }
+
     /// The menu bar is always visible, so this timer does not pause with the
-    /// window. It runs only while the cat moves; still poses change on new
-    /// snapshots alone.
+    /// window. Even a still cat may need a tick to cross a sprint threshold.
     fn schedule(&mut self, cx: &mut Context<Self>) {
         self.timer = None;
         if !self.pose.animated() {
             return;
         }
-        let Some(next) = self.cat.next_frame_in(self.motion) else {
+        let Some(next) = self.cat.next_frame_in(self.icon_motion()) else {
             return;
         };
         // A 16 pt icon needs no more than 5 fps. Ticking with the real elapsed

@@ -269,6 +269,14 @@ fn animation_card(hub: &Hub, entity: &Entity<Hub>, t: Theme) -> Div {
             on_hub(entity, |h, cx| h.toggle_animation(cx)),
         ))
         .child(switch(
+            "animate-menu-bar",
+            &rust_i18n::t!("settings.animate_menu_bar"),
+            None,
+            a.menu_bar,
+            t,
+            on_hub(entity, |h, cx| h.toggle_menu_bar_animation(cx)),
+        ))
+        .child(switch(
             "touch-bar",
             &rust_i18n::t!("settings.touch_bar"),
             None,

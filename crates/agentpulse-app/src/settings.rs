@@ -4,7 +4,7 @@
 //!
 //! ```json
 //! {"cats": {"claude-code": {"coat": "calico", "eye": "blue"}, "codex": {"coat": "tuxedo", "eye": null}},
-//!  "animation": {"enabled": true, "speed": 1.0, "sprint_runner": "dog", "runner_colours": {"dog": "cream"}, "touch_bar": true},
+//!  "animation": {"enabled": true, "menu_bar": false, "speed": 1.0, "sprint_runner": "dog", "runner_colours": {"dog": "cream"}, "touch_bar": true},
 //!  "updates": {"auto": true, "last_checked_ms": 0, "dismissed": "0.0.5", "notified": ["0.0.5"]},
 //!  "phones": {"relay": "https://relay.example", "direct": true},
 //!  "cleanup": {"warn_after_hours": 3, "clean_after_hours": 24, "auto_clean": true},
@@ -40,7 +40,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
-use agentpulse_animation::{Look, SprintRunner, find_coat, find_eye};
+use agentpulse_animation::{Look, Motion, SprintRunner, find_coat, find_eye};
 use agentpulse_core::Provider;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -109,6 +109,7 @@ impl Looks {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Animation {
     pub enabled: bool,
+    pub menu_bar: bool,
     pub speed: f32,
     #[serde(serialize_with = "runner_id")]
     pub sprint_runner: SprintRunner,
@@ -118,6 +119,15 @@ pub struct Animation {
 }
 
 impl Animation {
+    /// The menu bar and Touch Bar share one animator. Only advance frames
+    /// when at least one of them needs motion.
+    pub fn icon_motion(self, motion: Motion, has_touch_bar: bool) -> Motion {
+        Motion {
+            enabled: motion.enabled && (self.menu_bar || (has_touch_bar && self.touch_bar)),
+            ..motion
+        }
+    }
+
     pub fn look_for(self, runner: SprintRunner, cat: Look) -> Look {
         runner.look(cat, self.runner_colours.get(runner))
     }
@@ -176,6 +186,7 @@ impl Default for Animation {
     fn default() -> Self {
         Animation {
             enabled: true,
+            menu_bar: false,
             speed: 1.0,
             sprint_runner: SprintRunner::Cat,
             runner_colours: RunnerColours::default(),
@@ -372,6 +383,8 @@ fn parse(bytes: &[u8]) -> Option<(Map<String, Value>, State)> {
         looks: cats.map(parse_cats).unwrap_or_default(),
         animation: Animation {
             enabled: field(animation, "animation", "enabled", Value::as_bool).unwrap_or(a.enabled),
+            menu_bar: field(animation, "animation", "menu_bar", Value::as_bool)
+                .unwrap_or(a.menu_bar),
             speed,
             sprint_runner: field(animation, "animation", "sprint_runner", |v| {
                 let id = v.as_str()?;
@@ -933,6 +946,36 @@ mod tests {
                 .get(SprintRunner::Rabbit),
             None
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn menu_bar_defaults_to_still_and_keeps_the_saved_speed() {
+        let dir = temp_dir("menu-bar");
+        let settings = Settings::load(&dir);
+        assert!(!settings.animation().menu_bar);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join(FILE_NAME),
+            r#"{"animation":{"enabled":true,"speed":1.5}}"#,
+        )
+        .unwrap();
+        let settings = Settings::load(&dir);
+        let old = settings.animation();
+        assert_eq!(
+            old,
+            Animation {
+                speed: 1.5,
+                ..Animation::default()
+            }
+        );
+        for menu_bar in [true, false] {
+            settings.update_animation(|a| a.menu_bar = menu_bar);
+            assert_eq!(
+                Settings::load(&dir).animation(),
+                Animation { menu_bar, ..old }
+            );
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 

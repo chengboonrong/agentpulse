@@ -148,7 +148,7 @@ Release checklist:
 4. Check the [Homebrew sync](#homebrew-sync) after publishing. The maintainer’s Mac
    updates both casks using the SHA-256 of the versioned DMG.
 5. Smoke-test from the previous version: open it, Check Now, Install Update, and confirm it
-   relaunches as the new version with the menu-bar cat running.
+   relaunches as the new version with the menu-bar cat visible and tracking activity.
 
 ### Homebrew sync
 

@@ -49,8 +49,11 @@ sessions. The widget views also use sample data.
 
 ### Menu bar
 
-One cat follows overall activity, next to the number of active agents. Each preview shows
-the template image on a light and a dark bar, enlarged 8×.
+Next to the active agent count, the cat changes pose as activity changes. It stays still
+between changes by default, including after an upgrade. Turn on **Settings → Animation →
+Animate the menu bar cat** to play the running and sprinting loops at your saved speed.
+Wind-up and skid appear only with animation on. The previews show each pose on light
+and dark bars, enlarged 8×.
 
 | Sleeping | Sitting | Looking around | Running | Wind-up | Sprinting | Skid |
 |:-:|:-:|:-:|:-:|:-:|:-:|:-:|
