@@ -134,9 +134,13 @@ read the same snapshot, so they cannot disagree.
 ### Menu bar through AppKit, kept cheap
 GPUI has no status item, so `agentpulse-platform-macos` wraps `NSStatusItem`. The cat is a
 template image (macOS tints it for light and dark menu bars) at a fixed width, so nothing in
-the menu bar shifts when its pose changes. A still pose runs no timer. Motion is capped at
-5 frames a second (at 10 a sprinting cat cost the app 3.5 to 3.7% of one core, at 5 it costs
-2.7%), frames are cached images, and menu rows are applied only when the menu opens.
+the menu bar shifts when its pose changes. By default, the menu bar holds the first
+frame of each pose. Setting `animation.menu_bar` to true opts into the current animation
+speed, subject to the global animation setting and Reduce Motion. The Touch Bar mirrors
+the same frame when shown. With animation off, the icon timer runs only while a
+smoothed reading may cross a sprint threshold. Motion is capped at 5 frames a second.
+The [roadmap](roadmap.md) records the original forced-sprint measurements behind this cap.
+Frames are cached images, and menu rows are applied only when the menu opens.
 Most of the remaining per-frame cost is AppKit mirroring the status window.
 
 ### Widgets read a file, not the app

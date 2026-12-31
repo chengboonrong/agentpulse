@@ -487,7 +487,7 @@ fn count(s: &Snapshot, status: SessionStatus) -> usize {
     s.sessions.iter().filter(|x| x.status == status).count()
 }
 
-/// What the icon is doing. Only `Still` poses hold a single frame with no timer.
+/// Which poses can animate when motion is enabled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pose {
     Still(CatState),

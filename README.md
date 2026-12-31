@@ -49,8 +49,12 @@ sessions. The widget views also use sample data.
 
 ### Menu bar
 
-One cat follows overall activity, next to the number of active agents. Each preview shows
-the template image on a light and a dark bar, enlarged 8×.
+Next to the active agent count, the cat changes pose as activity changes. It stays still
+between changes by default, including after an upgrade. Turn on **Settings → Animation →
+Animate the menu bar cat** to play the running and sprinting loops at your saved speed.
+The Touch Bar mirrors the same pose and frame when shown. Wind-up and skid appear
+only with animation on. The previews show each pose on light
+and dark bars, enlarged 8×.
 
 | Sleeping | Sitting | Looking around | Running | Wind-up | Sprinting | Skid |
 |:-:|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -292,7 +296,7 @@ cargo test --workspace
 | Goose store | `$GOOSE_PATH_ROOT/data/sessions/sessions.db` or `$XDG_DATA_HOME/goose/sessions/sessions.db` (default `~/.local/share/goose/sessions/sessions.db`) |
 | GitHub Copilot CLI directory | `COPILOT_HOME` (default `~/.copilot`) |
 | Prices | Put a `pricing.toml` in the data directory; it replaces the built-in table. Format: [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
-| Animation on/off | The Settings screen. `AGENTPULSE_ANIMATION=on` or `off` overrides it; macOS Reduce Motion always stops it |
+| Animation on/off | `AGENTPULSE_ANIMATION=on` or `off` overrides **Play animations**. The menu bar and Touch Bar also require **Animate the menu bar cat**. macOS Reduce Motion stops all cat animation. |
 | Animation speed | The Settings screen. `AGENTPULSE_ANIMATION_SPEED=1.5` (0.25 to 3) overrides it |
 | Log level | `AGENTPULSE_LOG=debug` |
 | Cat coats | Under **Appearance → Agent cats**, pick an agent, coat and eye colour. Choices are saved to `settings.json` |

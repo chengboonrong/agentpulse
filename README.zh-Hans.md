@@ -44,7 +44,7 @@ AgentPulse 是一款原生 macOS 应用，让你一眼看出 Mac 上的 AI 编�
 
 ### 菜单栏
 
-菜单栏显示活跃助手的数量，旁边的猫咪反映整体工作状态。下图将菜单栏图标放大了 8 倍，分别展示浅色和深色背景下的效果。
+菜单栏显示活跃助手的数量，旁边的猫咪会随整体工作状态改变姿势。默认情况下，状态不变时猫咪保持静止，升级后也是如此。启用**设置 → 动画 → 让菜单栏猫咪动起来**后，猫咪会按已保存的速度跑步和冲刺。蓄力和急停只在开启动画时出现。下图将菜单栏图标放大了 8 倍，分别展示浅色和深色背景下的效果。
 
 | 睡觉 | 坐着 | 四处张望 | 跑步 | 蓄力 | 冲刺 | 急停 |
 |:-:|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -215,7 +215,7 @@ cargo test --workspace
 | Qwen Code 目录 | `QWEN_RUNTIME_DIR`，默认为 `~/.qwen` |
 | Gemini CLI 目录 | `GEMINI_CLI_HOME` 下的 `.gemini`，默认路径为 `~/.gemini` |
 | 价格表 | 在数据目录中放入 `pricing.toml` 即可替换内置价格表。格式参见 [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
-| 动画开关 | 在“设置”中调整。设置 `AGENTPULSE_ANIMATION=on` 或 `AGENTPULSE_ANIMATION=off` 可覆盖应用设置。只要 macOS 开启了“减少动态效果”，动画就会停止 |
+| 动画开关 | `AGENTPULSE_ANIMATION=on` 或 `off` 可覆盖“播放动画”设置。要在菜单栏和触控栏播放动画，还需开启“让菜单栏猫咪动起来”。macOS 开启“减少动态效果”后，所有猫咪动画都会停止。 |
 | 动画速度 | 在“设置”中调整。可用 `AGENTPULSE_ANIMATION_SPEED=1.5` 覆盖应用设置，取值范围为 0.25 至 3 |
 | 日志级别 | `AGENTPULSE_LOG=debug` |
 | 猫咪外观 | 在**外观 → 代理猫咪**中选择助手、毛色和眼睛颜色。选择会保存到 `settings.json` |

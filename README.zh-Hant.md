@@ -45,7 +45,7 @@ AI 程式設計代理程式的狀態：Token、預估費用、執行時間、CPU
 
 ### 選單列
 
-選單列會顯示活躍代理程式數量，旁邊的一隻貓咪會反映整體活動狀態。每張預覽圖分別展示淺色與深色選單列上的範本圖示（放大 8 倍）。
+選單列會顯示活躍代理程式數量，旁邊的貓咪會隨整體活動狀態改變姿勢。預設情況下，狀態不變時貓咪會保持靜止，升級後也是如此。開啟**設定 → 動畫 → 讓選單列貓咪動起來**後，貓咪會依照已儲存的速度跑步和衝刺。蓄力和急停只在開啟動畫時出現。每張預覽圖分別展示淺色與深色選單列上的範本圖示（放大 8 倍）。
 
 | 睡覺 | 坐著 | 四處張望 | 跑步 | 蓄力 | 衝刺 | 急停 |
 |:-:|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -171,7 +171,7 @@ cargo test --workspace
 | Qwen Code 目錄 | `QWEN_RUNTIME_DIR`（預設 `~/.qwen`） |
 | Gemini CLI 目錄 | `GEMINI_CLI_HOME` 下的 `.gemini`（預設 `~/.gemini`） |
 | 價格表 | 將 `pricing.toml` 放入資料目錄即可取代內建價格表。格式見 [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
-| 動畫開關 | 在「設定」畫面中調整。`AGENTPULSE_ANIMATION=on` 或 `off` 可覆寫；若 macOS 開啟「減少動態效果」則一律停止動畫 |
+| 動畫開關 | `AGENTPULSE_ANIMATION=on` 或 `off` 可覆寫「播放動畫」設定。若要在選單列和觸控列播放動畫，還需開啟「讓選單列貓咪動起來」。macOS 開啟「減少動態效果」後，所有貓咪動畫都會停止。 |
 | 動畫速度 | 在「設定」畫面中調整。`AGENTPULSE_ANIMATION_SPEED=1.5`（範圍 0.25 至 3）可覆寫 |
 | 紀錄層級 | `AGENTPULSE_LOG=debug` |
 | 貓咪毛色 | 在**外觀 → 代理貓咪**選擇代理程式、毛色與眼睛顏色。設定會儲存到 `settings.json` |
