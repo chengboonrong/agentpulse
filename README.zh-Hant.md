@@ -115,6 +115,33 @@ AI 程式設計代理程式的狀態：Token、預估費用、執行時間、CPU
 
 AgentPulse 需要搭載 Apple 晶片的 Mac，並執行 macOS 14 或以上版本。選擇下列任一方式安裝已公證的發行版本，再從「應用程式」開啟 AgentPulse。
 
+### 從 0.0.19 或更早版本升級之前
+
+首次開啟此版本時，AgentPulse 會將本機資料庫升級至結構版本 7，保留歷史記錄和已記錄的費用。
+**升級後無法還原為舊版結構。AgentPulse 0.0.19 及更早版本無法開啟升級後的資料庫。**
+
+1. 更新前，從選單列選擇 **結束 AgentPulse**。僅關閉視窗時，應用程式仍會在背景執行。也請停止所有從命令列啟動的 AgentPulse 程序。
+2. 在 Finder 中選擇 **前往 → 前往檔案夾**，輸入 `~/Library/Application Support/AgentPulse`。如果設定了 `AGENTPULSE_DATA_DIR`，請開啟該目錄。
+3. 在資料目錄之外新增一個只有自己能存取的檔案夾。將 `agentpulse.db` 和所有現有的附屬檔案（`agentpulse.db-wal`、`agentpulse.db-shm`、`agentpulse.db-journal`）一起拷貝進去。更新前，逐一核對備份檔案的名稱和大小是否與原始檔一致。
+
+若要回到先前的版本，請再次結束所有 AgentPulse 程序。將升級後的資料庫和全部附屬檔案一起移到**另一個檔案夾**中妥善保管。
+將更新前備份的整組檔案拷貝回資料目錄，再重新安裝並開啟備份時使用的版本。請勿混用不同備份中的檔案。回復後，歷史記錄會回到備份時的狀態，之後的活動記錄可能會遺失。
+
+如果備份來自 0.0.19，請從 [AgentPulse 0.0.19 發行頁面](https://github.com/chengboonrong/agentpulse/releases/tag/v0.0.19) 下載 DMG 或 ZIP。安裝指令稿和 Homebrew Cask 均無法選擇舊版本。
+
+### 補算缺漏的費用
+
+啟動時，AgentPulse 會嘗試補算缺漏的費用，保留已記錄的金額，包括零。較早的 Claude Code 和 Codex 回應需要在先前追蹤的工作階段記錄中找到相符的資料。
+資料庫鎖定可能導致補算停止，已儲存的資料不會遺失。本次執行期間不會自動重試。解除鎖定後，請結束並重新開啟 AgentPulse。
+AgentPulse 可能會略過無法存取的子檔案夾而不顯示訊息。請先恢復檔案夾的存取權限，再重新開啟應用程式。詳見[已知限制](docs/telemetry-spec.md#known-pricing-and-recovery-limits)。
+
+資料目錄中的自訂 `pricing.toml` 會取代整份內建價格表。首次啟動前，請檢查檔案內容。檔案有效時，缺少的費率不會自動補齊。
+檔案無效時，AgentPulse 會顯示錯誤並使用內建費率。之後修正檔案也不會改變補算時已儲存的估算金額。
+
+0.0.19 的價格表缺少 Claude Opus 5.6、Claude Sonnet 5.6、GPT-6.2 Sol、GPT-6.2 Astra 和 GPT-6.3 Astra。
+請從[內建價格表](crates/agentpulse-cost/pricing.toml)拷貝各缺漏模型的完整 `[[model]]` 項目，包括其 `[model.long_context]` 區段（若有）。
+針對現有的 GPT 模型，請在模型項目及其長上下文區段（若有）分別加入對應的 `cache_write_30m` 費率。缺少適用費率時，含快取寫入的 Codex 回應仍無法計價。儲存後，請結束並重新開啟 AgentPulse。
+
 ### Homebrew
 
 ```sh
@@ -170,7 +197,7 @@ cargo test --workspace
 | Grok CLI 目錄 | `GROK_HOME`（預設 `~/.grok`） |
 | Qwen Code 目錄 | `QWEN_RUNTIME_DIR`（預設 `~/.qwen`） |
 | Gemini CLI 目錄 | `GEMINI_CLI_HOME` 下的 `.gemini`（預設 `~/.gemini`） |
-| 價格表 | 將 `pricing.toml` 放入資料目錄即可取代內建價格表。格式見 [crates/agentpulse-cost/pricing.toml](crates/agentpulse-cost/pricing.toml) |
+| 價格表 | 資料目錄中有效的 `pricing.toml` 會取代整份[內建價格表](crates/agentpulse-cost/pricing.toml)。檔案無效時會使用內建費率，之後修正檔案也不會改變補算時已儲存的估算金額。編輯後，請結束並重新開啟 AgentPulse。 |
 | 動畫開關 | `AGENTPULSE_ANIMATION=on` 或 `off` 可覆寫「播放動畫」設定。若要在選單列和觸控列播放動畫，還需開啟「讓選單列貓咪動起來」。macOS 開啟「減少動態效果」後，所有貓咪動畫都會停止。 |
 | 動畫速度 | 在「設定」畫面中調整。`AGENTPULSE_ANIMATION_SPEED=1.5`（範圍 0.25 至 3）可覆寫 |
 | 紀錄層級 | `AGENTPULSE_LOG=debug` |
