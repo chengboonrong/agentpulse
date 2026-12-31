@@ -205,22 +205,31 @@ The first launch of this build upgrades the local database to schema 7. It keeps
 your history and existing prices. **The upgrade is one-way. AgentPulse 0.0.19
 and older cannot open the upgraded database.**
 
+On first open, including `--dump` or `--bench`, AgentPulse saves a private,
+standalone backup next to `agentpulse.db` before upgrading an older database.
+For example, `agentpulse-schema-6-<id>.db` contains the schema number **before**
+the upgrade. Allow roughly another database’s worth of space plus room for
+temporary files. Each completed copy stays until you delete it. An interrupted
+upgrade can leave an extra copy. If the backup fails, fix the reported problem
+and reopen AgentPulse. A fresh install needs no backup.
+
 1. Before updating, choose **Quit AgentPulse** from the menu bar. Closing the
    window leaves the app running. Stop any command-line copies too.
 2. In Finder, choose **Go → Go to Folder** and enter
    `~/Library/Application Support/AgentPulse`. If you set `AGENTPULSE_DATA_DIR`,
    use that directory instead.
-3. Copy `agentpulse.db` and any accompanying `agentpulse.db-wal`,
+3. **Optional manual backup.** Copy `agentpulse.db` and any accompanying `agentpulse.db-wal`,
    `agentpulse.db-shm` and `agentpulse.db-journal` files together to a new,
    private folder outside the data directory. Before updating, compare the
    file names and sizes in the backup with the originals.
 
-To return to your previous version, quit all copies again. Move the upgraded
-database and all its companion files together to a **different** folder for
-safekeeping. Copy the complete pre-update set back into the data directory,
-then reinstall and open the version that made that backup. Do not mix files
-from different backups. Restoring returns your history to the time of the
-backup. Later activity may be lost.
+To roll back, quit **all** copies again and keep them closed. Move the upgraded
+`agentpulse.db` and all its companion files listed above together to a **different**
+folder. For an automatic backup, copy just the chosen backup into the data
+directory as `agentpulse.db`, leaving the backup intact. For a manual backup,
+copy the entire saved set back with its original names. Never mix sets.
+Reinstall and open the version used before the upgrade. Activity after the
+backup may be lost.
 
 For a 0.0.19 backup, download the DMG or ZIP from the
 [AgentPulse 0.0.19 release](https://github.com/chengboonrong/agentpulse/releases/tag/v0.0.19).

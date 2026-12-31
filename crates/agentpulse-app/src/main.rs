@@ -72,9 +72,18 @@ fn data_dir() -> anyhow::Result<PathBuf> {
     Ok(PathBuf::from(home).join("Library/Application Support/AgentPulse"))
 }
 
-fn open_collector() -> anyhow::Result<Collector> {
+fn open_collector(interactive: bool) -> anyhow::Result<(Collector, Option<String>)> {
     let dir = data_dir()?;
-    let store = Store::open(&dir.join("agentpulse.db"))?;
+    let (store, backup) = Store::open_with_backup(&dir.join("agentpulse.db")).map_err(|err| {
+        let message =
+            localization::history_error(agentpulse_storage::OpenIssue::classify(&err), &dir);
+        if interactive {
+            agentpulse_platform_macos::startup_alert(&message, &rust_i18n::t!("common.quit"));
+        }
+        anyhow::Error::msg(message)
+    })?;
+    let backup = backup
+        .map(|path| rust_i18n::t!("backup.saved", path = path.display().to_string()).to_string());
     let mut errors = Vec::new();
     let prices = PriceBook::load(&dir.join("pricing.toml")).unwrap_or_else(|e| {
         tracing::warn!(error = %format!("{e:#}"), "using built-in prices");
@@ -120,6 +129,14 @@ fn open_collector() -> anyhow::Result<Collector> {
     if let Some(root) = CodexAdapter::default_root() {
         collector.replay_prices(CodexAdapter::price_replay(root));
     }
+    Ok((collector, backup))
+}
+
+fn cli_collector() -> anyhow::Result<Collector> {
+    let (collector, backup) = open_collector(false)?;
+    if let Some(message) = backup {
+        eprintln!("{message}");
+    }
     Ok(collector)
 }
 
@@ -145,8 +162,9 @@ fn gui(options: ui::Options) -> anyhow::Result<()> {
     let settings = settings::Settings::load(&dir);
     let widgets = widget_export::WidgetExporter::detect(settings.clone());
     let phones = phones::PhoneLink::spawn(&dir, settings.clone())?;
+    let (collector, backup) = open_collector(!inert)?;
     collector::spawn(
-        open_collector()?,
+        collector,
         tx,
         command_rx,
         settings.clone(),
@@ -155,12 +173,12 @@ fn gui(options: ui::Options) -> anyhow::Result<()> {
         host,
         cleanup,
     )?;
-    ui::run(rx, command_tx, options, settings, phones);
+    ui::run(rx, command_tx, options, settings, phones, backup);
     Ok(())
 }
 
 fn dump() -> anyhow::Result<()> {
-    let mut c = open_collector()?;
+    let mut c = cli_collector()?;
     let start = Instant::now();
     while c.tick().indexing {}
     let took = start.elapsed();
@@ -215,7 +233,7 @@ impl Host for InertHost {
 }
 
 fn bench() -> anyhow::Result<()> {
-    let mut c = open_collector()?;
+    let mut c = cli_collector()?;
     while c.tick().indexing {}
     const TICKS: u32 = 20;
     // Clean-up runs as in the app, but no clock starts and nothing is signalled or notified.

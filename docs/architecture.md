@@ -221,6 +221,38 @@ cleared `ingest_files`, so an existing install re-reads its recent transcripts o
 cost records it had already passed (usage upserts are idempotent; about 0.1 s). The recorded
 cost is upserted only by a record with a later as-of time, so re-reading changes nothing.
 
+### Backups before schema 7
+
+GUI startup (including screenshots), `--dump` and `--bench` synchronously open the
+same store before the collector thread starts. A new, empty database and a
+current database need no backup. For an older database, reserve the writer with
+`BEGIN IMMEDIATE` and recheck the version. A separate SQLite reader takes a
+snapshot including committed WAL frames. The online backup API cannot use the
+connection already in a write transaction as its reader.
+
+Write a private temporary file in the data directory above. Close it in DELETE
+mode, reopen it alone and check its size, old version, table and column names and
+`quick_check`. This check skips uniqueness and index-to-table comparisons.
+On macOS, flush the file, rename it exclusively to `agentpulse-schema-<old>-<id>.db`
+and flush the directory. Only then apply every pending migration and update
+`user_version` in the reserved transaction. A rollback-journal upgrade keeps its
+journal mode until a later open. Changing to WAL before copying could modify the
+source. SQLite itself may recover journals and maintain sidecars during open.
+
+Allow space for roughly one database plus temporary files. A failed backup stops
+the upgrade. Reopen after fixing the problem to retry. Each finished copy stays
+until manually deleted. A crash before commit may leave a complete backup or an
+unpublished temporary file. A retry takes a fresh snapshot because an older
+app may have written new data. Use a local, owner-controlled directory with
+SQLite locks and durable exclusive rename support. The Overview and CLI show
+the saved path locally on the upgrading launch.
+
+For an optional manual copy and offline restore, [follow the upgrade steps](../README.md#before-upgrading-from-0019-or-earlier).
+Quit every GUI and CLI copy first. A manual backup includes the database and all
+existing `-wal`, `-shm` and `-journal` files. To restore, move that entire live set
+aside, then copy just the chosen automatic backup as `agentpulse.db` or restore
+one complete manual set. Reopen with the original version. Later activity may be lost.
+
 Not stored: prompts, responses, tool inputs or outputs, file contents, API keys. The parser
 does not deserialize those fields at all.
 

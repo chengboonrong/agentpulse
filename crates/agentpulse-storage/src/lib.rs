@@ -3,14 +3,18 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::AddAssign;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+#[cfg(test)]
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use agentpulse_core::{
     ACTIVE_GAP_MS, FileCursor, PollBatch, ProcessIdentity, Provider, RecordedCost, TokenUsage,
     UsageEvent, fold_active,
 };
-use anyhow::{Context, Result, bail};
+use anyhow::Result;
+
+mod backup;
+pub use backup::OpenIssue;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
@@ -288,22 +292,37 @@ pub struct Store {
     conn: Connection,
 }
 
-/// Applies each step the database has not seen yet, each in its own
-/// transaction, tracked by `PRAGMA user_version`.
-fn migrate(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
-    let version = conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? as usize;
-    if version > migrations.len() {
-        bail!(
-            "database schema version {version} is newer than this app understands ({})",
+fn version(conn: &Connection, migrations: &[&str]) -> Result<usize> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version < 0 || version as usize > migrations.len() {
+        return Err(anyhow::Error::new(OpenIssue::Version).context(format!(
+            "unsupported database schema version {version} (latest {})",
             migrations.len()
-        );
+        )));
     }
-    for (i, sql) in migrations.iter().enumerate().skip(version) {
-        let tx = conn.transaction()?;
+    Ok(version as usize)
+}
+
+// The writer reservation must span both the snapshot and every outstanding step.
+fn apply_migrations(
+    tx: &rusqlite::Transaction<'_>,
+    migrations: &[&str],
+    from: usize,
+) -> Result<()> {
+    for sql in &migrations[from..] {
         tx.execute_batch(sql)?;
-        tx.execute_batch(&format!("PRAGMA user_version = {}", i + 1))?;
-        tx.commit()?;
     }
+    tx.pragma_update(None, "user_version", migrations.len() as i64)?;
+    Ok(())
+}
+
+fn migrate(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
+    let tx = conn.transaction()?;
+    let from = version(&tx, migrations)?;
+    if from < migrations.len() {
+        apply_migrations(&tx, migrations, from)?;
+    }
+    tx.commit()?;
     Ok(())
 }
 
@@ -384,20 +403,13 @@ fn apply_copilot(tx: &rusqlite::Transaction<'_>, e: &UsageEvent) -> Result<()> {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(dir)
-                .with_context(|| format!("creating {}", dir.display()))?;
-        }
-        let mut conn =
-            Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-        conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get::<_, String>(0))?;
-        conn.pragma_update(None, "synchronous", "NORMAL")?;
-        migrate(&mut conn, MIGRATIONS)?;
-        Ok(Self { conn })
+        Self::open_with_backup(path).map(|(store, _)| store)
+    }
+
+    /// The optional path is local to this launch. Never export it with usage data.
+    pub fn open_with_backup(path: &Path) -> Result<(Self, Option<std::path::PathBuf>)> {
+        let (conn, backup) = backup::open(path)?;
+        Ok((Self { conn }, backup))
     }
 
     pub fn open_in_memory() -> Result<Self> {

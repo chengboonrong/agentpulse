@@ -20,6 +20,20 @@ pub fn active_locale() -> String {
     }
 }
 
+pub fn history_error(issue: agentpulse_storage::OpenIssue, dir: &std::path::Path) -> String {
+    use agentpulse_storage::OpenIssue::*;
+    let folder = dir.display().to_string();
+    match issue {
+        Busy => rust_i18n::t!("backup.busy", folder = folder),
+        Space => rust_i18n::t!("backup.space", folder = folder),
+        Access => rust_i18n::t!("backup.access", folder = folder),
+        Invalid => rust_i18n::t!("backup.invalid", folder = folder),
+        Version => rust_i18n::t!("backup.version", folder = folder),
+        Io => rust_i18n::t!("backup.io", folder = folder),
+    }
+    .to_string()
+}
+
 /// Present the platform transport's diagnostic codes in the app's language.
 /// OS-provided descriptions remain intact (Foundation already localizes them).
 pub fn network_error(error: String) -> String {
@@ -250,6 +264,13 @@ mod tests {
 
         for locale in super::LOCALES {
             rust_i18n::set_locale(locale);
+            use agentpulse_storage::OpenIssue::*;
+            for issue in [Busy, Space, Access, Invalid, Version, Io] {
+                let message =
+                    super::history_error(issue, std::path::Path::new("/synthetic/history"));
+                assert!(message.contains("/synthetic/history"));
+                assert_eq!(message.lines().count(), 1);
+            }
             assert_eq!(super::active_locale(), locale);
 
             // CRITICAL INVARIANT: widget.json / phone wire payload stays strictly v1 POSIX

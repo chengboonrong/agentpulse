@@ -120,12 +120,17 @@ AgentPulse 需要搭載 Apple 晶片的 Mac，並執行 macOS 14 或以上版本
 首次開啟此版本時，AgentPulse 會將本機資料庫升級至結構版本 7，保留歷史記錄和已記錄的費用。
 **升級後無法還原為舊版結構。AgentPulse 0.0.19 及更早版本無法開啟升級後的資料庫。**
 
+首次開啟時（包括執行 `--dump` 或 `--bench`），AgentPulse 會在升級舊資料庫前，在 `agentpulse.db` 旁儲存一份只有自己能存取、可單獨回復的備份。
+例如，`agentpulse-schema-6-<id>.db` 中的 6 是升級前的結構版本。請額外預留約一個資料庫大小的空間，並留出暫存檔所需的空間。
+所有完成的備份都會保留，直到你手動刪除。升級中斷後可能會多出一份備份。若備份失敗，請依提示解決問題並重新開啟 AgentPulse。全新安裝不會產生備份。
+
 1. 更新前，從選單列選擇 **結束 AgentPulse**。僅關閉視窗時，應用程式仍會在背景執行。也請停止所有從命令列啟動的 AgentPulse 程序。
 2. 在 Finder 中選擇 **前往 → 前往檔案夾**，輸入 `~/Library/Application Support/AgentPulse`。如果設定了 `AGENTPULSE_DATA_DIR`，請開啟該目錄。
-3. 在資料目錄之外新增一個只有自己能存取的檔案夾。將 `agentpulse.db` 和所有現有的附屬檔案（`agentpulse.db-wal`、`agentpulse.db-shm`、`agentpulse.db-journal`）一起拷貝進去。更新前，逐一核對備份檔案的名稱和大小是否與原始檔一致。
+3. **手動備份（選用）。** 在資料目錄之外新增一個只有自己能存取的檔案夾。將 `agentpulse.db` 和所有現有的附屬檔案（`agentpulse.db-wal`、`agentpulse.db-shm`、`agentpulse.db-journal`）一起拷貝進去。更新前，逐一核對備份檔案的名稱和大小是否與原始檔一致。
 
-若要回到先前的版本，請再次結束所有 AgentPulse 程序。將升級後的資料庫和全部附屬檔案一起移到**另一個檔案夾**中妥善保管。
-將更新前備份的整組檔案拷貝回資料目錄，再重新安裝並開啟備份時使用的版本。請勿混用不同備份中的檔案。回復後，歷史記錄會回到備份時的狀態，之後的活動記錄可能會遺失。
+若要回到先前的版本，請結束所有 AgentPulse 程序，讓應用程式保持關閉。將升級後的 `agentpulse.db` 和上述所有附屬檔案一起移到**另一個檔案夾**中。
+使用自動備份時，只需將選定的備份拷貝到資料目錄，並將複本重新命名為 `agentpulse.db`，保留原備份。使用手動備份時，請依原始檔名拷貝回整組檔案。
+請勿混用不同備份中的檔案。重新安裝並開啟升級前使用的版本。備份之後的活動記錄可能會遺失。
 
 如果備份來自 0.0.19，請從 [AgentPulse 0.0.19 發行頁面](https://github.com/chengboonrong/agentpulse/releases/tag/v0.0.19) 下載 DMG 或 ZIP。安裝指令稿和 Homebrew Cask 均無法選擇舊版本。
 

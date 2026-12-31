@@ -169,24 +169,34 @@ setempat kepada skema 7. Sejarah dan caj yang direkodkan dikekalkan.
 **Naik taraf ini tidak boleh dibatalkan. AgentPulse 0.0.19 dan versi terdahulu
 tidak boleh membuka pangkalan data yang telah dinaik taraf.**
 
+Pada kali pertama dibuka, termasuk melalui `--dump` atau `--bench`, AgentPulse
+menyimpan sandaran peribadi yang lengkap di sebelah `agentpulse.db` sebelum
+menaik taraf pangkalan data lama. Angka 6 dalam `agentpulse-schema-6-<id>.db`
+ialah versi skema sebelum naik taraf. Sediakan ruang tambahan kira-kira sebesar
+pangkalan data serta ruang untuk fail sementara. Setiap sandaran yang siap kekal
+sehingga anda memadamnya. Jika naik taraf terganggu, mungkin ada salinan
+tambahan. Jika sandaran gagal, selesaikan masalah yang dipaparkan dan buka
+semula AgentPulse. Pemasangan baharu tidak menghasilkan sandaran.
+
 1. Sebelum mengemas kini, pilih **Keluar AgentPulse** pada bar menu. Menutup
    tetingkap sahaja membiarkan aplikasi terus berjalan. Hentikan juga semua
    salinan AgentPulse yang dijalankan melalui baris perintah.
 2. Dalam Finder, pilih **Pergi → Pergi ke Folder** dan masukkan
    `~/Library/Application Support/AgentPulse`. Jika anda menetapkan
    `AGENTPULSE_DATA_DIR`, buka direktori itu.
-3. Buat folder peribadi baharu di luar direktori data. Salin `agentpulse.db`
+3. **Sandaran manual (pilihan).** Buat folder peribadi baharu di luar direktori data. Salin `agentpulse.db`
    ke dalamnya bersama `agentpulse.db-wal`, `agentpulse.db-shm` dan
    `agentpulse.db-journal` jika fail tersebut wujud.
    Sebelum mengemas kini, bandingkan nama dan saiz setiap fail salinan dengan fail asal.
 
-Untuk kembali ke versi terdahulu, hentikan semua salinan AgentPulse sekali lagi.
-Pindahkan pangkalan data yang telah dinaik taraf bersama semua fail iringannya
-ke **folder lain** untuk disimpan. Salin semula seluruh set sandaran sebelum
-kemas kini ke direktori data. Kemudian pasang semula dan buka versi yang
-digunakan semasa sandaran dibuat. Jangan campurkan fail daripada sandaran
-yang berlainan. Sejarah akan kembali ke waktu sandaran dibuat. Rekod aktiviti
-selepas itu mungkin hilang.
+Untuk kembali ke versi terdahulu, hentikan semua salinan AgentPulse dan biarkan
+aplikasi tertutup. Pindahkan `agentpulse.db` yang dinaik taraf bersama semua
+fail iringan di atas ke **folder lain**. Untuk sandaran automatik, salin hanya
+fail sandaran pilihan anda ke direktori data dan namakan salinan itu
+`agentpulse.db`. Simpan sandaran asal. Untuk sandaran manual, salin semula
+keseluruhan set dengan nama fail asal. Jangan campurkan set sandaran.
+Pasang semula dan buka versi yang digunakan sebelum naik taraf. Rekod
+selepas waktu sandaran mungkin hilang.
 
 Untuk sandaran 0.0.19, muat turun DMG atau ZIP daripada
 [keluaran AgentPulse 0.0.19](https://github.com/chengboonrong/agentpulse/releases/tag/v0.0.19).
