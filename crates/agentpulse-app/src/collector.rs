@@ -46,7 +46,7 @@ pub struct Snapshot {
     pub sessions: Vec<AgentSession>,
     /// Since local midnight, all shown agents.
     pub today_tokens: TokenUsage,
-    /// Estimated, or Unavailable when a zero subtotal omits unpriced events.
+    /// Estimated, or Unavailable when every event is unpriced.
     pub today_cost_usd: Reading<f64>,
     pub today_unpriced_events: u64,
     /// Output tokens/s over the last 30 s, all shown agents.
@@ -1041,7 +1041,7 @@ pub fn build_snapshot(
                             .filter(|_| !status.is_live() && status != SessionStatus::History),
                         active_ms: r.active_ms,
                         tokens: r.tokens,
-                        cost_usd: cost_reading(r.cost_usd, r.unpriced_events),
+                        cost_usd: cost_reading(r.cost_usd, r.priced_events, r.unpriced_events),
                         unpriced_events: r.unpriced_events,
                         output_rate: rates
                             .get(&(g.provider, r.session_id.clone()))
@@ -1078,7 +1078,11 @@ pub fn build_snapshot(
     Snapshot {
         taken_at_ms: now_ms,
         today_tokens: totals.tokens,
-        today_cost_usd: cost_reading(totals.cost_usd, totals.unpriced_events),
+        today_cost_usd: cost_reading(
+            totals.cost_usd,
+            totals.priced_events,
+            totals.unpriced_events,
+        ),
         today_unpriced_events: totals.unpriced_events,
         output_rate: 0.0,
         rate_history: Vec::new(),
@@ -1111,8 +1115,8 @@ fn resources(sessions: &[AgentSession]) -> (Option<f32>, Option<u64>) {
     )
 }
 
-fn cost_reading(usd: f64, unpriced: u64) -> Reading<f64> {
-    if usd == 0. && unpriced > 0 {
+pub fn cost_reading(usd: f64, priced: u64, unpriced: u64) -> Reading<f64> {
+    if priced == 0 && unpriced > 0 {
         Reading::Unavailable
     } else {
         Reading::Estimated(usd)
@@ -1542,9 +1546,31 @@ mod tests {
     }
 
     #[test]
-    fn zero_subtotal_with_unknown_prices_is_unavailable() {
-        assert_eq!(cost_reading(0., 1), Reading::Unavailable);
-        assert_eq!(cost_reading(0., 0), Reading::Estimated(0.));
+    fn mixed_zero_keeps_the_known_charge_and_counts_missing_records() {
+        let (mut c, fake) = collector();
+        let t = now_ms() - 60_000;
+        let mut free = event("e1", "s1", "no-such-model", t, 5);
+        free.recorded_usd = Some(0.);
+        fake.polls.lock().unwrap().push_back(Ok(batch(
+            vec![
+                free,
+                event("e2", "s1", "no-such-model", t, 5),
+                event("e3", "s2", "no-such-model", t, 5),
+            ],
+            vec![delta("s1", &[t]), delta("s2", &[t])],
+        )));
+        let s = c.tick();
+        assert_eq!(get(&s, "s1").unpriced_events, 1);
+        assert_eq!(get(&s, "s1").cost_usd, Reading::Estimated(0.));
+        assert_eq!(get(&s, "s2").cost_usd, Reading::Unavailable);
+        assert_eq!(s.today_unpriced_events, 2);
+        assert_eq!(s.today_cost_usd, Reading::Estimated(0.));
+    }
+
+    #[test]
+    fn only_unpriced_events_make_the_subtotal_unavailable() {
+        assert_eq!(cost_reading(0., 0, 1), Reading::Unavailable);
+        assert_eq!(cost_reading(0., 0, 0), Reading::Estimated(0.));
     }
 
     #[test]

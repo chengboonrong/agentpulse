@@ -65,7 +65,8 @@ struct Cat {
     name: String,
     model: Option<String>,
     tokens: u64,
-    cost: Option<String>,
+    cost: agentpulse_core::Reading<f64>,
+    unpriced: u64,
     cpu: Option<f32>,
     rss: Option<u64>,
 }
@@ -73,7 +74,8 @@ struct Cat {
 /// The HUD's totals.
 struct Today {
     tokens: u64,
-    cost: Option<String>,
+    cost: agentpulse_core::Reading<f64>,
+    unpriced: u64,
 }
 
 pub struct StripView {
@@ -227,14 +229,16 @@ impl StripView {
                 name: format::project_name(x.project_path.as_deref()).to_string(),
                 model: x.model.clone(),
                 tokens: x.tokens.total(),
-                cost: format::approx_cost(x.cost_usd),
+                cost: x.cost_usd,
+                unpriced: x.unpriced_events,
                 cpu: x.resources.value().and_then(|r| r.cpu_percent),
                 rss: x.resources.value().map(|r| r.rss_bytes),
             })
             .collect();
         let today = Today {
             tokens: s.map_or(0, |s| s.today_tokens.total()),
-            cost: s.and_then(|s| format::approx_cost(s.today_cost_usd)),
+            cost: s.map_or(agentpulse_core::Reading::Unavailable, |s| s.today_cost_usd),
+            unpriced: s.map_or(0, |s| s.today_unpriced_events),
         };
         #[cfg(feature = "screenshot")]
         if self.forced.is_some() && cats.is_empty() {
@@ -309,7 +313,11 @@ impl Render for StripView {
         div()
             .id("desktop-strip")
             .role(Role::Group)
-            .aria_label(rust_i18n::t!("strip.label").to_string())
+            .aria_label(format::cost_label(
+                rust_i18n::t!("strip.label").to_string(),
+                today.cost,
+                today.unpriced,
+            ))
             .size_full()
             .relative()
             .font_family(MONO)
@@ -422,7 +430,11 @@ impl StripView {
         at(b)
             .id(SharedString::from(format!("cat-{id}")))
             .role(Role::Button)
-            .aria_label(format!("{}{sep}{}", cat.name, cat.pose.tag()))
+            .aria_label(format::cost_label(
+                format!("{}{sep}{}", cat.name, cat.pose.tag()),
+                cat.cost,
+                cat.unpriced,
+            ))
             .cursor_pointer()
             .child(runs_canvas(
                 runs(cat.look, cat.pose, self.frame),
@@ -474,21 +486,27 @@ impl StripView {
             .filter(|c| matches!(c.pose, Pose::Type | Pose::Sprint))
             .count();
         let wait = cats.iter().filter(|c| c.pose == Pose::Wait).count();
-        let mut text = format!(
+        let text = format!(
             "{} · {} · {}",
             rust_i18n::t!("strip.hud_work", count = format::integer(work as u64)),
             rust_i18n::t!("strip.hud_wait", count = format::integer(wait as u64)),
             format::tokens(today.tokens)
         );
-        if let Some(cost) = &today.cost {
-            text = format!("{text} · {cost}");
-        }
         panel(b)
             .flex()
             .items_center()
             .justify_between()
             .px(px(6.))
-            .child(div().overflow_hidden().whitespace_nowrap().child(text))
+            .child(
+                div()
+                    .flex()
+                    .min_w_0()
+                    .child(div().truncate().min_w_0().child(text))
+                    .children(
+                        format::compact_cost(today.cost, today.unpriced)
+                            .map(|c| div().flex_none().child(format!(" · {c}"))),
+                    ),
+            )
             .child(
                 button(
                     "hud-expand",
@@ -515,10 +533,21 @@ impl StripView {
         today: &Today,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let total = match &today.cost {
-            Some(c) => format!("{} {}", format::tokens(today.tokens), c),
-            None => format::tokens(today.tokens),
-        };
+        let total = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .px(px(4.))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(format::tokens(today.tokens)),
+            )
+            .children(
+                format::compact_cost(today.cost, today.unpriced)
+                    .map(|c| div().flex_none().child(format!(" {c}"))),
+            );
         panel(b)
             .flex()
             .flex_col()
@@ -533,7 +562,7 @@ impl StripView {
                             .text_color(rgb(MUTED))
                             .child(rust_i18n::t!("strip.today").to_string()),
                     )
-                    .child(div().flex_1().min_w_0().truncate().px(px(4.)).child(total))
+                    .child(total)
                     .child(
                         button("hud-slim", "[_]", rust_i18n::t!("strip.slim").to_string())
                             .on_click(cx.listener(|v, _, _, cx| {
@@ -575,7 +604,7 @@ impl StripView {
     ) -> impl IntoElement + use<> {
         let id = cat.id.clone();
         let keep = id.clone();
-        let usage = match &cat.cost {
+        let usage = match format::compact_cost(cat.cost, cat.unpriced) {
             Some(c) => format!(
                 "{} · {c}",
                 rust_i18n::t!("strip.tokens", tokens = format::tokens(cat.tokens))
@@ -753,7 +782,8 @@ fn fixture() -> Vec<Cat> {
         name: name.into(),
         model: Some(model.into()),
         tokens,
-        cost: Some(format!("≈ {}", format::cost(usd))),
+        cost: agentpulse_core::Reading::Estimated(usd),
+        unpriced: 0,
         cpu: Some(12.),
         rss: Some(340 << 20),
     })
