@@ -20,18 +20,75 @@ pub fn active_locale() -> String {
     }
 }
 
-pub fn history_error(issue: agentpulse_storage::OpenIssue, dir: &std::path::Path) -> String {
-    use agentpulse_storage::OpenIssue::*;
-    let folder = dir.display().to_string();
-    match issue {
+// Render only the local path the user needs, without terminal control sequences
+// or extra lines. Keep ordinary non-ASCII directory names readable.
+fn display_path(path: &std::path::Path) -> String {
+    let mut out = String::new();
+    for ch in path.to_string_lossy().chars() {
+        if ch.is_control() || matches!(ch, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
+            out.extend(ch.escape_default());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+pub fn backup_saved(path: &std::path::Path) -> String {
+    rust_i18n::t!("backup.saved", path = display_path(path)).to_string()
+}
+
+pub fn history_error(err: &anyhow::Error, dir: &std::path::Path) -> String {
+    use agentpulse_storage::{BackupReceipt, OpenIssue, OpenIssue::*};
+    let receipt = err.downcast_ref::<BackupReceipt>();
+    let folder = display_path(match receipt {
+        Some(
+            BackupReceipt::Unconfirmed(p) | BackupReceipt::Saved(p) | BackupReceipt::Upgraded(p),
+        ) => p.parent().unwrap_or(dir),
+        None => dir,
+    });
+    let issue = OpenIssue::classify(err);
+    let mut message = match issue {
         Busy => rust_i18n::t!("backup.busy", folder = folder),
         Space => rust_i18n::t!("backup.space", folder = folder),
         Access => rust_i18n::t!("backup.access", folder = folder),
+        Destination => rust_i18n::t!("backup.destination", folder = folder),
+        Link => rust_i18n::t!("backup.link", folder = folder),
+        Missing => rust_i18n::t!("backup.missing", folder = folder),
+        Orphan => rust_i18n::t!("backup.orphan", folder = folder),
         Invalid => rust_i18n::t!("backup.invalid", folder = folder),
-        Version => rust_i18n::t!("backup.version", folder = folder),
+        Version { found, latest } => rust_i18n::t!(
+            "backup.version",
+            folder = folder,
+            found = found,
+            latest = latest
+        ),
+        Migration(step) => rust_i18n::t!("backup.migration", folder = folder, step = step),
+        Commit => rust_i18n::t!("backup.commit", folder = folder),
+        Setup => rust_i18n::t!("backup.setup", folder = folder),
         Io => rust_i18n::t!("backup.io", folder = folder),
     }
-    .to_string()
+    .to_string();
+    if issue != Commit && err.downcast_ref::<OpenIssue>() == Some(&Commit) {
+        message.push(' ');
+        message.push_str(&rust_i18n::t!("backup.commit", folder = folder));
+    }
+    if let Some(info) = receipt {
+        message.push(' ');
+        match info {
+            BackupReceipt::Unconfirmed(path) => message.push_str(&rust_i18n::t!(
+                "backup.unconfirmed",
+                path = display_path(path)
+            )),
+            BackupReceipt::Saved(path) => message.push_str(&backup_saved(path)),
+            BackupReceipt::Upgraded(path) => {
+                message.push_str(&rust_i18n::t!("backup.upgraded"));
+                message.push(' ');
+                message.push_str(&backup_saved(path));
+            }
+        }
+    }
+    message
 }
 
 /// Present the platform transport's diagnostic codes in the app's language.
@@ -265,11 +322,51 @@ mod tests {
         for locale in super::LOCALES {
             rust_i18n::set_locale(locale);
             use agentpulse_storage::OpenIssue::*;
-            for issue in [Busy, Space, Access, Invalid, Version, Io] {
+            for issue in [
+                Busy,
+                Space,
+                Access,
+                Destination,
+                Link,
+                Missing,
+                Orphan,
+                Invalid,
+                Version {
+                    found: 8,
+                    latest: 7,
+                },
+                Migration(4),
+                Commit,
+                Setup,
+                Io,
+            ] {
+                let err = anyhow::Error::new(issue);
                 let message =
-                    super::history_error(issue, std::path::Path::new("/synthetic/history"));
+                    super::history_error(&err, std::path::Path::new("/synthetic/history"));
                 assert!(message.contains("/synthetic/history"));
                 assert_eq!(message.lines().count(), 1);
+                assert!(!message.contains("%{"));
+                match issue {
+                    Version { .. } => assert!(message.contains('8') && message.contains('7')),
+                    Migration(_) => assert!(message.contains('4')),
+                    _ => (),
+                }
+            }
+            use agentpulse_storage::BackupReceipt;
+            let saved = std::path::PathBuf::from("/real/履歴\r\n\x1b/agentpulse-schema-6-id.db");
+            for info in [
+                BackupReceipt::Unconfirmed(saved.clone()),
+                BackupReceipt::Saved(saved.clone()),
+                BackupReceipt::Upgraded(saved.clone()),
+            ] {
+                let confirmed = !matches!(&info, BackupReceipt::Unconfirmed(_));
+                let err = anyhow::anyhow!("sensitive SQL").context(info);
+                let text = super::history_error(&err, std::path::Path::new("/alias"));
+                assert_eq!(text.matches("agentpulse-schema-6-id.db").count(), 1);
+                assert_eq!(text.contains(&super::backup_saved(&saved)), confirmed);
+                assert!(!text.chars().any(char::is_control));
+                assert!(!text.contains("sensitive SQL"));
+                assert!(!text.contains("/alias"));
             }
             assert_eq!(super::active_locale(), locale);
 

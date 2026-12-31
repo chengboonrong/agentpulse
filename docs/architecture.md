@@ -230,22 +230,46 @@ current database need no backup. For an older database, reserve the writer with
 snapshot including committed WAL frames. The online backup API cannot use the
 connection already in a write transaction as its reader.
 
-Write a private temporary file in the data directory above. Close it in DELETE
+Resolve directory links once. A database link must resolve to a recognizable
+history without competing companions at the alias. Use the target name and
+directory for the reader, writer, SQLite companions and backup. Refuse hard
+links, unsafe companion entries and a missing database with a WAL or journal.
+Check for SQLite read-only fallback and restrict the owned source's mode before
+copying. Stage the copy and its SQLite sidecars in a
+private temporary directory beside the database. On macOS, clear inherited
+access rules on the staging directory and copy before writing. Close it in DELETE
 mode, reopen it alone and check its size, old version, table and column names and
 `quick_check`. This check skips uniqueness and index-to-table comparisons.
 On macOS, flush the file, rename it exclusively to `agentpulse-schema-<old>-<id>.db`
-and flush the directory. Only then apply every pending migration and update
-`user_version` in the reserved transaction. A rollback-journal upgrade keeps its
-journal mode until a later open. Changing to WAL before copying could modify the
-source. SQLite itself may recover journals and maintain sidecars during open.
+and flush the directories. Confirm that the published file is the same private,
+standalone file that passed validation. Only then apply every pending migration
+and update `user_version` in the reserved transaction. SQLite may recover journals
+and maintain sidecars during open. Switching to WAL before the copy could change
+the source, and SQLite cannot switch inside the transaction. Request WAL after
+commit and use NORMAL only with confirmed WAL. If contention keeps the database
+in rollback mode, use EXTRA and request WAL again on the next open.
 
 Allow space for roughly one database plus temporary files. A failed backup stops
 the upgrade. Reopen after fixing the problem to retry. Each finished copy stays
 until manually deleted. A crash before commit may leave a complete backup or an
 unpublished temporary file. A retry takes a fresh snapshot because an older
-app may have written new data. Use a local, owner-controlled directory with
-SQLite locks and durable exclusive rename support. The Overview and CLI show
+app may have written new data. Use local storage with SQLite locks and durable
+exclusive rename support. Anyone who can write to the folder can change both
+the history and its backup, so a private folder is safer. The Overview and CLI show
 the saved path locally on the upgrading launch.
+
+SQLite locks do not span synced replicas. Before upgrading, restoring or
+cleaning up, quit all copies on every Mac sharing or syncing the folder and
+wait for sync to finish. On the tested macOS exFAT and FAT32 volumes, setting
+the private ACL and exclusive rename both failed with ENOTSUP. Keep the
+original and copy the whole offline set to private local APFS storage first.
+
+After confirming the history is intact, show hidden entries in Finder with
+Command-Shift-. and remove only abandoned `.agentpulse-<id>.tmp` staging
+directories, including their `copy.db` and companions. The ID is 24 hex digits.
+Earlier previews used that temporary filename directly with possible
+`-journal`, `-wal` and `-shm` suffixes. Never remove the live database set or
+finished backups during cleanup. No launch scans for or reuses old stages.
 
 For an optional manual copy and offline restore, [follow the upgrade steps](../README.md#before-upgrading-from-0019-or-earlier).
 Quit every GUI and CLI copy first. A manual backup includes the database and all

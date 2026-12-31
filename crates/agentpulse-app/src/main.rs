@@ -36,7 +36,32 @@ use tracing_subscriber::filter::LevelFilter;
 
 const USAGE: &str = "usage: agentpulse [--dump | --bench]";
 
-fn main() -> anyhow::Result<()> {
+// Keep the cause for classification, but never render SQL, private values or
+// an anyhow backtrace for a localized startup error, even in a debug shell.
+#[derive(Debug)]
+struct LaunchMessage(String);
+
+impl std::fmt::Display for LaunchMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(err) => {
+            if let Some(message) = err.downcast_ref::<LaunchMessage>() {
+                eprintln!("{message}");
+            } else {
+                eprintln!("Error: {err:?}");
+            }
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> anyhow::Result<()> {
     localization::initialize();
     let level = std::env::var("AGENTPULSE_LOG")
         .ok()
@@ -72,18 +97,48 @@ fn data_dir() -> anyhow::Result<PathBuf> {
     Ok(PathBuf::from(home).join("Library/Application Support/AgentPulse"))
 }
 
-fn open_collector(interactive: bool) -> anyhow::Result<(Collector, Option<String>)> {
+fn startup_error(err: anyhow::Error, message: String, interactive: bool) -> anyhow::Error {
+    if interactive {
+        agentpulse_platform_macos::startup_alert(&message, &rust_i18n::t!("common.quit"));
+    }
+    err.context(LaunchMessage(message))
+}
+
+fn after_upgrade(
+    err: anyhow::Error,
+    backup: Option<&std::path::Path>,
+    interactive: bool,
+) -> anyhow::Error {
+    use agentpulse_storage::{BackupReceipt, OpenIssue};
+    let Some(path) = backup else {
+        return err;
+    };
+    let err = err.context(BackupReceipt::Upgraded(path.to_owned()));
+    let message = match OpenIssue::classify(&err) {
+        OpenIssue::Busy | OpenIssue::Space | OpenIssue::Invalid | OpenIssue::Access => {
+            localization::history_error(&err, path)
+        }
+        _ => format!(
+            "{} {}",
+            rust_i18n::t!("backup.startup"),
+            localization::backup_saved(path)
+        ),
+    };
+    startup_error(err, message, interactive)
+}
+
+fn open_collector(interactive: bool) -> anyhow::Result<(Collector, Option<PathBuf>)> {
     let dir = data_dir()?;
     let (store, backup) = Store::open_with_backup(&dir.join("agentpulse.db")).map_err(|err| {
-        let message =
-            localization::history_error(agentpulse_storage::OpenIssue::classify(&err), &dir);
-        if interactive {
-            agentpulse_platform_macos::startup_alert(&message, &rust_i18n::t!("common.quit"));
-        }
-        anyhow::Error::msg(message)
+        let message = localization::history_error(&err, &dir);
+        startup_error(err, message, interactive)
     })?;
-    let backup = backup
-        .map(|path| rust_i18n::t!("backup.saved", path = path.display().to_string()).to_string());
+    let collector = prepare_collector(store, &dir)
+        .map_err(|err| after_upgrade(err, backup.as_deref(), interactive))?;
+    Ok((collector, backup))
+}
+
+fn prepare_collector(store: Store, dir: &std::path::Path) -> anyhow::Result<Collector> {
     let mut errors = Vec::new();
     let prices = PriceBook::load(&dir.join("pricing.toml")).unwrap_or_else(|e| {
         tracing::warn!(error = %format!("{e:#}"), "using built-in prices");
@@ -129,13 +184,13 @@ fn open_collector(interactive: bool) -> anyhow::Result<(Collector, Option<String
     if let Some(root) = CodexAdapter::default_root() {
         collector.replay_prices(CodexAdapter::price_replay(root));
     }
-    Ok((collector, backup))
+    Ok(collector)
 }
 
 fn cli_collector() -> anyhow::Result<Collector> {
     let (collector, backup) = open_collector(false)?;
-    if let Some(message) = backup {
-        eprintln!("{message}");
+    if let Some(path) = backup {
+        eprintln!("{}", localization::backup_saved(&path));
     }
     Ok(collector)
 }
@@ -172,7 +227,9 @@ fn gui(options: ui::Options) -> anyhow::Result<()> {
         Some(phones.clone()),
         host,
         cleanup,
-    )?;
+    )
+    .map_err(|err| after_upgrade(err.into(), backup.as_deref(), !inert))?;
+    let backup = backup.as_deref().map(localization::backup_saved);
     ui::run(rx, command_tx, options, settings, phones, backup);
     Ok(())
 }

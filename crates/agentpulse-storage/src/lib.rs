@@ -11,10 +11,10 @@ use agentpulse_core::{
     ACTIVE_GAP_MS, FileCursor, PollBatch, ProcessIdentity, Provider, RecordedCost, TokenUsage,
     UsageEvent, fold_active,
 };
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 mod backup;
-pub use backup::OpenIssue;
+pub use backup::{BackupReceipt, OpenIssue};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
@@ -295,7 +295,11 @@ pub struct Store {
 fn version(conn: &Connection, migrations: &[&str]) -> Result<usize> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version < 0 || version as usize > migrations.len() {
-        return Err(anyhow::Error::new(OpenIssue::Version).context(format!(
+        return Err(anyhow::Error::new(OpenIssue::Version {
+            found: version,
+            latest: migrations.len(),
+        })
+        .context(format!(
             "unsupported database schema version {version} (latest {})",
             migrations.len()
         )));
@@ -309,8 +313,9 @@ fn apply_migrations(
     migrations: &[&str],
     from: usize,
 ) -> Result<()> {
-    for sql in &migrations[from..] {
-        tx.execute_batch(sql)?;
+    for (index, sql) in migrations.iter().enumerate().skip(from) {
+        tx.execute_batch(sql)
+            .context(OpenIssue::Migration(index + 1))?;
     }
     tx.pragma_update(None, "user_version", migrations.len() as i64)?;
     Ok(())

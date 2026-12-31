@@ -1382,6 +1382,7 @@ impl Render for AppView {
             (_, None) => div()
                 .flex_1()
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
                 .text_color(rgb(t.muted))
@@ -1390,11 +1391,17 @@ impl Render for AppView {
                 } else {
                     rust_i18n::t!("common.reading").to_string()
                 })
+                .children(
+                    cx.global::<Shared>()
+                        .backup
+                        .iter()
+                        .map(|saved| backup_note(saved, t)),
+                )
                 .into_any_element(),
             (Screen::Overview, Some(s)) => {
                 let mut messages = notes(s, hub.stopped, t);
                 if let Some(saved) = &cx.global::<Shared>().backup {
-                    messages.push(secondary(saved, t));
+                    messages.push(backup_note(saved, t));
                 }
                 self.overview(s, &order, messages, width, t, view)
                     .into_any_element()
@@ -2861,6 +2868,15 @@ fn heading(text: impl Into<SharedString>) -> Div {
 
 fn section_label(text: impl Into<SharedString>, t: Theme) -> Div {
     secondary(text.into().as_ref(), t).font_weight(FontWeight::BOLD)
+}
+
+fn backup_note(text: &str, t: Theme) -> Div {
+    div().child(
+        secondary(text, t)
+            .id("history-backup")
+            .role(Role::Label)
+            .aria_label(text.to_owned()),
+    )
 }
 
 fn secondary(text: &str, t: Theme) -> Div {

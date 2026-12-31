@@ -212,6 +212,19 @@ the upgrade. Allow roughly another database’s worth of space plus room for
 temporary files. Each completed copy stays until you delete it. An interrupted
 upgrade can leave an extra copy. If the backup fails, fix the reported problem
 and reopen AgentPulse. A fresh install needs no backup.
+Anyone who can write to the folder can change both your history and its backup,
+so a private folder is safer.
+
+If you share or sync the folder, quit every copy on **every Mac** and wait for
+sync to finish before upgrading or restoring. SQLite locks do not coordinate
+separate synced copies. For a linked folder or database, work beside the actual
+database, using its real name and matching companions throughout these steps.
+Resolve any conflicting files beside the link first. Do not use hard links.
+
+On exFAT and FAT32, AgentPulse cannot publish a private backup without risking
+replacement. With all copies closed, copy the complete data folder, including
+the actual database and its companions, to a private local APFS folder. Check
+the copy and point AgentPulse at it before reopening. Keep the original.
 
 1. Before updating, choose **Quit AgentPulse** from the menu bar. Closing the
    window leaves the app running. Stop any command-line copies too.
@@ -234,6 +247,14 @@ backup may be lost.
 For a 0.0.19 backup, download the DMG or ZIP from the
 [AgentPulse 0.0.19 release](https://github.com/chengboonrong/agentpulse/releases/tag/v0.0.19).
 The install script and Homebrew cask don’t let you select an older version.
+
+**After an interruption**, quit all copies again and wait for sync. In Finder,
+press **Command-Shift-.** to show hidden items. Only after confirming you have
+your history, remove abandoned `.agentpulse-<id>.tmp` staging folders beside it
+(including `copy.db` and its companions). Earlier previews may leave a file with
+that same temporary name and suffixes `-journal`, `-wal` or `-shm`. The ID is 24
+hexadecimal characters. Leave the live database, its companions and finished
+`agentpulse-schema-…` backups alone. If unsure, keep the files.
 
 ### Recovering missing prices
 

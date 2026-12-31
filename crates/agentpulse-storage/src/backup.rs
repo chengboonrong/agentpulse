@@ -20,8 +20,15 @@ pub enum OpenIssue {
     Busy,
     Space,
     Access,
+    Destination,
+    Link,
+    Missing,
+    Orphan,
     Invalid,
-    Version,
+    Version { found: i64, latest: usize },
+    Migration(usize),
+    Commit,
+    Setup,
     Io,
 }
 
@@ -33,15 +40,34 @@ impl std::fmt::Display for OpenIssue {
 
 impl std::error::Error for OpenIssue {}
 
+/// Local launch feedback only. Never discover backups by scanning filenames.
+#[derive(Debug)]
+pub enum BackupReceipt {
+    Unconfirmed(PathBuf),
+    Saved(PathBuf),
+    Upgraded(PathBuf),
+}
+
+impl std::fmt::Display for BackupReceipt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("history open failed after backup publication")
+    }
+}
+
 impl OpenIssue {
     pub fn classify(err: &anyhow::Error) -> Self {
-        if let Some(issue) = err.downcast_ref::<Self>() {
-            return *issue;
-        }
+        // Concrete system errors take precedence over the surrounding step.
         if let Some(e) = err.downcast_ref::<io::Error>() {
             return match e.kind() {
                 io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => Self::Space,
-                io::ErrorKind::PermissionDenied | io::ErrorKind::AlreadyExists => Self::Access,
+                #[cfg(target_os = "macos")]
+                _ if e.raw_os_error() == Some(45) => Self::Destination, // ENOTSUP
+                io::ErrorKind::Unsupported => Self::Destination,
+                io::ErrorKind::NotFound => Self::Missing,
+                io::ErrorKind::PermissionDenied
+                | io::ErrorKind::ReadOnlyFilesystem
+                | io::ErrorKind::AlreadyExists
+                | io::ErrorKind::NotADirectory => Self::Access,
                 _ => Self::Io,
             };
         }
@@ -55,7 +81,8 @@ impl OpenIssue {
                 Self::Access
             }
             Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => Self::Invalid,
-            _ => Self::Io,
+            Some(ErrorCode::SystemIoFailure) => Self::Io,
+            _ => err.downcast_ref::<Self>().copied().unwrap_or(Self::Setup),
         }
     }
 }
@@ -63,10 +90,8 @@ impl OpenIssue {
 fn regular_file(path: &Path) -> Result<bool> {
     match fs::symlink_metadata(path) {
         Ok(m) => {
-            ensure!(
-                m.is_file() && m.nlink() == 1 && m.uid() == uid(),
-                OpenIssue::Access
-            );
+            ensure!(m.is_file() && m.nlink() == 1, OpenIssue::Link);
+            ensure!(m.uid() == uid(), OpenIssue::Access);
             Ok(true)
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -92,34 +117,47 @@ fn companions(path: &Path) -> Result<bool> {
     Ok(found)
 }
 
-fn prepare(path: &Path) -> Result<PathBuf> {
+fn prepare(path: &Path) -> Result<(PathBuf, bool)> {
     let path = std::path::absolute(path)?;
     let dir = path.parent().context("missing data directory")?;
-    // macOS uses system aliases for /tmp and /var (including TMPDIR).
-    for part in dir.ancestors() {
-        if cfg!(target_os = "macos") && (part == Path::new("/tmp") || part == Path::new("/var")) {
-            continue;
-        }
-        match fs::symlink_metadata(part) {
-            Ok(m) => ensure!(m.is_dir(), OpenIssue::Access),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-            Err(e) => return Err(e.into()),
-        }
-    }
+    // Resolve directory aliases once. Only the configured database may itself
+    // be a link. SQLite uses the resolved name for all of its companions.
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(dir)?;
     let dir = dir.canonicalize()?;
-    let meta = dir.metadata()?;
-    ensure!(
-        meta.uid() == uid() && meta.mode() & 0o022 == 0,
-        OpenIssue::Access
-    );
     let path = dir.join(path.file_name().context("missing database name")?);
     let sidecars = companions(&path)?;
-    if !regular_file(&path)? {
-        ensure!(!sidecars, OpenIssue::Invalid);
+    let linked = path.is_symlink();
+    let path = if linked {
+        ensure!(!sidecars, OpenIssue::Link);
+        let target = path.canonicalize()?;
+        ensure!(
+            !target
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("agentpulse-schema-"))
+                && !target
+                    .parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|n| n.to_string_lossy().starts_with(".agentpulse-")),
+            OpenIssue::Link
+        );
+        companions(&target)?;
+        ensure!(regular_file(&target)?, OpenIssue::Missing);
+        target
+    } else {
+        path
+    };
+    if !linked && !regular_file(&path)? {
+        // A lone shared-memory index contains no history.
+        if sidecars {
+            for suffix in ["-wal", "-journal"] {
+                let mut name = path.as_os_str().to_owned();
+                name.push(suffix);
+                ensure!(!regular_file(Path::new(&name))?, OpenIssue::Orphan);
+            }
+        }
         match private_file(&path) {
             Ok(_) => (),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
@@ -128,7 +166,7 @@ fn prepare(path: &Path) -> Result<PathBuf> {
             Err(e) => return Err(e.into()),
         }
     }
-    Ok(path)
+    Ok((path, linked))
 }
 
 // Avoid following a link or opening an extra source descriptor. Closing one
@@ -177,12 +215,47 @@ fn connect(path: &Path, access: OpenFlags) -> Result<Connection> {
 }
 
 pub(super) fn open(path: &Path) -> Result<(Connection, Option<PathBuf>)> {
-    let path = prepare(path)?;
+    let mut receipt = None;
+    match open_inner(path, &mut receipt) {
+        Ok(conn) => Ok((conn, receipt.map(BackupReceipt::into_path))),
+        Err(err) => Err(match receipt {
+            Some(info) => err.context(info),
+            None => err,
+        }),
+    }
+}
+
+impl BackupReceipt {
+    fn into_path(self) -> PathBuf {
+        match self {
+            Self::Unconfirmed(path) | Self::Saved(path) | Self::Upgraded(path) => path,
+        }
+    }
+}
+
+fn open_inner(path: &Path, receipt: &mut Option<BackupReceipt>) -> Result<Connection> {
+    let (path, linked) = prepare(path)?;
     let mut conn = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
-    let mut published = None;
     let check = |c: &Connection| version(c, MIGRATIONS);
-    if check(&conn)? < MIGRATIONS.len() {
+    // SQLITE_OPEN_READ_WRITE may silently yield a read-only connection.
+    ensure!(!conn.is_readonly(rusqlite::MAIN_DB)?, OpenIssue::Access);
+    let current = check(&conn)?;
+    if linked {
+        // Never chmod or initialize an unrelated file reached through a link.
+        ensure!(
+            current > 0
+                && conn
+                    .prepare(
+                        "SELECT sessions.session_id, usage_events.event_id, ingest_files.offset
+                 FROM sessions, usage_events, ingest_files LIMIT 0"
+                    )
+                    .is_ok(),
+            OpenIssue::Link
+        );
+    }
+    let upgrading = current < MIGRATIONS.len();
+    if upgrading {
         conn.execute_batch("PRAGMA synchronous=EXTRA; PRAGMA fullfsync=ON;")?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let old = check(&tx)?;
@@ -193,31 +266,92 @@ pub(super) fn open(path: &Path) -> Result<(Connection, Option<PathBuf>)> {
                         .get::<_, bool>(0))?,
                     OpenIssue::Invalid
                 );
-            } else {
-                published = Some(snapshot(&path, old)?);
             }
             protect(&path)?;
+            if old > 0 {
+                snapshot(&path, old, receipt)?;
+            }
             apply_migrations(&tx, MIGRATIONS, old)?;
             #[cfg(test)]
             interrupt("migrated");
         }
-        tx.commit()?;
+        tx.commit().context(OpenIssue::Commit)?;
+        if let Some(info) = receipt.take() {
+            *receipt = Some(BackupReceipt::Upgraded(info.into_path()));
+        }
         #[cfg(test)]
         interrupt("committed");
-        conn.pragma_update(None, "fullfsync", false)?;
     }
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
-    // Changing the journal mode would release the reservation. A rollback-mode
-    // upgrade keeps its journal for this launch and can enter WAL on next open.
-    if published.is_none() {
+    if receipt.is_none() {
         protect(&path)?;
-        conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get::<_, String>(0))?;
     }
-    conn.pragma_update(None, "synchronous", "NORMAL")?;
-    Ok((conn, published))
+    #[cfg(test)]
+    if tests::fault("late") {
+        return Err(OpenIssue::Setup.into());
+    }
+    configure_journal(&conn, upgrading)?;
+    Ok(conn)
 }
 
-fn snapshot(path: &Path, old: usize) -> Result<PathBuf> {
+fn configure_journal(conn: &Connection, upgrading: bool) -> Result<()> {
+    // A WAL switch can write the header and requires autocommit. A competing
+    // reader may still block promotion after the migration has committed.
+    let mode = match conn
+        .pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get::<_, String>(0))
+    {
+        Ok(mode) => mode,
+        Err(e)
+            if upgrading
+                && conn.is_autocommit()
+                && matches!(
+                    e.sqlite_error_code(),
+                    Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+                ) =>
+        {
+            conn.pragma_query_value(None, "journal_mode", |r| r.get(0))?
+        }
+        Err(e) => return Err(e.into()),
+    };
+    ensure!(conn.is_autocommit(), OpenIssue::Setup);
+    match mode.as_str() {
+        "wal" => {
+            if upgrading {
+                conn.pragma_update(None, "fullfsync", false)?;
+            }
+            conn.pragma_update(None, "synchronous", "NORMAL")?;
+        }
+        "delete" | "truncate" | "persist" => conn.pragma_update(None, "synchronous", "EXTRA")?,
+        _ => return Err(OpenIssue::Setup.into()),
+    }
+    Ok(())
+}
+
+// A mode of 0600 alone does not revoke inherited macOS ACL grants. Clear them
+// only on our own new objects, before SQLite can write history or sidecars.
+#[cfg(target_os = "macos")]
+fn clear_acl(file: &File) -> io::Result<()> {
+    use std::ffi::c_void;
+    use std::os::fd::AsRawFd;
+    unsafe extern "C" {
+        fn acl_init(count: i32) -> *mut c_void;
+        fn acl_set_fd(fd: i32, acl: *mut c_void) -> i32;
+        fn acl_free(acl: *mut c_void) -> i32;
+    }
+    // SAFETY: acl_init returns a fresh empty ACL or null. Both handles live
+    // through acl_set_fd and the non-null allocation is released exactly once.
+    unsafe {
+        let acl = acl_init(0);
+        if acl.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let failed = (acl_set_fd(file.as_raw_fd(), acl) != 0).then(io::Error::last_os_error);
+        acl_free(acl);
+        failed.map_or(Ok(()), Err)
+    }
+}
+
+fn snapshot(path: &Path, old: usize, receipt: &mut Option<BackupReceipt>) -> Result<()> {
     let parent = path.parent().context("missing data directory")?;
     let dir = File::open(parent)?;
     let mut reader = connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -228,13 +362,15 @@ fn snapshot(path: &Path, old: usize) -> Result<PathBuf> {
         [],
         |r| r.get(0),
     )?;
+    let bytes = u64::try_from(bytes)?;
     let id: String = read.query_row("SELECT lower(hex(randomblob(12)))", [], |r| r.get(0))?;
-    let tmp = parent.join(format!(".agentpulse-{id}.tmp"));
+    let stage = parent.join(format!(".agentpulse-{id}.tmp"));
     let final_path = parent.join(format!("agentpulse-schema-{old}-{id}.db"));
-    let file = private_file(&tmp)?;
-    let outcome = (|| -> Result<()> {
-        ensure!(!companions(&tmp)?, OpenIssue::Access);
-        let mut dest = connect(&tmp, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    with_staging(&stage, |staging, tmp, file| {
+        #[cfg(target_os = "macos")]
+        clear_acl(file)?;
+        check_file(tmp, file)?;
+        let mut dest = connect(tmp, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         #[cfg(test)]
         if tests::fault("full") {
             dest.execute_batch("PRAGMA max_page_count=1")?;
@@ -258,25 +394,61 @@ fn snapshot(path: &Path, old: usize) -> Result<PathBuf> {
         if tests::fault("invalid") {
             file.set_len(0)?;
         }
-        validate(&tmp, &file, old, bytes.try_into()?)?;
+        validate(tmp, file, old, bytes).map_err(|err| {
+            if OpenIssue::classify(&err) == OpenIssue::Setup {
+                err.context(OpenIssue::Invalid)
+            } else {
+                err
+            }
+        })?;
         #[cfg(test)]
         interrupt("validated");
-        sync(&file)?;
+        sync(file)?;
         ensure!(!companions(&final_path)?, OpenIssue::Access);
-        publish(&tmp, &final_path)?;
+        publish(tmp, &final_path)?;
+        *receipt = Some(BackupReceipt::Unconfirmed(final_path.clone()));
         #[cfg(test)]
         interrupt("renamed");
+        #[cfg(test)]
+        if tests::fault("unconfirmed") {
+            return Err(io::Error::other("simulated sync error").into());
+        }
         sync(&dir)?;
+        sync(staging)?;
+        check_file(&final_path, file)?;
+        ensure!(file.metadata()?.len() == bytes, OpenIssue::Invalid);
+        *receipt = Some(BackupReceipt::Saved(final_path));
         #[cfg(test)]
         interrupt("published");
         Ok(())
-    })();
-    if outcome.is_err() && same_file(&tmp, &file).unwrap_or(false) {
-        let _ = fs::remove_file(&tmp);
-    }
-    outcome?;
+    })?;
     reader.close().map_err(|(_, e)| e)?;
-    Ok(final_path)
+    Ok(())
+}
+
+fn with_staging(stage: &Path, write: impl FnOnce(&File, &Path, &File) -> Result<()>) -> Result<()> {
+    fs::DirBuilder::new().mode(0o700).create(stage)?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(target_os = "macos")]
+    options.custom_flags(0x0010_0000 | 0x0000_0100); // O_DIRECTORY | O_NOFOLLOW
+    let staging = options.open(stage)?;
+    let outcome = (|| -> Result<()> {
+        #[cfg(target_os = "macos")]
+        clear_acl(&staging)?;
+        let tmp = stage.join("copy.db");
+        let file = private_file(&tmp)?;
+        let result = write(&staging, &tmp, &file);
+        if result.is_err() && same_file(&tmp, &file).unwrap_or(false) {
+            let _ = fs::remove_file(&tmp);
+        }
+        result
+    })();
+    if same_file(stage, &staging).unwrap_or(false) {
+        // Never recurse into a directory with unexpected entries.
+        let _ = fs::remove_dir(stage);
+    }
+    outcome
 }
 
 fn same_file(path: &Path, file: &File) -> io::Result<bool> {
@@ -285,13 +457,23 @@ fn same_file(path: &Path, file: &File) -> io::Result<bool> {
     Ok((entry.dev(), entry.ino()) == (fd.dev(), fd.ino()))
 }
 
-fn validate(path: &Path, file: &File, old: usize, bytes: u64) -> Result<()> {
-    let m = file.metadata()?;
+fn check_file(path: &Path, file: &File) -> Result<()> {
     ensure!(
-        same_file(path, file)? && m.mode() & 0o777 == 0o600 && m.nlink() == 1 && !companions(path)?,
+        regular_file(path)? && same_file(path, file)? && !companions(path)?,
         OpenIssue::Access
     );
-    ensure!(m.len() == bytes, OpenIssue::Invalid);
+    // Some volumes synthesize owner execute permission. Only the owner
+    // may read or write, and both must be available to that owner.
+    ensure!(
+        file.metadata()?.mode() & 0o677 == 0o600,
+        OpenIssue::Destination
+    );
+    Ok(())
+}
+
+fn validate(path: &Path, file: &File, old: usize, bytes: u64) -> Result<()> {
+    check_file(path, file)?;
+    ensure!(file.metadata()?.len() == bytes, OpenIssue::Invalid);
     let copy = connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     ensure!(version(&copy, MIGRATIONS)? == old, OpenIssue::Invalid);
     let mut expected = Connection::open_in_memory()?;

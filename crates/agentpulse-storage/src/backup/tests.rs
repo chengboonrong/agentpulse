@@ -20,6 +20,7 @@ fn copies(dir: &Path) -> Vec<PathBuf> {
     fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|ext| ext == "db"))
         .filter(|p| {
             p.file_name()
                 .unwrap()
@@ -109,13 +110,132 @@ fn refuses_unsafe_names_and_never_replaces_an_entry() {
     assert!(open(&path).is_err());
     fs::remove_file(&path).unwrap();
     symlink(dir.path(), &path).unwrap();
-    assert!(open(&path.join("other.db")).is_err());
+    assert!(open(&path).is_err());
     let tmp = dir.path().join("stage");
     private_file(&tmp).unwrap();
     assert!(publish(&tmp, &path).is_err());
     assert!(publish(&tmp, &victim).is_err());
     assert!(tmp.exists());
     assert_eq!(fs::read(victim).unwrap(), b"untouched");
+}
+
+#[test]
+fn directory_aliases_allow_new_current_and_legacy_histories_in_shared_folders() {
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("real");
+    let alias = dir.path().join("alias");
+    symlink(&target, &alias).unwrap();
+    assert!(open(&alias.join("db")).is_err());
+    assert!(!target.exists());
+    fs::create_dir(&target).unwrap();
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o775)).unwrap();
+    assert!(open(&alias.join("new.db")).unwrap().1.is_none());
+    assert!(open(&target.join("new.db")).unwrap().1.is_none());
+    assert!(open(&alias.join("new.db")).unwrap().1.is_none());
+    drop(legacy(&target.join("db"), 6));
+    let (conn, saved) = open(&alias.join("db")).unwrap();
+    let saved = saved.unwrap();
+    assert_eq!(saved.parent().unwrap(), target.canonicalize().unwrap());
+    assert_eq!(target.metadata().unwrap().mode() & 0o777, 0o775);
+    assert_eq!(offset(&Connection::open(saved).unwrap()), 123);
+    assert_eq!(copies(&target).len(), 1);
+    let mode: String = conn
+        .pragma_query_value(None, "journal_mode", |r| r.get(0))
+        .unwrap();
+    assert_eq!(mode, "wal");
+    assert_eq!(
+        conn.pragma_query_value(None, "synchronous", |r| r.get::<_, i32>(0))
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn shared_parent_alone_permits_upgrades() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join("db");
+    drop(legacy(&db, 6));
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o775)).unwrap();
+    assert!(open(&db).unwrap().1.is_some());
+}
+
+#[test]
+fn rollback_mode_is_durable_when_a_reader_delays_wal_promotion() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join("db");
+    let conn = legacy(&db, 6);
+    conn.busy_timeout(std::time::Duration::ZERO).unwrap();
+    let reader = Connection::open(&db).unwrap();
+    reader
+        .execute_batch("BEGIN; SELECT * FROM ingest_files;")
+        .unwrap();
+    configure_journal(&conn, true).unwrap();
+    let mode = || {
+        conn.pragma_query_value(None, "journal_mode", |r| r.get::<_, String>(0))
+            .unwrap()
+    };
+    let sync = || {
+        conn.pragma_query_value(None, "synchronous", |r| r.get::<_, i32>(0))
+            .unwrap()
+    };
+    assert_eq!(mode(), "delete");
+    assert_eq!(sync(), 3);
+    drop(reader);
+    configure_journal(&conn, false).unwrap();
+    assert_eq!(mode(), "wal");
+    assert_eq!(sync(), 1);
+}
+
+#[test]
+fn published_identity_and_sidecars_are_checked_without_following_links() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("copy.db");
+    let file = private_file(&path).unwrap();
+    check_file(&path, &file).unwrap();
+    let side = dir.path().join("copy.db-wal");
+    fs::write(&side, b"stale").unwrap();
+    assert!(check_file(&path, &file).is_err());
+    fs::remove_file(&side).unwrap();
+    let moved = dir.path().join("original");
+    fs::rename(&path, &moved).unwrap();
+    symlink(&moved, &path).unwrap();
+    assert!(check_file(&path, &file).is_err());
+    fs::remove_file(&path).unwrap();
+    let replacement = private_file(&path).unwrap();
+    assert!(check_file(&path, &file).is_err());
+    check_file(&path, &replacement).unwrap();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn backup_drops_inherited_read_grants() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join("db");
+    drop(legacy(&db, 6));
+    assert!(
+        Command::new("/bin/chmod")
+            .args(["+a", "everyone allow read,file_inherit,directory_inherit"])
+            .arg(dir.path())
+            .status()
+            .unwrap()
+            .success()
+    );
+    let acl = |path: &Path| {
+        let output = Command::new("/bin/ls")
+            .arg("-le")
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let probe = dir.path().join("probe");
+    private_file(&probe).unwrap();
+    let inherited = acl(&probe);
+    assert!(inherited.contains("everyone") && inherited.contains("allow read"));
+    let saved = open(&db).unwrap().1.unwrap();
+    assert_eq!(saved.metadata().unwrap().mode() & 0o777, 0o600);
+    assert!(!acl(&saved).contains("everyone"));
 }
 
 #[test]
@@ -129,11 +249,13 @@ fn unwritable_directory_preserves_the_original() {
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
     let result = open(&db);
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(result.is_err());
+    assert_eq!(OpenIssue::classify(&result.unwrap_err()), OpenIssue::Access);
     assert_eq!(
-        version(&Connection::open(db).unwrap(), MIGRATIONS).unwrap(),
+        version(&Connection::open(&db).unwrap(), MIGRATIONS).unwrap(),
         6
     );
+    assert!(copies(dir.path()).is_empty());
+    assert!(open(&db).unwrap().1.is_some());
 }
 
 pub(super) fn fault(name: &str) -> bool {
@@ -154,7 +276,16 @@ fn child() {
         return;
     };
     let result = open(Path::new(&path));
-    if fault("invalid") || fault("full") {
+    if fault("unconfirmed") || fault("late") {
+        let err = result.unwrap_err();
+        let receipt = err.downcast_ref::<BackupReceipt>().unwrap();
+        let saved = match receipt {
+            BackupReceipt::Unconfirmed(path) if fault("unconfirmed") => path,
+            BackupReceipt::Upgraded(path) if fault("late") => path,
+            other => panic!("wrong confirmation state: {other:?}"),
+        };
+        assert_eq!(offset(&Connection::open(saved).unwrap()), 123);
+    } else if fault("invalid") || fault("full") {
         let err = result.unwrap_err();
         assert_eq!(
             OpenIssue::classify(&err),
@@ -240,7 +371,9 @@ fn concurrent_processes_reserve_one_snapshot() {
     c.execute_batch("BEGIN IMMEDIATE; UPDATE ingest_files SET offset=222")
         .unwrap();
     let mut a = launch(&db, "normal").spawn().unwrap();
-    let mut b = launch(&db, "normal").spawn().unwrap();
+    let alias = dir.path().join("alias");
+    symlink(dir.path(), &alias).unwrap();
+    let mut b = launch(&alias.join("db"), "normal").spawn().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert!(copies(dir.path()).is_empty());
     c.execute_batch("COMMIT").unwrap();
@@ -277,9 +410,145 @@ fn later_migration_failure_rolls_back_every_step() {
     c.execute_batch("CREATE VIEW tracked_processes AS SELECT 1")
         .unwrap();
     drop(c);
-    assert!(open(&db).is_err());
+    let err = open(&db).unwrap_err();
+    assert_eq!(OpenIssue::classify(&err), OpenIssue::Migration(4));
+    let Some(BackupReceipt::Saved(path)) = err.downcast_ref::<BackupReceipt>() else {
+        panic!("missing pre-commit backup location");
+    };
+    assert_eq!(
+        path.canonicalize().unwrap(),
+        copies(dir.path())[0].canonicalize().unwrap()
+    );
     let c = Connection::open(&db).unwrap();
     assert_eq!(version(&c, MIGRATIONS).unwrap(), 1);
     assert_eq!(offset(&c), 123);
     assert_eq!(copies(dir.path()).len(), 1);
+}
+
+#[test]
+fn errors_after_rename_and_after_commit_keep_the_right_receipt() {
+    for stage in ["unconfirmed", "late"] {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("db");
+        drop(legacy(&db, 6));
+        assert!(launch(&db, stage).status().unwrap().success());
+        let old = stage == "unconfirmed";
+        let c = Connection::open(&db).unwrap();
+        assert_eq!(version(&c, MIGRATIONS).unwrap(), if old { 6 } else { 7 });
+        drop(c);
+        let first = copies(dir.path()).pop().unwrap();
+        let before = fs::read(&first).unwrap();
+        assert_eq!(open(&db).unwrap().1.is_some(), old);
+        assert_eq!(fs::read(&first).unwrap(), before);
+        assert_eq!(copies(dir.path()).len(), 1 + usize::from(old));
+    }
+}
+
+#[test]
+fn direct_history_link_uses_the_targets_committed_wal_and_backup_folder() {
+    let dir = tempdir().unwrap();
+    let real = dir.path().join("data");
+    fs::create_dir(&real).unwrap();
+    let target = real.join("history");
+    let alias = dir.path().join("db");
+    let c = legacy(&target, 6);
+    c.execute_batch("PRAGMA journal_mode=WAL; UPDATE ingest_files SET offset=777")
+        .unwrap();
+    symlink("data/history", &alias).unwrap();
+    let misplaced = dir.path().join("db-wal");
+    fs::write(&misplaced, b"ambiguous").unwrap();
+    assert!(open(&alias).is_err());
+    assert_eq!(fs::read(&misplaced).unwrap(), b"ambiguous");
+    fs::remove_file(misplaced).unwrap();
+    let (_, path) = open(&alias).unwrap();
+    let path = path.unwrap();
+    assert_eq!(path.parent().unwrap(), real.canonicalize().unwrap());
+    assert_eq!(offset(&Connection::open(path).unwrap()), 777);
+    assert!(open(&alias).unwrap().1.is_none());
+    assert!(alias.is_symlink());
+    assert!(!companions(&alias).unwrap());
+}
+
+#[test]
+fn read_only_history_cannot_accumulate_backups() {
+    if uid() == 0 {
+        return;
+    }
+    let dir = tempdir().unwrap();
+    let db = dir.path().join("db");
+    drop(legacy(&db, 6));
+    fs::set_permissions(&db, fs::Permissions::from_mode(0o400)).unwrap();
+    for _ in 0..2 {
+        assert!(open(&db).is_err());
+        assert!(copies(dir.path()).is_empty());
+    }
+    fs::set_permissions(&db, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(open(&db).unwrap().1.is_some());
+}
+
+#[test]
+fn standalone_check_rejects_wrong_length_and_damaged_index_page() {
+    use std::os::unix::fs::FileExt;
+    let dir = tempdir().unwrap();
+    let db = dir.path().join("db");
+    let c = legacy(&db, 6);
+    let page: i64 = c
+        .query_row(
+            "SELECT rootpage FROM sqlite_schema WHERE name='usage_events_ts'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let size: i64 = c
+        .pragma_query_value(None, "page_size", |r| r.get(0))
+        .unwrap();
+    drop(c);
+    fs::set_permissions(&db, fs::Permissions::from_mode(0o600)).unwrap();
+    let file = OpenOptions::new().write(true).open(&db).unwrap();
+    let bytes = file.metadata().unwrap().len();
+    validate(&db, &file, 6, bytes).unwrap();
+    assert!(validate(&db, &file, 6, bytes + 1).is_err());
+    // Invalid b-tree page kind, with the schema, length and version still intact.
+    file.write_all_at(&[0], ((page - 1) * size) as u64).unwrap();
+    let err = validate(&db, &file, 6, bytes).unwrap_err();
+    assert_eq!(OpenIssue::classify(&err), OpenIssue::Invalid);
+    assert!(open(&db).is_err());
+    assert!(copies(dir.path()).is_empty());
+}
+
+#[test]
+fn a_lone_shared_memory_index_is_disposable_but_journals_are_preserved() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join("db");
+    fs::write(dir.path().join("db-shm"), []).unwrap();
+    let journal = dir.path().join("db-journal");
+    fs::write(&journal, b"keep").unwrap();
+    assert_eq!(
+        OpenIssue::classify(&open(&db).unwrap_err()),
+        OpenIssue::Orphan
+    );
+    assert_eq!(fs::read(&journal).unwrap(), b"keep");
+    fs::remove_file(journal).unwrap();
+    assert!(open(&db).unwrap().1.is_none());
+}
+
+#[test]
+fn linked_database_does_not_initialize_or_change_permissions_on_unrelated_files() {
+    let dir = tempdir().unwrap();
+    let other = dir.path().join("other");
+    let link = dir.path().join("db");
+    symlink(&other, &link).unwrap();
+    assert!(open(&link).is_err());
+    assert!(!other.exists());
+    let foreign = Connection::open(&other).unwrap();
+    foreign
+        .execute_batch("CREATE TABLE other(id); PRAGMA user_version=6")
+        .unwrap();
+    drop(foreign);
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o644)).unwrap();
+    let before = fs::read(&other).unwrap();
+    assert!(open(&link).is_err());
+    assert_eq!(fs::read(&other).unwrap(), before);
+    assert_eq!(other.metadata().unwrap().mode() & 0o777, 0o644);
+    assert!(copies(dir.path()).is_empty());
 }

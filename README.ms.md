@@ -177,6 +177,21 @@ pangkalan data serta ruang untuk fail sementara. Setiap sandaran yang siap kekal
 sehingga anda memadamnya. Jika naik taraf terganggu, mungkin ada salinan
 tambahan. Jika sandaran gagal, selesaikan masalah yang dipaparkan dan buka
 semula AgentPulse. Pemasangan baharu tidak menghasilkan sandaran.
+Sesiapa yang boleh menulis dalam folder ini boleh mengubah sejarah dan
+sandarannya, jadi folder peribadi lebih selamat.
+
+Jika folder dikongsi atau disegerakkan, tutup semua salinan pada **setiap Mac**
+dan tunggu penyegerakan selesai sebelum menaik taraf atau memulihkan data.
+Kunci SQLite tidak meliputi salinan yang disegerakkan. Jika folder atau
+pangkalan data ialah pautan, gunakan lokasi dan nama sebenar pangkalan data
+serta fail iringannya dalam semua langkah. Selesaikan sebarang konflik fail
+di sisi pautan dahulu. Elakkan pautan keras.
+
+Pada exFAT dan FAT32, AgentPulse tidak dapat menyimpan sandaran peribadi tanpa
+risiko menimpa fail. Tutup semua salinan dan salin seluruh folder data termasuk
+pangkalan data sebenar serta fail iringannya ke folder APFS peribadi setempat.
+Semak salinan dan tetapkan AgentPulse supaya menggunakannya sebelum dibuka
+semula. Simpan fail asal.
 
 1. Sebelum mengemas kini, pilih **Keluar AgentPulse** pada bar menu. Menutup
    tetingkap sahaja membiarkan aplikasi terus berjalan. Hentikan juga semua
@@ -201,6 +216,15 @@ selepas waktu sandaran mungkin hilang.
 Untuk sandaran 0.0.19, muat turun DMG atau ZIP daripada
 [keluaran AgentPulse 0.0.19](https://github.com/chengboonrong/agentpulse/releases/tag/v0.0.19).
 Skrip pemasangan dan Homebrew Cask tidak membenarkan anda memilih versi lama.
+
+**Selepas gangguan**, tutup semua salinan dan tunggu penyegerakan selesai.
+Dalam Finder, tekan **Command-Shift-.** untuk memaparkan item tersembunyi.
+Setelah memastikan sejarah masih ada, padam hanya folder sementara
+`.agentpulse-<id>.tmp` yang ditinggalkan di sebelahnya, termasuk `copy.db` dan
+fail iringannya. Versi pratonton lama mungkin meninggalkan fail dengan nama
+sementara yang sama serta akhiran `-journal`, `-wal` atau `-shm`. ID terdiri
+daripada 24 aksara perenambelasan. Jangan padam pangkalan data aktif, fail
+iringannya atau sandaran lengkap `agentpulse-schema-…`. Jika ragu, simpan fail.
 
 ### Memulihkan anggaran kos yang tiada
 
