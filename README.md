@@ -219,7 +219,13 @@ If you share or sync the folder, quit every copy on **every Mac** and wait for
 sync to finish before upgrading or restoring. SQLite locks do not coordinate
 separate synced copies. For a linked folder or database, work beside the actual
 database, using its real name and matching companions throughout these steps.
-Resolve any conflicting files beside the link first. Do not use hard links.
+For example, if the final target is `history`, replace `agentpulse.db` with
+`history` below, including in names like `history-wal` and when restoring.
+Check for conflicts beside each link first. Do not use hard links.
+
+If the database is missing or empty but recovery files remain, keep every file.
+With all copies closed, restore the original database and its matching files
+together before reopening. Never guess which database a journal belongs to.
 
 On exFAT and FAT32, AgentPulse cannot publish a private backup without risking
 replacement. With all copies closed, copy the complete data folder, including

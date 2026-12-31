@@ -275,6 +275,17 @@ fn child() {
     let Some(path) = std::env::var_os("AP_STORAGE_TEST_DB") else {
         return;
     };
+    if fault("hot-journal") {
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(
+            "PRAGMA journal_mode=DELETE; PRAGMA cache_size=2; BEGIN IMMEDIATE;
+             UPDATE ingest_files SET offset=999;
+             CREATE TABLE spill(x BLOB); INSERT INTO spill VALUES(zeroblob(100000));",
+        )
+        .unwrap();
+        // Leave uncommitted writes for SQLite's rollback recovery.
+        std::process::exit(42);
+    }
     let result = open(Path::new(&path));
     if fault("unconfirmed") || fault("late") {
         let err = result.unwrap_err();
@@ -470,6 +481,126 @@ fn direct_history_link_uses_the_targets_committed_wal_and_backup_folder() {
 }
 
 #[test]
+fn intermediate_wal_blocks_upgrade_until_reunited_with_its_database() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let middle = root.join("tree/b");
+    let real = root.join("tree/c");
+    fs::create_dir_all(&middle).unwrap();
+    fs::create_dir(&real).unwrap();
+    let alias = root.join("agentpulse.db");
+    symlink("tree/b", root.join("route")).unwrap();
+    symlink("route/history", &alias).unwrap();
+    let link = middle.join("history");
+    let target = real.join("history");
+    let c = legacy(&link, 6);
+    c.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+        .unwrap();
+    c.execute_batch(
+        "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; UPDATE ingest_files SET offset=777",
+    )
+    .unwrap();
+    drop(c);
+    fs::rename(&link, &target).unwrap();
+    symlink("../c/history", &link).unwrap();
+    let bare = root.join("bare");
+    fs::copy(&target, &bare).unwrap();
+    assert_eq!(offset(&Connection::open(bare).unwrap()), 123);
+
+    let wal = middle.join("history-wal");
+    let before = fs::read(&target).unwrap();
+    let frames = fs::read(&wal).unwrap();
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
+    let mode = target.metadata().unwrap().mode();
+    assert_eq!(
+        OpenIssue::classify(&open(&alias).unwrap_err()),
+        OpenIssue::Link
+    );
+    assert_eq!(fs::read(&target).unwrap(), before);
+    assert_eq!(target.metadata().unwrap().mode(), mode);
+    assert_eq!(fs::read(&wal).unwrap(), frames);
+    assert!(!companions(&target).unwrap());
+    assert!(copies(&real).is_empty());
+
+    for name in ["history-wal", "history-shm"] {
+        if middle.join(name).exists() {
+            fs::rename(middle.join(name), real.join(name)).unwrap();
+        }
+    }
+    let (live, saved) = open(&alias).unwrap();
+    let saved = saved.unwrap();
+    assert_eq!(saved.parent().unwrap(), real.canonicalize().unwrap());
+    assert!(!companions(&saved).unwrap());
+    let backup = connect(&saved, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert_eq!(version(&backup, MIGRATIONS).unwrap(), 6);
+    assert_eq!(version(&live, MIGRATIONS).unwrap(), 7);
+    assert_eq!((offset(&backup), offset(&live)), (777, 777));
+    assert!(alias.is_symlink() && link.is_symlink());
+}
+
+#[test]
+fn chained_links_reject_intermediate_sidecars_and_cycles() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let alias = root.join("agentpulse.db");
+    symlink("one", &alias).unwrap();
+    symlink("two", root.join("one")).unwrap();
+    symlink("real", root.join("two")).unwrap();
+    drop(legacy(&root.join("real"), 6));
+    for name in ["one-shm", "two-journal", "two-wal"] {
+        let file = root.join(name);
+        fs::write(&file, b"keep").unwrap();
+        assert_eq!(
+            OpenIssue::classify(&open(&alias).unwrap_err()),
+            OpenIssue::Link
+        );
+        assert_eq!(fs::read(&file).unwrap(), b"keep");
+        fs::remove_file(file).unwrap();
+    }
+    for target in ["real/", "real/.", "one"] {
+        fs::remove_file(root.join("two")).unwrap();
+        symlink(target, root.join("two")).unwrap();
+        assert_eq!(
+            OpenIssue::classify(&open(&alias).unwrap_err()),
+            OpenIssue::Link
+        );
+    }
+    assert!(copies(root).is_empty());
+}
+
+#[test]
+fn linked_hidden_history_is_allowed_but_stages_and_backups_are_not() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let alias = root.join("agentpulse.db");
+    let data = root.join(".agentpulse-data");
+    fs::create_dir(&data).unwrap();
+    drop(legacy(&data.join("history"), 6));
+    symlink(".agentpulse-data/history", &alias).unwrap();
+    let saved = open(&alias).unwrap().1.unwrap();
+    assert_eq!(saved.parent().unwrap(), data.canonicalize().unwrap());
+    assert!(open(&alias).unwrap().1.is_none());
+    fs::remove_file(&alias).unwrap();
+
+    let stage = root.join(".agentpulse-0123456789abcdef01234567.tmp");
+    fs::create_dir(&stage).unwrap();
+    let copy = stage.join("copy.db");
+    fs::copy(&saved, &copy).unwrap();
+    let preview = root.join(".agentpulse-abcdef0123456789abcdef01.tmp");
+    fs::copy(&saved, &preview).unwrap();
+    for path in [&copy, &saved, &preview] {
+        let before = fs::read(path).unwrap();
+        symlink(path, &alias).unwrap();
+        assert_eq!(
+            OpenIssue::classify(&open(&alias).unwrap_err()),
+            OpenIssue::Link
+        );
+        assert_eq!(fs::read(path).unwrap(), before);
+        fs::remove_file(&alias).unwrap();
+    }
+}
+
+#[test]
 fn read_only_history_cannot_accumulate_backups() {
     if uid() == 0 {
         return;
@@ -552,4 +683,92 @@ fn linked_database_does_not_initialize_or_change_permissions_on_unrelated_files(
     assert_eq!(fs::read(&other).unwrap(), before);
     assert_eq!(other.metadata().unwrap().mode() & 0o777, 0o644);
     assert!(copies(dir.path()).is_empty());
+}
+
+#[test]
+fn an_empty_placeholder_cannot_discard_committed_wal() {
+    recovery_set("wal", 777);
+}
+
+#[test]
+fn an_empty_placeholder_cannot_discard_a_hot_journal() {
+    recovery_set("journal", 123);
+}
+
+fn recovery_set(kind: &str, expected: i64) {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let target = root.join("history");
+    let c = legacy(&target, 6);
+    if kind == "wal" {
+        c.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+            .unwrap();
+        c.execute_batch("PRAGMA journal_mode=WAL; UPDATE ingest_files SET offset=777")
+            .unwrap();
+        drop(c);
+    } else {
+        drop(c);
+        assert_eq!(
+            launch(&target, "hot-journal").status().unwrap().code(),
+            Some(42)
+        );
+    }
+    let companion = root.join(format!("history-{kind}"));
+    let bytes = fs::read(&companion).unwrap();
+    assert!(bytes.len() > 512);
+    let original = root.join("original");
+    fs::rename(&target, &original).unwrap();
+    let link = root.join("db");
+    symlink("history", &link).unwrap();
+    for placeholder in [false, true] {
+        if placeholder {
+            fs::write(&target, []).unwrap();
+            fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        for path in [&target, &link] {
+            assert_eq!(
+                OpenIssue::classify(&open(path).unwrap_err()),
+                OpenIssue::Orphan
+            );
+            assert_eq!(fs::read(&companion).unwrap(), bytes);
+            assert_eq!(target.exists(), placeholder);
+            if placeholder {
+                assert_eq!(target.metadata().unwrap().len(), 0);
+                assert_eq!(target.metadata().unwrap().mode() & 0o777, 0o644);
+            }
+            assert!(copies(root).is_empty());
+        }
+    }
+    fs::remove_file(&target).unwrap();
+    fs::rename(&original, &target).unwrap();
+    let (live, saved) = open(&link).unwrap();
+    assert_eq!(offset(&live), expected);
+    let backup = connect(&saved.unwrap(), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert_eq!(version(&backup, MIGRATIONS).unwrap(), 6);
+    assert_eq!(offset(&backup), expected);
+}
+
+#[test]
+fn empty_database_without_recovery_data_is_a_new_install() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join("history");
+    fs::write(&db, []).unwrap();
+    assert!(open(&db).unwrap().1.is_none());
+    assert!(copies(dir.path()).is_empty());
+}
+
+#[test]
+fn database_link_walk_is_bounded() {
+    let dir = tempdir().unwrap();
+    let path = |i: i32| dir.path().join(i.to_string());
+    drop(legacy(&path(0), 6));
+    for i in 1..=41 {
+        symlink((i - 1).to_string(), path(i)).unwrap();
+    }
+    assert_eq!(
+        OpenIssue::classify(&open(&path(41)).unwrap_err()),
+        OpenIssue::Link
+    );
+    assert!(copies(dir.path()).is_empty());
+    assert!(open(&path(40)).unwrap().1.is_some());
 }

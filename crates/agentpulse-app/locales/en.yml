@@ -24,7 +24,7 @@ backup.io: "AgentPulse couldn’t open or save history in %{folder}. Check the d
 backup.link: "The history files in %{folder} have unsafe or conflicting links. Quit AgentPulse and check the original database and its companion files together."
 backup.migration: "History update step %{step} failed in %{folder}. Keep the files and report the step number when asking for help."
 backup.missing: "AgentPulse can’t find the history location in %{folder}. Reconnect the drive and check the path before reopening."
-backup.orphan: "The database is missing in %{folder}. Keep agentpulse.db-wal or agentpulse.db-journal with the original database. Quit AgentPulse and restore the complete set."
+backup.orphan: "The database for %{folder} is missing or empty, but recovery files remain. Quit AgentPulse. Keep all files and restore the original database with its matching companion files."
 backup.saved: "Saved your pre-upgrade history in %{path}"
 backup.setup: "AgentPulse couldn’t prepare history in %{folder}. Keep the files and ask for help."
 backup.space: "There isn’t enough space to save history in %{folder}. Free up disk space and reopen AgentPulse."

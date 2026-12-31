@@ -184,8 +184,15 @@ Jika folder dikongsi atau disegerakkan, tutup semua salinan pada **setiap Mac**
 dan tunggu penyegerakan selesai sebelum menaik taraf atau memulihkan data.
 Kunci SQLite tidak meliputi salinan yang disegerakkan. Jika folder atau
 pangkalan data ialah pautan, gunakan lokasi dan nama sebenar pangkalan data
-serta fail iringannya dalam semua langkah. Selesaikan sebarang konflik fail
-di sisi pautan dahulu. Elakkan pautan keras.
+serta fail iringannya dalam semua langkah. Jika nama fail sasaran terakhir ialah
+`history`, gantikan `agentpulse.db` dengan `history` dalam langkah di bawah,
+termasuk nama seperti `history-wal` dan semasa pemulihan. Semak konflik fail
+di setiap pautan dahulu. Elakkan pautan keras.
+
+Jika pangkalan data tiada atau kosong tetapi fail pemulihan masih ada, simpan
+semua fail. Tutup semua salinan AgentPulse dan pulihkan pangkalan data asal
+bersama fail iringan yang sepadan sebelum membuka semula aplikasi. Jangan
+gabungkan fail jika anda tidak pasti fail itu sepadan.
 
 Pada exFAT dan FAT32, AgentPulse tidak dapat menyimpan sandaran peribadi tanpa
 risiko menimpa fail. Tutup semua salinan dan salin seluruh folder data termasuk

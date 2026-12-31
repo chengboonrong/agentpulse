@@ -24,7 +24,7 @@ backup.io: "%{folder} の履歴を開くか保存することができません�
 backup.link: "%{folder} の履歴ファイルのリンクが安全でないか、競合しています。AgentPulse を終了し、元のデータベースと関連ファイルを一緒に確認してください。"
 backup.migration: "%{folder} の履歴の更新が手順 %{step} で失敗しました。ファイルを残し、手順番号を添えて詳しい人にご相談ください。"
 backup.missing: "%{folder} の履歴の保存先が見つかりません。ドライブを再接続し、パスを確認してから開き直してください。"
-backup.orphan: "%{folder} にデータベースがありません。agentpulse.db-wal や agentpulse.db-journal は元のデータベースと一緒に保管し、AgentPulse を終了して一式を復元してください。"
+backup.orphan: "%{folder} のデータベースが見つからないか空ですが、復旧用ファイルが残っています。AgentPulse を終了してください。どのファイルも削除せず、元のデータベースと対応する関連ファイルを一緒に復元してください。"
 backup.saved: "アップグレード前の履歴を %{path} にバックアップしました。"
 backup.setup: "%{folder} の履歴を準備できませんでした。ファイルを残し、詳しい人にご相談ください。"
 backup.space: "%{folder} に履歴を保存する空き容量が不足しています。ディスクの空きを増やして AgentPulse を開き直してください。"

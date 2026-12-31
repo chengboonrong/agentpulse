@@ -24,7 +24,7 @@ backup.io: "無法開啟或儲存 %{folder} 中的歷史記錄。請檢查磁碟
 backup.link: "%{folder} 中的歷史記錄檔案有不安全或衝突的連結。請結束 AgentPulse，一起檢查原始資料庫及其附屬檔案。"
 backup.migration: "更新 %{folder} 中的歷史記錄時，第 %{step} 步失敗。請保留檔案，並在尋求協助時提供步驟編號。"
 backup.missing: "找不到 %{folder} 中的歷史記錄位置。請重新連接磁碟並檢查路徑，再重新開啟 AgentPulse。"
-backup.orphan: "%{folder} 中缺少資料庫。請將 agentpulse.db-wal 或 agentpulse.db-journal 與原始資料庫一起保留。結束 AgentPulse 後回復整套檔案。"
+backup.orphan: "%{folder} 對應的資料庫遺失或為空，但復原檔案仍在。請結束 AgentPulse，保留所有檔案，將原始資料庫與相符的附屬檔案一併回復。"
 backup.saved: "升級前的歷史記錄已備份至 %{path}"
 backup.setup: "無法準備 %{folder} 中的歷史記錄。請保留檔案並尋求協助。"
 backup.space: "空間不足，無法在 %{folder} 中儲存歷史記錄。請釋放磁碟空間，再重新開啟 AgentPulse。"

@@ -88,13 +88,17 @@ impl OpenIssue {
 }
 
 fn regular_file(path: &Path) -> Result<bool> {
+    Ok(regular_file_len(path)?.is_some())
+}
+
+fn regular_file_len(path: &Path) -> Result<Option<u64>> {
     match fs::symlink_metadata(path) {
         Ok(m) => {
             ensure!(m.is_file() && m.nlink() == 1, OpenIssue::Link);
             ensure!(m.uid() == uid(), OpenIssue::Access);
-            Ok(true)
+            Ok(Some(m.len()))
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
 }
@@ -117,47 +121,66 @@ fn companions(path: &Path) -> Result<bool> {
     Ok(found)
 }
 
+fn stage_name(name: &std::ffi::OsStr) -> bool {
+    name.to_ascii_lowercase()
+        .to_str()
+        .and_then(|s| s.strip_prefix(".agentpulse-")?.strip_suffix(".tmp"))
+        .is_some_and(|id| id.len() == 24 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 fn prepare(path: &Path) -> Result<(PathBuf, bool)> {
     let path = std::path::absolute(path)?;
     let dir = path.parent().context("missing data directory")?;
-    // Resolve directory aliases once. Only the configured database may itself
-    // be a link. SQLite uses the resolved name for all of its companions.
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(dir)?;
     let dir = dir.canonicalize()?;
-    let path = dir.join(path.file_name().context("missing database name")?);
-    let sidecars = companions(&path)?;
-    let linked = path.is_symlink();
-    let path = if linked {
-        ensure!(!sidecars, OpenIssue::Link);
-        let target = path.canonicalize()?;
+    let mut path = dir.join(path.file_name().context("missing database name")?);
+    let mut sidecars = companions(&path)?;
+    // Resolving the whole chain at once could skip committed WAL at an alias.
+    // Resolve only parents so each relative link starts in its real directory.
+    let mut hops = 0;
+    while path.is_symlink() {
+        ensure!(hops < 40 && !sidecars, OpenIssue::Link);
+        hops += 1;
+        let target = fs::read_link(&path)?;
+        // A trailing slash or "/." requires a directory. file_name would strip it.
+        let raw = target.as_os_str().as_encoded_bytes();
         ensure!(
-            !target
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with("agentpulse-schema-"))
-                && !target
-                    .parent()
-                    .and_then(Path::file_name)
-                    .is_some_and(|n| n.to_string_lossy().starts_with(".agentpulse-")),
+            !raw.ends_with(b"/") && !raw.ends_with(b"/."),
             OpenIssue::Link
         );
-        companions(&target)?;
-        ensure!(regular_file(&target)?, OpenIssue::Missing);
-        target
-    } else {
-        path
-    };
-    if !linked && !regular_file(&path)? {
-        // A lone shared-memory index contains no history.
-        if sidecars {
-            for suffix in ["-wal", "-journal"] {
-                let mut name = path.as_os_str().to_owned();
-                name.push(suffix);
-                ensure!(!regular_file(Path::new(&name))?, OpenIssue::Orphan);
+        let target = path.with_file_name(target);
+        let dir = target.parent().ok_or(OpenIssue::Link)?.canonicalize()?;
+        let name = target.file_name().ok_or(OpenIssue::Link)?;
+        ensure!(
+            !name
+                .to_ascii_lowercase()
+                .as_encoded_bytes()
+                .starts_with(b"agentpulse-schema-")
+                && !stage_name(name)
+                && !dir.file_name().is_some_and(stage_name),
+            OpenIssue::Link
+        );
+        path = dir.join(name);
+        sidecars = companions(&path)?;
+    }
+    let linked = hops != 0;
+    let size = regular_file_len(&path)?;
+    // SQLite can discard recovery data on opening an empty placeholder.
+    // A lone shared-memory index contains no history.
+    if sidecars && size.unwrap_or(0) == 0 {
+        for suffix in ["-wal", "-journal"] {
+            let mut name = path.as_os_str().to_owned();
+            name.push(suffix);
+            if let Some(bytes) = regular_file_len(Path::new(&name))? {
+                ensure!(size.is_some() && bytes == 0, OpenIssue::Orphan);
             }
         }
+    }
+    if size.is_none() {
+        ensure!(!linked, OpenIssue::Missing);
         match private_file(&path) {
             Ok(_) => (),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {

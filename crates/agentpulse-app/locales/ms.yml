@@ -24,7 +24,7 @@ backup.io: "AgentPulse tidak dapat membuka atau menyimpan sejarah di %{folder}. 
 backup.link: "Pautan fail sejarah di %{folder} tidak selamat atau bercanggah. Tutup AgentPulse dan semak pangkalan data asal bersama fail iringannya."
 backup.migration: "Kemas kini sejarah di %{folder} gagal pada langkah %{step}. Simpan fail dan nyatakan nombor langkah ini semasa meminta bantuan."
 backup.missing: "Lokasi sejarah di %{folder} tidak ditemukan. Sambungkan semula pemacu dan semak laluan sebelum membuka semula AgentPulse."
-backup.orphan: "Pangkalan data tiada di %{folder}. Simpan agentpulse.db-wal atau agentpulse.db-journal bersama pangkalan data asal. Tutup AgentPulse dan pulihkan set lengkap."
+backup.orphan: "Pangkalan data untuk %{folder} tiada atau kosong, tetapi fail pemulihan masih ada. Tutup AgentPulse. Simpan semua fail dan pulihkan pangkalan data asal bersama fail iringan yang sepadan."
 backup.saved: "Sejarah sebelum naik taraf disandarkan ke %{path}"
 backup.setup: "AgentPulse tidak dapat menyediakan sejarah di %{folder}. Simpan fail dan dapatkan bantuan."
 backup.space: "Ruang tidak mencukupi untuk menyimpan sejarah di %{folder}. Kosongkan ruang cakera dan buka semula AgentPulse."

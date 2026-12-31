@@ -230,10 +230,14 @@ current database need no backup. For an older database, reserve the writer with
 snapshot including committed WAL frames. The online backup API cannot use the
 connection already in a write transaction as its reader.
 
-Resolve directory links once. A database link must resolve to a recognizable
-history without competing companions at the alias. Use the target name and
+Before opening SQLite, follow at most 40 database links, resolving the parent
+directory at each step. Stop if any link has its own `-wal`, `-shm` or `-journal`.
+Only the final, recognizable history may have companions. Use its name and
 directory for the reader, writer, SQLite companions and backup. Refuse hard
-links, unsafe companion entries and a missing database with a WAL or journal.
+links and unsafe companion entries. A missing main file with a WAL or rollback
+journal, or a zero-byte main file with a nonempty WAL or rollback journal,
+must stop before SQLite can discard recovery data. Keep the complete set for
+offline repair. A lone shared-memory index contains no history.
 Check for SQLite read-only fallback and restrict the owned source's mode before
 copying. Stage the copy and its SQLite sidecars in a
 private temporary directory beside the database. On macOS, clear inherited
@@ -274,8 +278,10 @@ finished backups during cleanup. No launch scans for or reuses old stages.
 For an optional manual copy and offline restore, [follow the upgrade steps](../README.md#before-upgrading-from-0019-or-earlier).
 Quit every GUI and CLI copy first. A manual backup includes the database and all
 existing `-wal`, `-shm` and `-journal` files. To restore, move that entire live set
-aside, then copy just the chosen automatic backup as `agentpulse.db` or restore
-one complete manual set. Reopen with the original version. Later activity may be lost.
+aside, then copy just the chosen automatic backup under the original database
+name (normally `agentpulse.db`) or restore one complete manual set. For links, use
+the final target’s directory, name and matching companions throughout. Reopen
+with the original version. Later activity may be lost.
 
 Not stored: prompts, responses, tool inputs or outputs, file contents, API keys. The parser
 does not deserialize those fields at all.
