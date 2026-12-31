@@ -392,6 +392,15 @@ pub fn session_cost_note(cost: Reading<f64>, unpriced: u64) -> Option<String> {
 
 /// Only append a price to existing accessibility labels when it needs qualification.
 pub fn cost_label(label: String, cost: Reading<f64>, unpriced: u64) -> String {
+    cost_label_with_title(label, cost, unpriced, "common.est_cost")
+}
+
+pub fn cost_label_with_title(
+    label: String,
+    cost: Reading<f64>,
+    unpriced: u64,
+    title: &'static str,
+) -> String {
     if unpriced == 0 {
         return label;
     }
@@ -401,7 +410,7 @@ pub fn cost_label(label: String, cost: Reading<f64>, unpriced: u64) -> String {
     let sep = rust_i18n::t!("common.list_separator");
     format!(
         "{label}{sep}{} {amount}{sep}{}",
-        rust_i18n::t!("common.est_cost"),
+        rust_i18n::t!(title),
         unpriced_note(unpriced)
     )
 }
