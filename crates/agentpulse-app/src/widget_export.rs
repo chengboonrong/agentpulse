@@ -295,6 +295,12 @@ fn plan_limit(p: Provider, as_of_ms: i64, w: &agentpulse_core::RateWindow) -> Wi
 
 pub fn phone_payload(snap: &Snapshot, looks: &Looks, animation: Animation) -> Payload {
     let mut phone = payload(snap, false, looks, animation);
+    // Phones don't mark partial amounts yet. Preserve their previous zero/dash
+    // distinction until they can explain a priced zero with missing records.
+    if snap.today_unpriced_events > 0 && snap.today_cost_usd.value() == Some(&0.) {
+        phone.today.cost = DASH.into();
+        phone.today.cost_note = "no price for today's models".into();
+    }
     for (&provider, limits) in &snap.limits {
         for window in limits.primary.iter().chain(&limits.secondary) {
             phone
@@ -347,7 +353,13 @@ fn payload(snap: &Snapshot, stopped: bool, looks: &Looks, animation: Animation) 
                 model: s.model.clone().unwrap_or_else(|| DASH.into()),
                 started_at_ms: s.started_at_ms,
                 tokens: format::wire_tokens(s.tokens.total()),
-                cost: format::wire_approx_cost(s.cost_usd).unwrap_or_else(|| DASH.into()),
+                // The v1 session payload has no missing count. Keep its previous
+                // dash for zero subtotals that clients cannot qualify.
+                cost: if s.unpriced_events > 0 && s.cost_usd.value() == Some(&0.) {
+                    DASH.into()
+                } else {
+                    format::wire_approx_cost(s.cost_usd).unwrap_or_else(|| DASH.into())
+                },
             })
             .collect(),
         limit: crate::menubar::tightest_limit(&snap.limits, snap.taken_at_ms)
@@ -755,6 +767,33 @@ mod tests {
         let p = payload(&u, false, &Looks::default());
         assert_eq!(p.today.cost, DASH);
         assert_eq!(p.sessions[0].project, DASH);
+    }
+
+    #[test]
+    fn mixed_widget_cost_keeps_the_count_separate_and_phone_values_unchanged() {
+        let mut s = snap(&[Active], 0.0);
+        let looks = Looks::default();
+        s.today_unpriced_events = 2;
+        s.sessions[0].unpriced_events = 2;
+        for (cost, expected, unmarked) in [
+            (Reading::Estimated(1.236), "≈ $1.24", "≈ $1.24"),
+            (Reading::Estimated(0.001), "≈ <$0.01", "≈ <$0.01"),
+            (Reading::Estimated(0.), "$0.00", DASH),
+            (Reading::Unavailable, DASH, DASH),
+        ] {
+            s.today_cost_usd = cost;
+            s.sessions[0].cost_usd = cost;
+            let p = payload(&s, false, &looks);
+            assert_eq!(p.today.unpriced, 2);
+            assert_eq!(p.today.cost, expected);
+            let phone = phone_payload(&s, &looks, Animation::default());
+            assert_eq!(phone.today.cost, unmarked);
+            assert_eq!(phone.sessions[0].cost, unmarked);
+            assert_eq!(
+                phone.today.cost_note == "no price for today's models",
+                unmarked == DASH
+            );
+        }
     }
 
     #[test]

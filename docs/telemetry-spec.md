@@ -785,13 +785,16 @@ Evaluated every collector tick by `agentpulse_core::resolve_status`:
 US-only inference. Haiku 5.5 switches to its long-context rates when a request's prompt
 exceeds 100,000 tokens. Rates are first-party API list prices; subscription plans and cloud
 partners bill differently, which is why the figure is labelled an estimate.
-On Mac, Usage and session detail show how many responses lack prices.
-Overview, Sessions rows, the menu bar, the desktop strip and Mac widgets can
-show a positive subtotal without indicating how many responses it omits.
 
 The table lists the supported tiers. For example, Opus 5.6 supports Fast and
-Sonnet 5.6 does not. A zero subtotal with missing prices displays as unavailable.
-A known zero without missing prices still displays as zero.
+Sonnet 5.6 does not.
+
+On Mac, totals with both priced and unpriced records show the priced subtotal
+and how many records it excludes. The desktop strip and Mac widgets mark
+the subtotal with `+?` and give the count in the accessibility label.
+A priced zero with missing prices is still a subtotal. All-unpriced totals
+stay unavailable. Model and project breakdowns lack a priced count, so a
+zero sum with missing prices stays unavailable there.
 
 At startup the collector checks up to 1,024 stored events per tick, through the
 last row present at startup. It fills only missing prices using the active price

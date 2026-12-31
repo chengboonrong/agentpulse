@@ -434,24 +434,50 @@ fn today_tokens(s: &Snapshot, t: Theme) -> Div {
 }
 
 /// Sum over agents with data; None when no agent has data that day.
-fn day_cost(d: &Day) -> Option<(f64, u64)> {
+fn day_cost(d: &Day) -> Option<(f64, u64, u64)> {
     d.agents
         .iter()
         .filter_map(|(_, u)| u.as_ref())
-        .map(|u| (u.cost_usd, u.unpriced_events))
-        .reduce(|a, b| (a.0 + b.0, a.1 + b.1))
+        .map(|u| (u.cost_usd, u.priced_events, u.unpriced_events))
+        .reduce(|a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2))
 }
 
-fn unpriced_note(n: u64) -> String {
-    rust_i18n::t!(
-        if n == 1 {
-            "usage.unpriced_one"
-        } else {
-            "usage.unpriced_many"
-        },
-        n = format::integer(n)
-    )
-    .to_string()
+fn period_cost(days: &[Day]) -> (String, u64) {
+    let total = days
+        .iter()
+        .filter_map(day_cost)
+        .reduce(|a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2));
+    match total {
+        Some((usd, priced, unpriced)) => (counted_cost(usd, priced, unpriced), unpriced),
+        None => (DASH.into(), 0),
+    }
+}
+
+/// Give the excluded count once for the whole day. Mark the individual
+/// partial amounts in the breakdown without repeating the count.
+fn day_tip(d: &Day, date: &str, (usd, priced, unpriced): (f64, u64, u64)) -> String {
+    let parts: Vec<String> = d
+        .agents
+        .iter()
+        .map(|(p, x)| {
+            let v = x
+                .as_ref()
+                .map_or(rust_i18n::t!("usage.no_data").to_string(), |x| {
+                    format::compact_cost(agent_day_reading(*p, x), x.unpriced_events)
+                        .unwrap_or_else(|| DASH.into())
+                });
+            format!("{} {v}", p.label())
+        })
+        .collect();
+    let mut tip = format!(
+        "{date} · {} ({})",
+        counted_cost(usd, priced, unpriced),
+        parts.join(", ")
+    );
+    if unpriced > 0 {
+        tip += rust_i18n::t!("usage.unpriced_suffix", n = format::integer(unpriced)).as_ref();
+    }
+    tip
 }
 
 fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
@@ -461,9 +487,7 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
         .map(|d| day_cost(d).map_or(0., |c| c.0 as f32))
         .collect();
     let max = axis_max(&costs);
-    let total: f64 = u.days.iter().filter_map(day_cost).map(|c| c.0).sum();
-    let unpriced: u64 = u.days.iter().filter_map(day_cost).map(|c| c.1).sum();
-    let any_data = u.days.iter().any(|d| day_cost(d).is_some());
+    let (total, unpriced) = period_cost(&u.days);
     let today = u.days.last();
     let today_line = today.map(|d| {
         div()
@@ -472,7 +496,10 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
             .gap_x(px(sp::L))
             .children(d.agents.iter().map(|(p, x)| {
                 let v = x.as_ref().map_or(DASH.into(), |x| agent_day_cost(*p, x));
-                div().flex_none().child(format!("{} {v}", p.label()))
+                let label = format!("{} {v}", p.label());
+                div()
+                    .flex_none()
+                    .child(gpui::Text::new(p.as_str().into(), label.into()))
             }))
     });
     let mut legend_items: Vec<(Div, String)> = u
@@ -504,11 +531,7 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
                 .gap_x(px(sp::XL))
                 .gap_y(px(sp::S))
                 .child(figure(
-                    if any_data {
-                        usage_cost(total, unpriced)
-                    } else {
-                        DASH.into()
-                    },
+                    total,
                     rust_i18n::t!(
                         "usage.days_estimate",
                         n = format::integer(USAGE_DAYS as u64)
@@ -535,34 +558,13 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
                 ))
                 .child(day_columns("cost-day", &u.days, max, t, |d, scale| {
                     let date = format::date_day(d.start_ms);
-                    let Some((usd, unpriced)) = day_cost(d) else {
+                    let Some(amount) = day_cost(d) else {
                         return (
                             vec![],
                             rust_i18n::t!("usage.date_no_data", date = date).to_string(),
                         );
                     };
-                    let parts: Vec<String> = d
-                        .agents
-                        .iter()
-                        .map(|(p, x)| {
-                            let v = x
-                                .as_ref()
-                                .map_or(rust_i18n::t!("usage.no_data").to_string(), |x| {
-                                    agent_day_cost(*p, x)
-                                });
-                            format!("{} {v}", p.label())
-                        })
-                        .collect();
-                    let mut tip = format!(
-                        "{date} · {} ({})",
-                        usage_cost(usd, unpriced),
-                        parts.join(", ")
-                    );
-                    if unpriced > 0 {
-                        tip +=
-                            rust_i18n::t!("usage.unpriced_suffix", n = format::integer(unpriced))
-                                .as_ref();
-                    }
+                    let tip = day_tip(d, &date, amount);
                     // Drawn bottom up: the first agent sits on the axis.
                     let segs = d
                         .agents
@@ -577,20 +579,41 @@ fn daily_cost(u: &UsageCharts, t: Theme) -> Div {
                 })),
         )
         .child(day_x_axis(&u.days, t))
-        .children((unpriced > 0).then(|| secondary(&unpriced_note(unpriced), t)))
+        .children((unpriced > 0).then(|| secondary(&format::unpriced_note(unpriced), t)))
         .child(secondary(rust_i18n::t!("usage.hover_day").as_ref(), t))
 }
 
 // History-only sources have no price, even on empty days.
-fn agent_day_cost(provider: Provider, day: &agentpulse_storage::DayUsage) -> String {
+fn agent_day_reading(
+    provider: Provider,
+    day: &agentpulse_storage::DayUsage,
+) -> agentpulse_core::Reading<f64> {
     if provider.history_only() {
-        DASH.into()
+        agentpulse_core::Reading::Unavailable
     } else {
-        usage_cost(day.cost_usd, day.unpriced_events)
+        crate::collector::cost_reading(day.cost_usd, day.priced_events, day.unpriced_events)
     }
 }
 
-// Unpriced usage alone must not look like a zero-dollar estimate.
+fn agent_day_cost(provider: Provider, day: &agentpulse_storage::DayUsage) -> String {
+    let Some(mut cost) = format::approx_cost(agent_day_reading(provider, day)) else {
+        return DASH.into();
+    };
+    if day.unpriced_events > 0 {
+        cost.push_str(&rust_i18n::t!(
+            "usage.unpriced_suffix",
+            n = format::integer(day.unpriced_events)
+        ));
+    }
+    cost
+}
+
+fn counted_cost(usd: f64, priced: u64, unpriced: u64) -> String {
+    format::approx_cost(crate::collector::cost_reading(usd, priced, unpriced))
+        .unwrap_or_else(|| DASH.into())
+}
+
+// Breakdowns and cache savings lack a priced count. Don't infer a known zero.
 fn usage_cost(usd: f64, unpriced: u64) -> String {
     if usd == 0. && unpriced > 0 {
         DASH.into()
@@ -1075,6 +1098,22 @@ fn chevron_left(color: u32) -> impl IntoElement {
     .h(px(12.))
 }
 
+fn cumulative_cost(costs: impl Iterator<Item = Option<f64>>) -> (Vec<f32>, String, u64) {
+    let (mut sum, mut priced, mut unpriced) = (0., 0, 0);
+    let series = costs
+        .map(|cost| {
+            if let Some(usd) = cost {
+                sum += usd;
+                priced += 1;
+            } else {
+                unpriced += 1;
+            }
+            sum as f32
+        })
+        .collect();
+    (series, counted_cost(sum, priced, unpriced), unpriced)
+}
+
 pub(super) fn session_detail(
     s: &Snapshot,
     key: &Key,
@@ -1175,16 +1214,7 @@ pub(super) fn session_detail(
         .child(x_axis(x_labels.clone(), t));
 
     // (b) cumulative estimated cost; unpriced requests add nothing.
-    let mut sum = 0.;
-    let cumulative: Vec<f32> = d
-        .requests
-        .iter()
-        .map(|r| {
-            sum += r.cost_usd.unwrap_or(0.);
-            sum as f32
-        })
-        .collect();
-    let unpriced = d.requests.iter().filter(|r| r.cost_usd.is_none()).count() as u64;
+    let (cumulative, total, unpriced) = cumulative_cost(d.requests.iter().map(|r| r.cost_usd));
     let max = axis_max(&cumulative);
     let cost = div()
         .flex()
@@ -1195,11 +1225,11 @@ pub(super) fn session_detail(
             t,
         ))
         .child(figure(
-            usage_cost(sum, unpriced),
+            total,
             rust_i18n::t!("usage.requests_estimate", n = format::integer(n as u64)).as_ref(),
             t,
         ))
-        .children((unpriced > 0).then(|| secondary(&unpriced_note(unpriced), t)))
+        .children((unpriced > 0).then(|| secondary(&format::unpriced_note(unpriced), t)))
         .child(
             div()
                 .mt(px(sp::S))
@@ -1419,6 +1449,74 @@ mod tests {
     }
 
     #[test]
+    fn mixed_day_tip_reports_the_excluded_count_once() {
+        let d = day(vec![(Provider::ClaudeCode, used(0., 2, 0, 0, 0))]);
+        let tip = day_tip(&d, "Fri", day_cost(&d).unwrap());
+        assert_eq!(tip.matches("+ 2 unpriced").count(), 1, "{tip}");
+        assert_eq!(tip, "Fri · $0.00 (Claude Code $0.00 +?) · + 2 unpriced");
+
+        let both = day(vec![
+            (Provider::ClaudeCode, used(1., 2, 0, 0, 0)),
+            (Provider::Codex, used(0.001, 1, 0, 0, 0)),
+        ]);
+        assert_eq!(
+            day_tip(&both, "Sat", day_cost(&both).unwrap()),
+            "Sat · ≈ $1.00 (Claude Code ≈ $1.00 +?, Codex ≈ <$0.01 +?) · + 3 unpriced"
+        );
+    }
+
+    #[test]
+    fn mixed_usage_period_and_session_count_only_missing_prices() {
+        let unknown = || {
+            day(vec![(
+                Provider::ClaudeCode,
+                Some(DayUsage {
+                    unpriced_events: 2,
+                    ..Default::default()
+                }),
+            )])
+        };
+        let priced = |usd| day(vec![(Provider::Codex, used(usd, 0, 0, 0, 0))]);
+        assert_eq!(period_cost(&[day(vec![])]), (DASH.into(), 0));
+        assert_eq!(period_cost(&[unknown()]), (DASH.into(), 2));
+        assert_eq!(period_cost(&[priced(0.)]), ("$0.00".into(), 0));
+        assert_eq!(period_cost(&[unknown(), priced(0.)]), ("$0.00".into(), 2));
+        assert_eq!(
+            period_cost(&[priced(1.), unknown(), priced(0.239)]),
+            ("≈ $1.24".into(), 2)
+        );
+        assert_eq!(
+            cumulative_cost([None].into_iter()),
+            (vec![0.], DASH.into(), 1)
+        );
+        assert_eq!(
+            cumulative_cost([None, Some(0.)].into_iter()),
+            (vec![0., 0.], "$0.00".into(), 1)
+        );
+        assert_eq!(
+            cumulative_cost([Some(1.), None, Some(0.239), None].into_iter()),
+            (vec![1., 1., 1.239, 1.239], "≈ $1.24".into(), 2)
+        );
+    }
+
+    #[test]
+    fn mixed_agent_day_qualifies_only_priced_subtotals() {
+        let mut d = used(0., 2, 0, 0, 0).unwrap();
+        assert_eq!(
+            agent_day_cost(Provider::ClaudeCode, &d),
+            "$0.00 · + 2 unpriced"
+        );
+        d.cost_usd = 0.001;
+        assert_eq!(
+            agent_day_cost(Provider::ClaudeCode, &d),
+            "≈ <$0.01 · + 2 unpriced"
+        );
+        d.priced_events = 0;
+        d.cost_usd = 0.;
+        assert_eq!(agent_day_cost(Provider::ClaudeCode, &d), DASH);
+    }
+
+    #[test]
     fn no_data_is_not_zero() {
         assert_eq!(
             agent_day_cost(Provider::Copilot, &DayUsage::default()),
@@ -1433,13 +1531,13 @@ mod tests {
             (Provider::ClaudeCode, used(0., 0, 0, 0, 0)),
             (Provider::Codex, None),
         ]);
-        assert_eq!(day_cost(&zero), Some((0., 0)));
+        assert_eq!(day_cost(&zero), Some((0., 1, 0)));
         assert_eq!(cache_share(&zero), None, "no requests: no share either");
         let both = day(vec![
             (Provider::ClaudeCode, used(1.5, 2, 10, 10, 60)),
             (Provider::Codex, used(0.5, 1, 20, 0, 0)),
         ]);
-        assert_eq!(day_cost(&both), Some((2.0, 3)));
+        assert_eq!(day_cost(&both), Some((2.0, 2, 3)));
         assert_eq!(cache_share(&both), Some(0.6));
     }
 

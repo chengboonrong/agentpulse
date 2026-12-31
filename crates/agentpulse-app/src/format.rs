@@ -364,6 +364,66 @@ pub fn approx_cost_in(c: Reading<f64>, locale: &str) -> Option<String> {
     })
 }
 
+pub fn unpriced_note(n: u64) -> String {
+    rust_i18n::t!(
+        if n == 1 {
+            "usage.unpriced_one"
+        } else {
+            "usage.unpriced_many"
+        },
+        n = integer(n)
+    )
+    .to_string()
+}
+
+/// A dash has no subtotal to qualify. A priced zero does.
+pub fn partial_note(cost: Reading<f64>, unpriced: u64) -> Option<String> {
+    (unpriced > 0 && cost.value().is_some()).then(|| unpriced_note(unpriced))
+}
+
+/// The second line of a Sessions cell has no preceding value on that line.
+pub fn session_cost_note(cost: Reading<f64>, unpriced: u64) -> Option<String> {
+    (unpriced > 0 && cost.value().is_some()).then(|| {
+        rust_i18n::t!("usage.unpriced_suffix", n = integer(unpriced))
+            .trim_start_matches(" · ")
+            .to_owned()
+    })
+}
+
+/// Only append a price to existing accessibility labels when it needs qualification.
+pub fn cost_label(label: String, cost: Reading<f64>, unpriced: u64) -> String {
+    cost_label_with_title(label, cost, unpriced, "common.est_cost")
+}
+
+pub fn cost_label_with_title(
+    label: String,
+    cost: Reading<f64>,
+    unpriced: u64,
+    title: &'static str,
+) -> String {
+    if unpriced == 0 {
+        return label;
+    }
+    let Some(amount) = approx_cost(cost) else {
+        return label;
+    };
+    let sep = rust_i18n::t!("common.list_separator");
+    format!(
+        "{label}{sep}{} {amount}{sep}{}",
+        rust_i18n::t!(title),
+        unpriced_note(unpriced)
+    )
+}
+
+/// Same unknown addend as the recorded-cost column. Keep it off the wire.
+pub fn compact_cost(cost: Reading<f64>, unpriced: u64) -> Option<String> {
+    let mut amount = approx_cost(cost)?;
+    if unpriced > 0 {
+        amount.push_str(" +?");
+    }
+    Some(amount)
+}
+
 /// Claude Code's own figure: `$1.24`, or `$1.24 +?` when it had no price for
 /// some model. Not prefixed with ≈: it is the agent's record, not an estimate.
 /// None when not recorded yet.
@@ -424,6 +484,22 @@ mod tests {
     use chrono::FixedOffset;
 
     use super::*;
+
+    #[test]
+    fn mixed_compact_cost_and_spoken_label_preserve_rounding() {
+        for (usd, expected) in [(0., "$0.00"), (0.001, "≈ <$0.01"), (1.236, "≈ $1.24")] {
+            let cost = Reading::Estimated(usd);
+            assert_eq!(compact_cost(cost, 0).as_deref(), Some(expected));
+            assert_eq!(compact_cost(cost, 1).unwrap(), format!("{expected} +?"));
+            assert_eq!(
+                cost_label("Test".into(), cost, 1),
+                format!("Test, Est. cost {expected}, + 1 unpriced record excluded")
+            );
+            assert_eq!(cost_label("Test".into(), cost, 0), "Test");
+        }
+        assert_eq!(compact_cost(Reading::Unavailable, 2), None);
+        assert_eq!(cost_label("Test".into(), Reading::Unavailable, 2), "Test");
+    }
 
     #[test]
     fn project_names() {
