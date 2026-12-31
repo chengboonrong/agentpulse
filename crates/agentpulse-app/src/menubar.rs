@@ -171,15 +171,20 @@ pub fn lines(
             action: Some(MenuAction::OpenSession(session_id(x))),
         })
     }));
+    let mut cost_rows = Vec::new();
+    if let Some(note) = format::partial_note(s.today_cost_usd, s.today_unpriced_events) {
+        cost_rows.push(row(note, String::new()));
+    }
+    cost_rows.push(row(
+        rust_i18n::t!("menubar.tokens").to_string(),
+        format::tokens(s.today_tokens.total()),
+    ));
     let mut panels = vec![
         MenuPanel {
             symbol: "dollarsign.circle",
             title: rust_i18n::t!("menubar.cost").to_string(),
             value: format::approx_cost(s.today_cost_usd).unwrap_or(DASH.into()),
-            rows: vec![row(
-                rust_i18n::t!("menubar.tokens").to_string(),
-                format::tokens(s.today_tokens.total()),
-            )],
+            rows: cost_rows,
             chart: None,
         },
         MenuPanel {
@@ -848,6 +853,37 @@ mod tests {
 
     fn rows(s: Option<&Snapshot>, stopped: bool, now_ms: i64) -> Vec<String> {
         dump(&lines(s, stopped, now_ms, &Looks::default(), &[]))
+    }
+
+    #[test]
+    fn mixed_menu_cost_speaks_only_omitted_records() {
+        let mut s = snapshot(&[]);
+        for (cost, missing, expected) in [
+            (
+                Reading::Estimated(55.554),
+                2,
+                "≈ $55.55, + 2 unpriced records excluded",
+            ),
+            (
+                Reading::Estimated(0.001),
+                1,
+                "≈ <$0.01, + 1 unpriced record excluded",
+            ),
+            (
+                Reading::Estimated(0.),
+                1,
+                "$0.00, + 1 unpriced record excluded",
+            ),
+            (Reading::Estimated(0.), 0, "$0.00"),
+            (Reading::Unavailable, 2, "—"),
+        ] {
+            s.today_cost_usd = cost;
+            s.today_unpriced_events = missing;
+            assert_eq!(
+                rows(Some(&s), false, s.taken_at_ms)[2],
+                format!("[dollarsign.circle] Est. cost today {expected}, Tokens today 104M")
+            );
+        }
     }
 
     #[test]

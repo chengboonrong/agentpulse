@@ -1857,7 +1857,7 @@ impl AppView {
         div()
             .id(("cell", i))
             .role(Role::Button)
-            .aria_label(label.clone())
+            .aria_label(format::cost_label(label, x.cost_usd, x.unpriced_events))
             .tab_index(0)
             .cursor_pointer()
             .p(px(RING))
@@ -2060,7 +2060,16 @@ impl AppView {
                         t,
                     ))
                     .child(div().truncate().child(note(x, r, s.taken_at_ms)))
-                    .child(facts(x, t))
+                    .child(facts(x, t).id("profile-cost").when(
+                        x.unpriced_events > 0 && x.cost_usd.value().is_some(),
+                        |d| {
+                            d.role(Role::Group).aria_label(format::cost_label(
+                                x.provider.label().to_string(),
+                                x.cost_usd,
+                                x.unpriced_events,
+                            ))
+                        },
+                    ))
                     .child(secondary(&sub.join(" · "), t).truncate())
                     .child(secondary(&when.join(" · "), t))
                     .children((x.provider == Provider::ClaudeCode).then(|| {
@@ -2192,6 +2201,7 @@ fn facts(x: &AgentSession, t: Theme) -> Div {
                 .child(rust_i18n::t!("overview.tok").to_string()),
         )
         .child(x.provider.label())
+        .children(format::partial_note(x.cost_usd, x.unpriced_events))
 }
 
 fn speech_bubble(text: String, t: Theme) -> Div {
@@ -2296,12 +2306,34 @@ fn today_summary_card(s: &Snapshot, t: Theme) -> Div {
         .items_start()
         .gap(px(sp::XL))
         .child(metric(&rust_i18n::t!("common.tokens"), tokens))
-        .child(metric(&rust_i18n::t!("common.est_cost"), cost))
+        .child(today_cost_note(
+            metric(&rust_i18n::t!("common.est_cost"), cost),
+            "today-card",
+            s,
+            t,
+        ))
         .child(metric(&rust_i18n::t!("usage.output"), output))
 }
 
+fn today_cost_note(d: Div, id: &'static str, s: &Snapshot, t: Theme) -> Stateful<Div> {
+    d.id(id).when_some(
+        format::partial_note(s.today_cost_usd, s.today_unpriced_events),
+        |d, note| {
+            let cost = format::approx_cost(s.today_cost_usd).unwrap_or_default();
+            d.role(Role::Group)
+                .aria_label(format!(
+                    "{} {cost}{}{}",
+                    rust_i18n::t!("menubar.cost"),
+                    rust_i18n::t!("common.list_separator"),
+                    note
+                ))
+                .child(secondary(&note, t))
+        },
+    )
+}
+
 /// Today's estimated cost and the fullest plan limit, at the right of the header.
-fn today_figure(s: &Snapshot, t: Theme) -> Div {
+fn today_figure(s: &Snapshot, t: Theme) -> Stateful<Div> {
     let (cost, what) = match format::approx_cost(s.today_cost_usd) {
         Some(c) => (c, rust_i18n::t!("overview.today_estimate").to_string()),
         None => (DASH.into(), rust_i18n::t!("overview.no_price").to_string()),
@@ -2363,7 +2395,7 @@ fn today_figure(s: &Snapshot, t: Theme) -> Div {
                 ))
         }
     };
-    div()
+    let figure = div()
         .flex()
         .flex_col()
         .items_end()
@@ -2373,8 +2405,8 @@ fn today_figure(s: &Snapshot, t: Theme) -> Div {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(cost),
         )
-        .child(secondary(&what, t))
-        .child(limit)
+        .child(secondary(&what, t));
+    today_cost_note(figure, "today-header", s, t).child(limit)
 }
 
 /// What each status dot colour means.
@@ -2723,11 +2755,15 @@ impl AppView {
                                 div()
                                     .id(("session", i))
                                     .role(Role::Button)
-                                    .aria_label(format!(
-                                        "{}{sep}{}{sep}{}",
-                                        format::project_name(x.project_path.as_deref()),
-                                        x.provider.label(),
-                                        r.label()
+                                    .aria_label(format::cost_label(
+                                        format!(
+                                            "{}{sep}{}{sep}{}",
+                                            format::project_name(x.project_path.as_deref()),
+                                            x.provider.label(),
+                                            r.label()
+                                        ),
+                                        x.cost_usd,
+                                        x.unpriced_events,
                                     ))
                                     .tab_index(0)
                                     .cursor_pointer()
@@ -2813,7 +2849,13 @@ impl AppView {
                                         None,
                                         t,
                                     ))
-                                    .child(figures(w(7), format::approx_cost(x.cost_usd), None, t))
+                                    .child(figures(
+                                        w(7),
+                                        format::approx_cost(x.cost_usd),
+                                        format::session_cost_note(x.cost_usd, x.unpriced_events)
+                                            .map(Some),
+                                        t,
+                                    ))
                                     .when(show(8), |d| {
                                         d.child(figures(
                                             w(8),

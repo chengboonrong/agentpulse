@@ -82,8 +82,24 @@ struct AgentPulseWidgetView: View {
         }
     }
 
+    static func todayCost(_ today: WidgetPayload.Today, locale: Locale) -> (amount: String, label: String) {
+        let amount = LocaleFormat.cost(today.cost, locale: locale)
+        guard today.cost != "—" else {
+            return (amount, String(localized: "Cost today unavailable"))
+        }
+        let label = String(localized: "Cost today \(amount), estimate")
+        #if os(macOS)
+        let count = today.unpriced
+        if count > 0 {
+            let note = String(localized: "\(count) unpriced records excluded")
+            return (amount + " +?", label + ". " + note)
+        }
+        #endif
+        return (amount, label)
+    }
+
     private func summary(_ p: WidgetPayload, asOf: Date?, silhouette: Bool) -> some View {
-        let formattedCost = LocaleFormat.cost(p.today.cost, locale: locale)
+        let cost = Self.todayCost(p.today, locale: locale)
         let headline = Text(Self.headline(p.agents))
             .font(.headline.weight(.heavy))
             .lineLimit(1)
@@ -107,12 +123,12 @@ struct AgentPulseWidgetView: View {
             } else {
                 headline
             }
-            Text("\(formattedCost) today")
+            Text("\(cost.amount) today")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
-                .accessibilityLabel(p.today.cost == "—" ? String(localized: "Cost today unavailable") : String(localized: "Cost today \(formattedCost), estimate"))
+                .accessibilityLabel(cost.label)
             if let asOf {
                 // Advances on its own between reloads.
                 Text("Updated \(Text(asOf, style: .relative)) ago")

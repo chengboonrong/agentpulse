@@ -35,6 +35,7 @@ const RACK_W: f32 = 28.;
 /// The most rows the HUD box lists.
 const HUD_ROWS: usize = 5;
 const MONO: &str = "Menlo";
+const FONT_SIZE: f32 = 11.;
 
 const INK: u32 = 0x121114;
 const BRICK: u32 = 0x1c1a21;
@@ -65,7 +66,8 @@ struct Cat {
     name: String,
     model: Option<String>,
     tokens: u64,
-    cost: Option<String>,
+    cost: agentpulse_core::Reading<f64>,
+    unpriced: u64,
     cpu: Option<f32>,
     rss: Option<u64>,
 }
@@ -73,7 +75,73 @@ struct Cat {
 /// The HUD's totals.
 struct Today {
     tokens: u64,
-    cost: Option<String>,
+    cost: agentpulse_core::Reading<f64>,
+    unpriced: u64,
+}
+
+impl Today {
+    // Keep complete totals in one text run, including their original rounding
+    // and truncation. Only mixed amounts need a separate, fixed-width suffix.
+    fn hud_line(&self, boxed: bool, mut text: String) -> (String, Option<String>) {
+        let cost = format::compact_cost(self.cost, self.unpriced);
+        if self.unpriced > 0 {
+            return (text, cost);
+        }
+        if let Some(cost) = cost {
+            text.push_str(if boxed { " " } else { " · " });
+            text.push_str(&cost);
+        }
+        (text, None)
+    }
+
+    fn label(&self) -> String {
+        format::cost_label_with_title(
+            rust_i18n::t!("strip.label").to_string(),
+            self.cost,
+            self.unpriced,
+            "menubar.cost",
+        )
+    }
+}
+
+fn pill_text(cats: &[Cat], tokens: String) -> String {
+    let work = cats
+        .iter()
+        .filter(|c| matches!(c.pose, Pose::Type | Pose::Sprint))
+        .count();
+    let wait = cats.iter().filter(|c| c.pose == Pose::Wait).count();
+    format!(
+        "{} · {} · {}",
+        rust_i18n::t!("strip.hud_work", count = format::integer(work as u64)),
+        rust_i18n::t!("strip.hud_wait", count = format::integer(wait as u64)),
+        tokens
+    )
+}
+
+/// Size the entire mixed line before placing cats, popovers and hit targets.
+/// Preserve the original bounds for complete and unavailable amounts.
+fn hud_width(
+    boxed: bool,
+    text: &str,
+    cost: Option<&str>,
+    unpriced: u64,
+    measure: impl FnOnce(String) -> f32,
+) -> f32 {
+    let min = if boxed { BOX_W } else { PILL_W };
+    let Some(cost) = cost.filter(|_| unpriced > 0) else {
+        return min;
+    };
+    // Both borders, panel padding, total padding (box only) and button padding.
+    let (line, padding) = if boxed {
+        (
+            format!("{}{text} {cost}[_][-]", rust_i18n::t!("strip.today")),
+            4. + 8. + 8. + 12.,
+        )
+    } else {
+        (format!("{text} · {cost}[+]"), 4. + 12. + 6.)
+    };
+    // Separate flex children round their widths independently.
+    min.max(measure(line).ceil() + padding + 3.)
 }
 
 pub struct StripView {
@@ -209,16 +277,23 @@ impl StripView {
 
     fn cats(&self, cx: &gpui::App) -> (Vec<Cat>, Today) {
         let hub = self.hub.read(cx);
-        let looks = hub.settings.looks();
-        let s = hub.snapshot.as_ref();
+        #[allow(unused_mut)]
+        let (mut cats, today) = Self::strip_data(hub.snapshot.as_ref(), &hub.settings.looks());
+        #[cfg(feature = "screenshot")]
+        if self.forced.is_some() && cats.is_empty() {
+            cats = fixture();
+        }
+        (cats, today)
+    }
+
+    fn strip_data(s: Option<&Snapshot>, looks: &crate::settings::Looks) -> (Vec<Cat>, Today) {
         // Each cat keeps its spot: the snapshot's newest-activity order would swap
         // busy cats on every update, under the pointer.
         let mut sessions: Vec<_> = live(s).collect();
         sessions.sort_by(|(a, _), (b, _)| {
             (a.started_at_ms, &a.session_id).cmp(&(b.started_at_ms, &b.session_id))
         });
-        #[allow(unused_mut)]
-        let mut cats: Vec<Cat> = sessions
+        let cats = sessions
             .into_iter()
             .map(|(x, pose)| Cat {
                 id: session_id(x),
@@ -227,19 +302,17 @@ impl StripView {
                 name: format::project_name(x.project_path.as_deref()).to_string(),
                 model: x.model.clone(),
                 tokens: x.tokens.total(),
-                cost: format::approx_cost(x.cost_usd),
+                cost: x.cost_usd,
+                unpriced: x.unpriced_events,
                 cpu: x.resources.value().and_then(|r| r.cpu_percent),
                 rss: x.resources.value().map(|r| r.rss_bytes),
             })
             .collect();
         let today = Today {
             tokens: s.map_or(0, |s| s.today_tokens.total()),
-            cost: s.and_then(|s| format::approx_cost(s.today_cost_usd)),
+            cost: s.map_or(agentpulse_core::Reading::Unavailable, |s| s.today_cost_usd),
+            unpriced: s.map_or(0, |s| s.today_unpriced_events),
         };
-        #[cfg(feature = "screenshot")]
-        if self.forced.is_some() && cats.is_empty() {
-            cats = fixture();
-        }
         (cats, today)
     }
 }
@@ -262,10 +335,29 @@ impl Render for StripView {
         let scale = if full { 2. } else { 1. };
         let wall_top = h - LEDGE - if full { STUDIO } else { 0. };
         let boxed = full && strip.hud_expanded;
+        let tokens = format::tokens(today.tokens);
+        let text = if boxed {
+            tokens
+        } else {
+            pill_text(&cats, tokens)
+        };
+        let (text, cost) = today.hud_line(boxed, text);
+        let width = hud_width(boxed, &text, cost.as_deref(), today.unpriced, |line| {
+            let run = gpui::TextRun {
+                len: line.len(),
+                font: gpui::font(MONO).bold(),
+                ..Default::default()
+            };
+            window
+                .text_system()
+                .shape_line(line.into(), px(FONT_SIZE), &[run], None)
+                .width
+                .into()
+        });
         let hud = if boxed {
             Bounds::new(
-                point(px(w - EDGE - BOX_W), px(wall_top + 6.)),
-                size(px(BOX_W), px(STUDIO - 12.)),
+                point(px(w - EDGE - width), px(wall_top + 6.)),
+                size(px(width), px(STUDIO - 12.)),
             )
         } else {
             let y = if full {
@@ -274,8 +366,8 @@ impl Render for StripView {
                 (h - LEDGE - PILL_H) / 2.
             };
             Bounds::new(
-                point(px(w - EDGE - PILL_W), px(y)),
-                size(px(PILL_W), px(PILL_H)),
+                point(px(w - EDGE - width), px(y)),
+                size(px(width), px(PILL_H)),
             )
         };
         let hud_left = f32::from(hud.origin.x);
@@ -309,11 +401,11 @@ impl Render for StripView {
         div()
             .id("desktop-strip")
             .role(Role::Group)
-            .aria_label(rust_i18n::t!("strip.label").to_string())
+            .aria_label(today.label())
             .size_full()
             .relative()
             .font_family(MONO)
-            .text_size(px(11.))
+            .text_size(px(FONT_SIZE))
             // A header and HUD_ROWS rows fit the box at this height.
             .line_height(px(14.))
             .font_weight(FontWeight::BOLD)
@@ -325,10 +417,9 @@ impl Render for StripView {
                 self.cat(b, cat, scale, on, cx)
             }))
             .child(if boxed {
-                self.hud_box(hud, &cats, &today, cx).into_any_element()
+                self.hud_box(hud, &cats, text, cost, cx).into_any_element()
             } else {
-                self.hud_pill(hud, &cats, &today, full, cx)
-                    .into_any_element()
+                self.hud_pill(hud, text, cost, full, cx).into_any_element()
             })
             .children(popover.map(|(b, cat)| self.popover(b, cat, cx)))
     }
@@ -422,7 +513,11 @@ impl StripView {
         at(b)
             .id(SharedString::from(format!("cat-{id}")))
             .role(Role::Button)
-            .aria_label(format!("{}{sep}{}", cat.name, cat.pose.tag()))
+            .aria_label(format::cost_label(
+                format!("{}{sep}{}", cat.name, cat.pose.tag()),
+                cat.cost,
+                cat.unpriced,
+            ))
             .cursor_pointer()
             .child(runs_canvas(
                 runs(cat.look, cat.pose, self.frame),
@@ -464,31 +559,25 @@ impl StripView {
     fn hud_pill(
         &self,
         b: Bounds<Pixels>,
-        cats: &[Cat],
-        today: &Today,
+        text: String,
+        cost: Option<String>,
         full: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let work = cats
-            .iter()
-            .filter(|c| matches!(c.pose, Pose::Type | Pose::Sprint))
-            .count();
-        let wait = cats.iter().filter(|c| c.pose == Pose::Wait).count();
-        let mut text = format!(
-            "{} · {} · {}",
-            rust_i18n::t!("strip.hud_work", count = format::integer(work as u64)),
-            rust_i18n::t!("strip.hud_wait", count = format::integer(wait as u64)),
-            format::tokens(today.tokens)
-        );
-        if let Some(cost) = &today.cost {
-            text = format!("{text} · {cost}");
-        }
         panel(b)
             .flex()
             .items_center()
             .justify_between()
             .px(px(6.))
-            .child(div().overflow_hidden().whitespace_nowrap().child(text))
+            .child(if let Some(cost) = cost {
+                div()
+                    .flex()
+                    .min_w_0()
+                    .child(div().truncate().min_w_0().child(text))
+                    .child(div().flex_none().child(format!(" · {cost}")))
+            } else {
+                div().overflow_hidden().whitespace_nowrap().child(text)
+            })
             .child(
                 button(
                     "hud-expand",
@@ -512,12 +601,18 @@ impl StripView {
         &self,
         b: Bounds<Pixels>,
         cats: &[Cat],
-        today: &Today,
+        text: String,
+        cost: Option<String>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let total = match &today.cost {
-            Some(c) => format!("{} {}", format::tokens(today.tokens), c),
-            None => format::tokens(today.tokens),
+        let total = div().flex_1().min_w_0().px(px(4.));
+        let total = if let Some(cost) = cost {
+            total
+                .flex()
+                .child(div().min_w_0().truncate().child(text))
+                .child(div().flex_none().child(format!(" {cost}")))
+        } else {
+            total.truncate().child(text)
         };
         panel(b)
             .flex()
@@ -533,7 +628,7 @@ impl StripView {
                             .text_color(rgb(MUTED))
                             .child(rust_i18n::t!("strip.today").to_string()),
                     )
-                    .child(div().flex_1().min_w_0().truncate().px(px(4.)).child(total))
+                    .child(total)
                     .child(
                         button("hud-slim", "[_]", rust_i18n::t!("strip.slim").to_string())
                             .on_click(cx.listener(|v, _, _, cx| {
@@ -575,7 +670,7 @@ impl StripView {
     ) -> impl IntoElement + use<> {
         let id = cat.id.clone();
         let keep = id.clone();
-        let usage = match &cat.cost {
+        let usage = match format::compact_cost(cat.cost, cat.unpriced) {
             Some(c) => format!(
                 "{} · {c}",
                 rust_i18n::t!("strip.tokens", tokens = format::tokens(cat.tokens))
@@ -753,7 +848,8 @@ fn fixture() -> Vec<Cat> {
         name: name.into(),
         model: Some(model.into()),
         tokens,
-        cost: Some(format!("≈ {}", format::cost(usd))),
+        cost: agentpulse_core::Reading::Estimated(usd),
+        unpriced: 0,
         cpu: Some(12.),
         rss: Some(340 << 20),
     })
@@ -774,6 +870,118 @@ mod tests {
         (true, 176., 200.),
         (true, 176., 250.),
     ];
+
+    #[test]
+    fn mixed_strip_keeps_session_and_daily_counts_separate() {
+        use crate::collector::{Group, build_snapshot};
+        use agentpulse_core::{Provider, Reading, TokenUsage};
+        use agentpulse_storage::{SessionRow, Totals};
+
+        let row = SessionRow {
+            session_id: "test".into(),
+            project_path: None,
+            model: None,
+            started_at_ms: None,
+            last_activity_at_ms: Some(0),
+            active_ms: 0,
+            last_error: false,
+            tokens: TokenUsage::default(),
+            cost_usd: 0.,
+            priced_events: 1,
+            unpriced_events: 2,
+            recorded_cost: None,
+        };
+        let snapshot = build_snapshot(
+            &[Group {
+                provider: Provider::ClaudeCode,
+                rows: &[row],
+                live: &[],
+            }],
+            &Totals {
+                cost_usd: 12892.,
+                priced_events: 2,
+                unpriced_events: 1235,
+                ..Default::default()
+            },
+            None,
+            &Default::default(),
+            0,
+        );
+        let (cats, today) = StripView::strip_data(Some(&snapshot), &Default::default());
+        assert_eq!(cats[0].unpriced, 2);
+        assert_eq!(cats[0].cost, Reading::Estimated(0.));
+        assert_eq!(
+            format::compact_cost(cats[0].cost, cats[0].unpriced).unwrap(),
+            "$0.00 +?"
+        );
+        assert_eq!(
+            today.label(),
+            "AgentPulse desktop strip, Est. cost today ≈ $12,892.00, + 1,235 unpriced records excluded"
+        );
+    }
+
+    #[test]
+    fn strip_only_splits_mixed_totals() {
+        use agentpulse_core::Reading::{Estimated, Unavailable};
+        for (boxed, text, sep) in [
+            (true, "101B", " "),
+            (false, "0 WORK · 0 WAIT · 101B", " · "),
+        ] {
+            let line = |cost, unpriced| {
+                Today {
+                    tokens: 101_000_000_000,
+                    cost,
+                    unpriced,
+                }
+                .hud_line(boxed, text.into())
+            };
+            for (usd, amount) in [
+                (1_860_000., "≈ $1,860,000.00"),
+                (1.24, "≈ $1.24"),
+                (0., "$0.00"),
+            ] {
+                assert_eq!(
+                    line(Estimated(usd), 0),
+                    (format!("{text}{sep}{amount}"), None)
+                );
+                assert_eq!(
+                    line(Estimated(usd), 1),
+                    (text.into(), Some(format!("{amount} +?")))
+                );
+            }
+            assert_eq!(line(Unavailable, 2), (text.into(), None));
+            assert_eq!(line(Unavailable, 0), (text.into(), None));
+        }
+    }
+
+    #[test]
+    fn mixed_strip_grows_only_when_the_whole_line_needs_room() {
+        for (boxed, min) in [(true, BOX_W), (false, PILL_W)] {
+            let text = if boxed {
+                "757J"
+            } else {
+                "0 KERJA · 0 TUNGGU · 757J"
+            };
+            let cost = Some("≈ USD12,892.00 +?");
+            assert_eq!(hud_width(boxed, text, cost, 0, |_| panic!()), min);
+            assert_eq!(hud_width(boxed, text, None, 1, |_| panic!()), min);
+            assert_eq!(hud_width(boxed, text, cost, 1, |_| 100.), min);
+            let width = hud_width(boxed, text, cost, 1, |line| {
+                assert!(line.contains("757J"));
+                assert!(line.contains("≈ USD12,892.00 +?"));
+                assert!(line.contains(if boxed { "[_][-]" } else { "[+]" }));
+                min + 10.
+            });
+            assert!(width >= min + 10. + if boxed { 32. } else { 22. });
+            let left = 880. - EDGE - width;
+            let cells = cat_cells(boxed, if boxed { 176. } else { 76. }, left, 40);
+            assert!(!cells.is_empty());
+            for &cell in &cells {
+                assert!(f32::from(cell.right()) <= left - GAP);
+                assert!(f32::from(popover_at(boxed, cell, &cells, left).right()) <= left - GAP);
+            }
+        }
+    }
 
     #[test]
     fn popovers_cover_no_cat_and_no_hud() {
