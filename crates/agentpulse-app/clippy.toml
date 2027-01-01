@@ -1,0 +1,3 @@
+disallowed-types = [
+    { path = "agentpulse_storage::Store", reason = "only the collector opens the history; everything else draws the Snapshot it is sent" },
+]

@@ -1,5 +1,7 @@
 //! All fixtures are synthetic: invented ids, paths, models and token counts.
 
+#![expect(clippy::disallowed_types, reason = "builds synthetic records")]
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

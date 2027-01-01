@@ -189,6 +189,10 @@ struct Payload {
 }
 
 /// `T`, or None when the value does not have `T`'s shape.
+#[expect(
+    clippy::disallowed_types,
+    reason = "only ever wraps `rate_limits`, which holds no content"
+)]
 fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
