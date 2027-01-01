@@ -268,6 +268,24 @@ mod tests {
     }
 
     #[test]
+    fn a_session_first_seen_at_rest_ends_silently() {
+        use SessionStatus::*;
+        for provider in Provider::ALL {
+            let mut d = Detector::default();
+            for (status, at) in [
+                (Idle, 0),
+                (Idle, 20_000),
+                (Completed, 40_000),
+                (Completed, 60_000),
+            ] {
+                let mut s = session("a", status);
+                s.provider = provider;
+                assert!(d.events(&[s], at).is_empty(), "{provider:?}");
+            }
+        }
+    }
+
+    #[test]
     fn idle_and_completed_share_a_stretch_but_waiting_is_not_finished() {
         use SessionStatus::*;
         let mut d = Detector::default();

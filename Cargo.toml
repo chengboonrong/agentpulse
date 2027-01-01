@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+# Not crates/*: agent tools leave a .claude folder in crates/, which stops every cargo command.
+members = ["crates/agentpulse-*"]
 
 [workspace.package]
 version = "0.0.20"
