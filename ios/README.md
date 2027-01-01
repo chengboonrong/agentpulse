@@ -1,7 +1,7 @@
 # iPhone, iPad and Apple Watch apps
 
 The AgentPulse iPhone and iPad app and its home-screen widgets (SwiftUI, iOS 17+), the phone side of
-the [phone link](../link/README.md). Local builds are for the simulator, with no team;
+[docs/mobile.md](../docs/mobile.md). Local builds are for the simulator, with no team;
 TestFlight builds come from `fastlane beta` (below).
 
 | Path | What |
@@ -171,7 +171,8 @@ One-time setup in the Apple developer portal:
   handles this for TestFlight).
 
 Configure the relay's `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID` and
-`APNS_TOPIC` secrets; the topic is the app bundle id.
+`APNS_TOPIC` secrets; the topic is the app bundle id. See
+[Push gateway](../docs/mobile.md#push-gateway) for the gateway protocol.
 Debug builds use `development`. TestFlight and App Store builds use `production`,
 because export rewrites `aps-environment`. The `development` value in the app
 entitlements file is intended. A Release build run from Xcode must not be used to

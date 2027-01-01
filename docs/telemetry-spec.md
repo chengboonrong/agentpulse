@@ -12,7 +12,8 @@
 | Status with no live signal (Qwen Code, Gemini CLI, ended sessions) | Estimated | Active within 30 s of the last record, idle within 5 min, then ended |
 | GPU | Measured, whole Mac | An undocumented macOS key. Never per agent |
 
-Prompts, replies, tool output and file contents are never read into AgentPulse, stored or sent.
+Prompts, replies, tool output and file contents are never kept, stored or sent. Reading a log
+loads each line into memory; AgentPulse takes the fields it needs and discards the rest.
 
 For the first six agents below, the first run reads what changed since local midnight or in the
 last 24 hours, whichever is earlier, and the files of live Claude Code, Codex and Grok sessions.
@@ -49,7 +50,8 @@ Anything older is read once it changes. Repeated records are counted once, by th
 
 - **Reads:** chat logs in `~/.qwen` (or `$QWEN_RUNTIME_DIR`).
 - **Counts:** one entry per reply. Cached input is taken out of input; thinking is part of output.
-- **Limits:** no cost, live signal, CPU or memory. A long pause looks idle, then ended. Tokens that
+- **Limits:** no live signal, CPU or memory, and no cost unless the model is in the price table
+  (built-in or your `pricing.toml`). A long pause looks idle, then ended. Tokens that
   appear only in its telemetry records, such as subagents', are not counted.
 
 ## Gemini CLI
@@ -57,7 +59,8 @@ Anything older is read once it changes. Repeated records are counted once, by th
 - **Reads:** chat logs and project markers in `~/.gemini` (or `.gemini` in `$GEMINI_CLI_HOME`).
 - **Counts:** one entry per reply. Tool tokens are added to input and cached input is taken out;
   thinking is added to output. Subagents count toward their session.
-- **Limits:** no cost, live signal, CPU or memory. A long pause looks idle, then ended. Calls that
+- **Limits:** no live signal, CPU or memory, and no cost unless the model is in the price table
+  (built-in or your `pricing.toml`). A long pause looks idle, then ended. Calls that
   Gemini CLI does not log are missing.
 
 ## OpenCode
@@ -65,8 +68,8 @@ Anything older is read once it changes. Repeated records are counted once, by th
 - **Reads:** selected fields of its database, `opencode.db`, in `~/.local/share/opencode` (or
   `opencode` in `$XDG_DATA_HOME`), read-only.
 - **Counts:** one entry per finished reply. Reasoning is added to output. Subagents count toward
-  their root session, and history copied into a fork is skipped. The cost is OpenCode's own figure
-  where it has one.
+  their root session. In 2.x, history copied into a fork is skipped. The cost is OpenCode's own
+  figure where it has one.
 - **Limits:** in 2.x, the tokens and cost of summarizing a long session are not counted. Each
   OpenCode process shows at most one session.
 
@@ -110,7 +113,8 @@ one-way schema 7 upgrade.
   confirm, the signed zip from this project's GitHub releases.
 - **Check quota** (Antigravity): only on your click, runs your installed `agy`, which contacts
   Google with its own sign-in. AgentPulse reads none of its credentials.
-- **Phones**: nothing until you pair one. Then encrypted widget data goes through the relay
+- **Phones**: nothing until you start pairing one; showing the QR code registers the pairing with
+  the relay. Once paired, encrypted widget data goes through the relay
   (`relay.snitco.com`, or your own) and, with **Direct connection** on, straight to a phone on
   the same network. The relay cannot read the data. It does handle:
   - **Stored per pairing:** a random pairing ID, hashes of both devices' access tokens and, until

@@ -2,7 +2,8 @@
 
 The mailbox between a Mac running AgentPulse and the phones paired with it, plus the
 gateway that sends Live Activity pushes through Apple (APNs). One Cloudflare Worker with
-one Durable Object per pairing. The routes are in `src/index.ts`.
+one Durable Object per pairing. The design, the routes and the limits are in
+[docs/mobile.md](../docs/mobile.md) ("Relay API", "Push gateway", "Cryptography").
 
 ## What it stores
 

@@ -18,9 +18,9 @@ app (`ios/`), its widgets and `phone-sim` (scripts/e2e-phones.sh's phone): `Phon
 `SecretStore`: the Keychain, or memory) and `PhoneClient` (pairing, `GET down`, `POST up`,
 remove, the direct connection).
 
-The sources are the protocol's specification, and `Tests/vectors` holds messages that this
-package and `android/link` must both open. CryptoKit, Foundation and Network only; macOS 14,
-iOS 17.
+The protocol is specified in [docs/mobile.md](../docs/mobile.md) ("Cryptography",
+"Pairing" and "Direct connection"). `Tests/vectors` holds messages that this package and
+`android/link` must both open. CryptoKit, Foundation and Network only; macOS 14, iOS 17.
 
 ## Test
 

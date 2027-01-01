@@ -149,7 +149,7 @@ tanpa kuki dan tanpa profil sistem. Prakeluaran tidak ditawarkan kepada Sparkle;
 Sparkle hanya memasang kemas kini jika tandatangannya sah, dan mengekalkan versi sedia ada jika sebaliknya. Nilai yang tidak dapat diukur
 oleh AgentPulse dipaparkan sebagai tidak tersedia, bukan sifar.
 
-Telefon (di bar sisi; pilihan, lihat [relay/README.md](relay/README.md)) tidak membuat sebarang permintaan sehinggalah telefon sedang
+Telefon (di bar sisi; pilihan, lihat [docs/mobile.md](docs/mobile.md)) tidak membuat sebarang permintaan sehinggalah telefon sedang
 dipasangkan atau telah berpasangan. Pemasangan melalui geganti AgentPulse di `relay.snitco.com` melainkan anda menetapkan alamat geganti sendiri.
 Telefon berpasangan menerima metadata widget (sesi langsung bersama nama folder projeknya, token dan kos hari ini, kadar output, kucing)
 serta penggunaan dan masa tetapan semula bagi setiap tetingkap pelan yang dilaporkan. Semuanya disulitkan hujung ke hujung untuk telefon itu.
