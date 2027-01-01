@@ -183,7 +183,7 @@ Clicking **Check quota** under [Antigravity CLI quota](#antigravity-cli-quota) r
 installed `agy`, which contacts Google with its own sign-in. AgentPulse reads none of its
 credentials and keeps only the balances, in memory.
 
-Phones (in the sidebar; opt-in, see [docs/mobile.md](docs/mobile.md)) make no request until
+Phones (in the sidebar; opt-in, see [relay/README.md](relay/README.md)) make no request until
 a phone is being paired or is paired. Pairing goes through the AgentPulse relay at
 `relay.snitco.com` unless you set your own relay address. A paired phone gets the
 widget's metadata (live sessions with their project's folder name, today's tokens and cost,
@@ -394,8 +394,6 @@ line update. To stop, restore your old `statusLine`, delete the file, and reopen
 
 ## Documentation
 
-- [docs/repository-audit.md](docs/repository-audit.md): what was learned from related projects and GPUI.
-- [docs/architecture.md](docs/architecture.md): crates, data flow and decisions.
 - [docs/telemetry-spec.md](docs/telemetry-spec.md): what is read, how each number is derived, and how sure it is.
 - [docs/roadmap.md](docs/roadmap.md): status and next steps.
 

@@ -39,7 +39,7 @@ sealed interface PairStep {
 data class PairRequest(val link: String? = null, val step: PairStep? = null, val error: String? = null)
 
 /**
- * The paired Macs while the app is in the foreground (docs/mobile.md): `seen` to each
+ * The paired Macs while the app is in the foreground: `seen` to each
  * Mac on start, then a direct connection to each Mac found on the network ([finder]),
  * else `GET down` every 10 s through the relay.
  */

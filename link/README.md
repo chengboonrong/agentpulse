@@ -1,6 +1,6 @@
 # AgentPulseLink
 
-The Swift package both ends of the phone link share: the Mac bridge (`macos/Bridge/`)
+The Swift package both ends of the phone link share: the Mac bridge (`macos/LinkBridge/`)
 and the iPhone app (`ios/`). It holds the protocol and nothing else; keys come in as
 CryptoKit values or raw bytes, and storing them (Keychain) is the caller's job.
 
@@ -18,8 +18,8 @@ app (`ios/`), its widgets and `phone-sim` (scripts/e2e-phones.sh's phone): `Phon
 `SecretStore`: the Keychain, or memory) and `PhoneClient` (pairing, `GET down`, `POST up`,
 remove, the direct connection).
 
-The protocol is specified in [docs/mobile.md](../docs/mobile.md) ("Cryptography",
-"Pairing" and "Direct connection"). CryptoKit, Foundation and Network only; macOS 14,
+The sources are the protocol's specification, and `Tests/vectors` holds messages that this
+package and `android/link` must both open. CryptoKit, Foundation and Network only; macOS 14,
 iOS 17.
 
 ## Test

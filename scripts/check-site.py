@@ -339,7 +339,7 @@ class SiteRules(unittest.TestCase):
         self.assertEqual([i for i in self.page.section_ids if i in EXPECTED], EXPECTED)
 
     def test_cpu_claim(self):
-        # docs/roadmap.md "Measured results": the collector rows, never the 1.5% whole-app row.
+        # From `agentpulse --bench`: the collector alone. The whole app measured 1.5%, about 100 MB.
         self.assertIn("13 MB", self.visible_text)
         self.assertIn("1.56%", self.visible_text)
         self.assertNotIn("1.5%", self.visible_text)

@@ -67,7 +67,7 @@ import java.net.URI
 import kotlinx.coroutines.delay
 
 /**
- * Pairing (docs/mobile.md, "Pairing"): scan the Mac's code or paste its link, confirm the
+ * Pairing: scan the Mac's code or paste its link, confirm the
  * Mac and relay, show the six-digit code, wait for the Mac's first state.
  */
 @Composable

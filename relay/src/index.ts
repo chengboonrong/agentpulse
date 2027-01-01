@@ -1,4 +1,4 @@
-// AgentPulse relay and push gateway. Spec: docs/mobile.md ("Relay API", "Push gateway").
+// AgentPulse relay and push gateway.
 // It stores ciphertext, SHA-256 hashes of tokens and Apple push tokens, nothing else.
 import { DurableObject } from "cloudflare:workers";
 import { clientKey } from "./client-key";

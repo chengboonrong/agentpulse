@@ -215,7 +215,7 @@ impl Default for Updates {
 /// The relay a phone pairs through when the user hasn't set their own.
 pub const PUBLIC_RELAY: &str = "https://relay.snitco.com";
 
-/// The phone link (docs/mobile.md, "Mac client").
+/// The phone link.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Phones {
     /// The user's own relay; None uses [`PUBLIC_RELAY`].

@@ -32,8 +32,8 @@ class KeyPair(val privateKey: ByteArray) {
 }
 
 /**
- * HPKE single-shot sealing for relay messages, as link/'s `RelayMessage`
- * (docs/mobile.md, "Cryptography"): DHKEM X25519 HKDF-SHA256, HKDF-SHA256,
+ * HPKE single-shot sealing for relay messages, as link/'s `RelayMessage`:
+ * DHKEM X25519 HKDF-SHA256, HKDF-SHA256,
  * ChaCha20-Poly1305, no associated data, base64url (unpadded) of `enc || ciphertext`.
  */
 object RelayMessage {

@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 import VisionKit
 
-/// Pairing (docs/mobile.md, "Pairing"): scan or paste the link, confirm the Mac and relay,
+/// Pairing: scan or paste the link, confirm the Mac and relay,
 /// show the six-digit code, wait for the Mac's first state.
 struct PairView: View {
     enum Step {

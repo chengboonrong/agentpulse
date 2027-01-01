@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end test of the phone link (docs/mobile.md): the real link bridge dylib and Rust
+# End-to-end test of the phone link: the real link bridge dylib and Rust
 # worker (`agentpulse --phone-e2e`, cargo feature e2e), a local relay (`wrangler dev`) and
 # the phone simulator (link/, `phone-sim`) pair, confirm, publish, send `seen` through the
 # relay and the direct connection, and unpair. Two runs: an open relay, then one with

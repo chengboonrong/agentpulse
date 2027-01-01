@@ -45,7 +45,7 @@ public struct DirectConnection: Identifiable, Sendable {
     public func close() { client.close() }
 }
 
-/// The phone's side of the link (docs/mobile.md): pairing, the relay and the direct
+/// The phone's side of the link: pairing, the relay and the direct
 /// connection, persisting through a `PhoneStore`.
 public struct PhoneClient: Sendable {
     public let store: PhoneStore

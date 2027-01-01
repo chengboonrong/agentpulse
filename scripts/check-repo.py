@@ -4,6 +4,7 @@
 Run: python3 scripts/check-repo.py
 """
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -24,6 +25,8 @@ CRATES = {
 ONLY_IN = {"gpui": {"app"}, "gpui_platform": {"app"}, "rusqlite": {"storage", "telemetry"}}
 # One collector thread and a channel, no async runtime. Requests go through
 # agentpulse-platform-macos's NSURLSession, which sends no cookies and keeps no cache.
+# sysinfo 0.40 kept an idle process's last CPU reading and took 24 ms a sample; libproc
+# reads zero and takes 3 ms.
 BANNED = {"tokio", "async-std", "smol", "reqwest", "hyper", "ureq", "isahc", "curl", "sysinfo"}
 
 
@@ -138,6 +141,43 @@ class Workflows(unittest.TestCase):
             path = str(p.relative_to(ROOT))
             self.assertTrue(path in ci, f"no workflow runs {path}")
 
+
+def slug(heading):
+    """GitHub's anchor for a heading."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).strip().lower()
+    return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
+
+
+class References(unittest.TestCase):
+    """A document that is moved, deleted or retitled leaves no link or comment behind."""
+
+    @classmethod
+    def setUpClass(cls):
+        out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True)
+        cls.files = {f for f in out.stdout.split("\0") if f and (ROOT / f).is_file()}
+
+    def test_markdown_links(self):
+        for doc in sorted(f for f in self.files if f.endswith(".md")):
+            text = re.sub(r"^```.*?^```", "", read(doc), flags=re.M | re.S)
+            for target in re.findall(r"\]\((?!https?:|mailto:)([^)\s]+)\)", text):
+                path, _, anchor = target.partition("#")
+                file = ((ROOT / doc).parent / path).resolve() if path else ROOT / doc
+                with self.subTest(doc=doc, link=target):
+                    self.assertTrue(file.exists(), "no such file")
+                    if anchor and file.suffix == ".md":
+                        body = re.sub(r"^```.*?^```", "", file.read_text(encoding="utf-8"), flags=re.M | re.S)
+                        self.assertIn(anchor, {slug(h) for h in re.findall(r"^#+ (.+)$", body, re.M)})
+
+    def test_documents_named_in_code(self):
+        code = (".rs", ".swift", ".kt", ".kts", ".ts", ".py", ".sh", ".toml", ".yml", ".css", ".html", ".json")
+        # The first names made-up paths, the second a file it writes.
+        skip = {"scripts/ci-changes-test.sh", "scripts/ci-ios.sh"}
+        names = {Path(f).name for f in self.files}
+        for file in sorted(f for f in self.files - skip if f.endswith(code)):
+            for doc in set(re.findall(r"(?<![\w*$}<])[\w./-]*\w\.md\b", read(file))):
+                with self.subTest(file=file, document=doc):
+                    found = doc in names if "/" not in doc else any(f == doc or doc.endswith("/" + f) for f in self.files)
+                    self.assertTrue(found, "no such document")
 
 if __name__ == "__main__":
     unittest.main()

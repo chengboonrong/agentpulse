@@ -1,7 +1,7 @@
 # Android app
 
 The AgentPulse Android app (Kotlin, Jetpack Compose, minimum SDK 26), the phone side of
-[docs/mobile.md](../docs/mobile.md) on Android phones and tablets.
+the [phone link](../link/README.md) on Android phones and tablets.
 
 | Path | What |
 |---|---|

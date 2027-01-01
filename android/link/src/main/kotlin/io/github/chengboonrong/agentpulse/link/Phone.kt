@@ -231,7 +231,7 @@ class PhoneStore(private val dir: File, private val secrets: SecretStore) {
 }
 
 /**
- * The phone's side of the link (docs/mobile.md), link/'s `PhoneClient`: pairing, `GET down`,
+ * The phone's side of the link, link/'s `PhoneClient`: pairing, `GET down`,
  * `POST up`, removing, and the direct connection. Blocking; call it off the main thread.
  */
 class PhoneClient(val store: PhoneStore) {

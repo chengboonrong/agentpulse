@@ -2,8 +2,7 @@
 
 The mailbox between a Mac running AgentPulse and the phones paired with it, plus the
 gateway that sends Live Activity pushes through Apple (APNs). One Cloudflare Worker with
-one Durable Object per pairing. The design, the routes and the limits are in
-[docs/mobile.md](../docs/mobile.md) ("Relay API", "Push gateway", "Cryptography").
+one Durable Object per pairing. The routes are in `src/index.ts`.
 
 ## What it stores
 
@@ -40,8 +39,7 @@ locally, put the four secrets below in `.dev.vars` (git-ignored) as `NAME=value`
 
 ## Limits
 
-The limits are in [docs/mobile.md](../docs/mobile.md) ("Relay API"): one write and
-four reads a second per pairing, side and route (429 with `Retry-After`), 60 regular and
+One write and four reads a second per pairing, side and route (429 with `Retry-After`), 60 regular and
 12 urgent pushes an hour per pairing, counted apart, request bodies of at most 20,000 bytes.
 
 Creating a pairing and posting a hello need no relay token, so a public relay should use

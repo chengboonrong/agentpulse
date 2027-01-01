@@ -109,7 +109,7 @@ AI 程式設計代理程式的狀態：Token、預估費用、執行時間、CPU
 `https://github.com/chengboonrong/agentpulse/releases/latest/download/appcast.xml`，
 待你在其視窗中確認後再下載該版本的 `AgentPulse-<version>.zip`（GitHub 會將兩者重新導向至 `release-assets.githubusercontent.com`）。這些請求只帶 `User-Agent: AgentPulse/<version>`、`Accept-Language: en`、`Accept` 與標準 `Accept-Encoding`，不帶 Cookie 或系統概況。預先發行版本不會交由 Sparkle 安裝，按下按鈕會開啟對應的 GitHub 發行頁面。Sparkle 僅在簽章驗證通過時安裝更新，否則保留目前執行中的版本。AgentPulse 無法量測的數值一律顯示為無法取得，絕不顯示為零。
 
-「手機」功能位於側邊欄，採完全自願啟用（見 [docs/mobile.md](docs/mobile.md)），在開始配對或已有配對手機前不會發出任何請求。除非自行指定中繼位址，否則配對會透過位於 `relay.snitco.com` 的 AgentPulse 中繼進行。已配對手機會收到小工具的中繼資料（執行中工作階段及其專案資料夾名稱、今日 Token 與費用、輸出速率、貓咪資訊）以及各回報方案時段的用量與重設時間，並針對該手機進行端對端加密。完整路徑、提示詞與程式碼一律留在 Mac 上。中繼僅儲存密文並轉送手機的加密回覆，無法讀取任何一方的內容。預設開啟的「直接連線」也會在同一網路下將資料直接傳送給手機：有手機配對時，Mac 會透過 Bonjour 廣播 `_agentpulse._tcp`，連線同樣以配對金鑰加密。
+「手機」功能位於側邊欄，採完全自願啟用（見 [relay/README.md](relay/README.md)），在開始配對或已有配對手機前不會發出任何請求。除非自行指定中繼位址，否則配對會透過位於 `relay.snitco.com` 的 AgentPulse 中繼進行。已配對手機會收到小工具的中繼資料（執行中工作階段及其專案資料夾名稱、今日 Token 與費用、輸出速率、貓咪資訊）以及各回報方案時段的用量與重設時間，並針對該手機進行端對端加密。完整路徑、提示詞與程式碼一律留在 Mac 上。中繼僅儲存密文並轉送手機的加密回覆，無法讀取任何一方的內容。預設開啟的「直接連線」也會在同一網路下將資料直接傳送給手機：有手機配對時，Mac 會透過 Bonjour 廣播 `_agentpulse._tcp`，連線同樣以配對金鑰加密。
 
 ## 安裝
 
@@ -232,8 +232,6 @@ Claude Code 不會將每 5 小時與每週的方案用量寫入磁碟，僅在 P
 
 ## 文件
 
-- [docs/repository-audit.md](docs/repository-audit.md)：從相關專案與 GPUI 汲取的經驗。
-- [docs/architecture.md](docs/architecture.md)：各 crate、資料流與架構決策。
 - [docs/telemetry-spec.md](docs/telemetry-spec.md)：讀取哪些資料、各項數字如何推導及其可靠度。
 - [docs/roadmap.md](docs/roadmap.md)：目前狀態與下一步計畫。
 

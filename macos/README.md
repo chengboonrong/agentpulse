@@ -141,13 +141,17 @@ Release checklist:
    zips it to `AgentPulse-<version>.zip`, signs the zip with `sign_update`, writes a
    one-item `appcast.xml` pointing at the zip on the `v<version>` release, and signs
    the feed.
-3. Publish `v<version>` as a full release (not a pre-release) with the DMG, the zip and
+3. Measure the release build: at most 25 MiB installed, 150 MiB of resident memory idle and
+   250 MiB at peak, with all subprocesses. Only while an Antigravity quota check runs, 475 MiB
+   including `agy`. Memory settles over repeated checks, and no helper in the check's process
+   group is left two seconds after it ends.
+4. Publish `v<version>` as a full release (not a pre-release) with the DMG, the zip and
    `appcast.xml` from `target/bundle/`; its notes are what the notice shows:
    `gh release create v<version> --title "AgentPulse v<version>" --notes-file <notes.md> target/bundle/AgentPulse-<version>.{dmg,zip} target/bundle/AgentPulse.dmg target/bundle/appcast.xml`.
    The landing page and shell installer use the version-less `AgentPulse.dmg`.
-4. Check the [Homebrew sync](#homebrew-sync) after publishing. The maintainer’s Mac
+5. Check the [Homebrew sync](#homebrew-sync) after publishing. The maintainer’s Mac
    updates both casks using the SHA-256 of the versioned DMG.
-5. Smoke-test from the previous version: open it, Check Now, Install Update, and confirm it
+6. Smoke-test from the previous version: open it, Check Now, Install Update, and confirm it
    relaunches as the new version with the menu-bar cat visible and tracking activity.
 
 ### Homebrew sync

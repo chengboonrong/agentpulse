@@ -1,4 +1,4 @@
-// The phone link's Mac side for the Rust app (docs/mobile.md, "Crypto, QR"): keys in the
+// The phone link's Mac side for the Rust app: keys in the
 // Keychain, sealing through AgentPulseLink, the QR image and the direct listener.
 // Loaded with dlopen from Contents/Frameworks by crates/agentpulse-app/src/phones/bridge.rs.
 //

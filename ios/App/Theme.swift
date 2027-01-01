@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The phone design's tokens (design/phone/SPEC.md), light and dark.
+/// The phone design's tokens, light and dark. scripts/check-repo.py keeps them equal to Android's and the Mac's.
 enum Theme {
     static let ground = Color(light: 0xF0EEF3, dark: 0x121114)
     static let ink = Color(light: 0x171516, dark: 0xF3F1F5)

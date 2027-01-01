@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-// The direct connection's handshake and frames (docs/mobile.md, "Direct connection").
+// The direct connection's handshake and frames.
 // Transport-free: these consume and produce the length-prefixed messages as bytes.
 
 /// The largest frame body (ciphertext and tag) after the 4-byte length.

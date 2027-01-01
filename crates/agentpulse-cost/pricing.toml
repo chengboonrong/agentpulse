@@ -211,7 +211,7 @@ cache_read = 0.1
 # https://developers.openai.com/api/docs/guides/prompt-caching
 # Checked 2026-12-31. Codex usage omits the write lifetime. Assume the
 # 30m default (1.25x input) for all listed GPT models, including long
-# requests. The 5m/1h buckets are unsupported. See docs/telemetry-spec.md.
+# requests. The 5m/1h buckets are unsupported.
 
 [[model]]
 id = "gpt-6.2-sol"

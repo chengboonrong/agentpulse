@@ -69,7 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** design/phone/SPEC.md's tokens; dark follows the system. */
+/** The colours shared with iOS and the Mac (scripts/check-repo.py compares them); dark follows the system. */
 @Immutable
 class Tokens(
     val ground: Color, val ink: Color, val muted: Color, val card: Color, val border: Color,

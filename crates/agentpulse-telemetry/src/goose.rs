@@ -1,5 +1,4 @@
-//! Goose v1.64.0, schema 18. Read only the dedicated usage ledger after
-//! checkpoint. See docs/telemetry-spec.md for writer and migration evidence.
+//! Goose v1.64.0, schema 18. Read only the dedicated usage ledger after checkpoint.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;

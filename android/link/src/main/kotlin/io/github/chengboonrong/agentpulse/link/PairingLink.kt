@@ -7,7 +7,7 @@ import java.text.BreakIterator
 
 /**
  * The QR code's link, link/'s `PairingLink`:
- * `agentpulse://pair?v=1&r=…&id=…&k=…&s=…&n=…` (docs/mobile.md, "Pairing").
+ * `agentpulse://pair?v=1&r=…&id=…&k=…&s=…&n=…`.
  * [macName] is sanitised (see [sanitizedName]).
  */
 class PairingLink private constructor(

@@ -4,8 +4,7 @@ import Testing
 
 @testable import AgentPulseLink
 
-/// Messages sealed by one side, opened by the other (docs/mobile.md, "Android app
-/// (planned)"): Tests/vectors/swift.json comes from here (`AGENTPULSE_WRITE_VECTORS=1
+/// Messages sealed by one side, opened by the other: Tests/vectors/swift.json comes from here (`AGENTPULSE_WRITE_VECTORS=1
 /// swift test`), kotlin.json from android/link (`./gradlew :link:test -PwriteVectors
 /// --rerun`). Both suites open both files.
 struct VectorTests {
