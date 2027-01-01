@@ -15,8 +15,8 @@
 Prompts, replies, tool output and file contents are never kept, stored or sent. Reading a log
 loads each line into memory; AgentPulse takes the fields it needs and discards the rest.
 
-For the first six agents below, the first run reads what changed since local midnight or in the
-last 24 hours, whichever is earlier, and the files of live Claude Code, Codex and Grok sessions.
+For every agent below except Goose, the first run reads what changed since local midnight or in
+the last 24 hours, whichever is earlier, and the files of live Claude Code, Codex and Grok sessions.
 Anything older is read once it changes. Repeated records are counted once, by the agent's own IDs.
 
 ## Claude Code

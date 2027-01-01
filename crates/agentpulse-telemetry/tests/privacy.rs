@@ -27,6 +27,9 @@ fn check(
     fs::write(&path, text).unwrap();
     let mut a = adapter(dir.path());
     let batch = a.poll(&HashMap::new(), 0).unwrap();
+    // Timestamps come only from parsed records, so a skipped file can't pass.
+    let parsed = batch.sessions.iter().any(|s| !s.timestamps_ms.is_empty());
+    assert!(parsed, "{file} was not parsed");
     assert_eq!(batch.events.len(), events, "{file}");
     let shown = format!("{batch:?} {:?}", a.live_sessions().unwrap());
     assert!(!shown.contains(MARKER), "{file}: {shown}");
@@ -104,7 +107,7 @@ fn grok_content_stays_out() {
         let root = fs::canonicalize(root).unwrap();
         Box::new(GrokAdapter::new(root).with_open_files(Vec::new))
     };
-    // No usage.json yet, so the model shown comes from the event log.
+    // The event log alone gives a session but no usage events.
     check(
         "sessions/%2Fsynthetic%2Fproj/s/events.jsonl",
         &[

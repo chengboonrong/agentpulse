@@ -35,12 +35,16 @@ def read(path):
     return (ROOT / path).read_text(encoding="utf-8")
 
 
+def packages():
+    out = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=ROOT, capture_output=True, check=True)
+    return json.loads(out.stdout)["packages"]
+
+
 def dependencies():
     """Crate name: the packages it depends on, in any table or under any alias, without dev-dependencies."""
-    out = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=ROOT, capture_output=True, check=True)
     return {
         p["name"].removeprefix("agentpulse-"): {d["name"] for d in p["dependencies"] if d["kind"] != "dev"}
-        for p in json.loads(out.stdout)["packages"]
+        for p in packages()
     }
 
 
@@ -62,10 +66,9 @@ class Crates(unittest.TestCase):
                     self.assertTrue(dep not in deps or name in users, f"{dep} in {name}")
 
     def test_gpui_is_one_exact_commit(self):
-        pins = re.findall(r'^gpui(?:_platform)? = \{.*?rev = "([^"]*)"', read("Cargo.toml"), re.M)
-        self.assertEqual(len(pins), 2)
-        self.assertEqual(len(set(pins)), 1, pins)
-        self.assertRegex(pins[0], r"^[0-9a-f]{40}$")
+        pins = {str(d["source"]) for p in packages() for d in p["dependencies"] if d["name"] in ("gpui", "gpui_platform")}
+        self.assertEqual(len(pins), 1, pins)
+        self.assertRegex(pins.pop(), r"\?rev=[0-9a-f]{40}$")
 
 
 class Colours(unittest.TestCase):
