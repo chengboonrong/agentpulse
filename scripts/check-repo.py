@@ -3,6 +3,7 @@
 
 Run: python3 scripts/check-repo.py
 """
+import json
 import re
 import subprocess
 import unittest
@@ -34,10 +35,13 @@ def read(path):
     return (ROOT / path).read_text(encoding="utf-8")
 
 
-def dependencies(manifest):
-    """Names in [dependencies], without dev-dependencies."""
-    section = re.search(r"^\[dependencies\]\n(.*?)(?=^\[|\Z)", manifest, re.M | re.S)
-    return set(re.findall(r"^([A-Za-z0-9_-]+)(?:\.workspace)?\s*=", section[1] if section else "", re.M))
+def dependencies():
+    """Crate name: the packages it depends on, in any table or under any alias, without dev-dependencies."""
+    out = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=ROOT, capture_output=True, check=True)
+    return {
+        p["name"].removeprefix("agentpulse-"): {d["name"] for d in p["dependencies"] if d["kind"] != "dev"}
+        for p in json.loads(out.stdout)["packages"]
+    }
 
 
 def rgb(text):
@@ -46,16 +50,16 @@ def rgb(text):
 
 class Crates(unittest.TestCase):
     def test_layers(self):
-        names = {p.parent.name.removeprefix("agentpulse-") for p in ROOT.glob("crates/*/Cargo.toml")}
-        self.assertEqual(names, set(CRATES), "add a new crate to CRATES")
-        for name, allowed in CRATES.items():
-            deps = dependencies(read(f"crates/agentpulse-{name}/Cargo.toml"))
+        crates = dependencies()
+        self.assertEqual(set(crates), set(CRATES), "add a new crate to CRATES")
+        for name, deps in crates.items():
+            allowed = CRATES[name]
             internal = {d.removeprefix("agentpulse-") for d in deps if d.startswith("agentpulse-")}
             with self.subTest(crate=name):
                 self.assertLessEqual(internal, allowed)
                 self.assertFalse(deps & BANNED)
-                for dep, crates in ONLY_IN.items():
-                    self.assertTrue(dep not in deps or name in crates, f"{dep} in {name}")
+                for dep, users in ONLY_IN.items():
+                    self.assertTrue(dep not in deps or name in users, f"{dep} in {name}")
 
     def test_gpui_is_one_exact_commit(self):
         pins = re.findall(r'^gpui(?:_platform)? = \{.*?rev = "([^"]*)"', read("Cargo.toml"), re.M)
@@ -124,14 +128,15 @@ class DiskImage(unittest.TestCase):
 class Workflows(unittest.TestCase):
     def test_homebrew_sync_requires_every_ci_check(self):
         """scripts/sync_homebrew.py merges on these names; a renamed job would stall it."""
-        jobs = re.split(r"^  (?=[a-z-]+:\n)", read(".github/workflows/ci.yml").split("\njobs:\n")[1], flags=re.M)
+        jobs = re.split(r"^  (?=[\w-]+:\s*$)", read(".github/workflows/ci.yml").split("\njobs:\n")[1], flags=re.M)
         names = set()
         for job in filter(str.strip, jobs):
             named = re.search(r"^    name: (.+)$", job, re.M)
             names.add(named[1] if named else job.split(":")[0])
-        wanted = set(re.findall(r'"([^"]+)"', re.search(r"REQUIRED_CHECKS = \{(.*?)\}", read("scripts/sync_homebrew.py"))[1]))
+        wanted = set(re.findall(r'"([^"]+)"', re.search(r"REQUIRED_CHECKS = \{(.*?)\}", read("scripts/sync_homebrew.py"), re.S)[1]))
         # `changes` only decides whether the iOS jobs run.
-        self.assertEqual(names - {"changes"}, wanted)
+        self.assertEqual(names - {"changes"}, wanted, "make REQUIRED_CHECKS in scripts/sync_homebrew.py "
+                         "list every CI job, then update main's protection and reinstall the sync (macos/README.md)")
 
     def test_every_check_script_runs_in_ci(self):
         ci = "".join(read(p) for p in [".github/workflows/ci.yml", ".github/workflows/site.yml", "scripts/ci-ios.sh"])
@@ -139,13 +144,19 @@ class Workflows(unittest.TestCase):
         self.assertGreater(len(scripts), 4)
         for p in scripts:
             path = str(p.relative_to(ROOT))
-            self.assertTrue(path in ci, f"no workflow runs {path}")
+            runs = rf"^\s*(?:- )?(?:run: )?(?:python3 |bash )?{re.escape(path)}\s*$"
+            self.assertTrue(re.search(runs, ci, re.M), f"no workflow runs {path}")
 
 
-def slug(heading):
-    """GitHub's anchor for a heading."""
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).strip().lower()
-    return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
+def anchors(text):
+    """GitHub's anchors in a document: headings, numbered when repeated, and HTML ids."""
+    found, seen = set(re.findall(r"""<[^>]*\b(?:id|name)=["']([^"']+)""", text)), {}
+    for heading in re.findall(r"^#+ (.+)$", text, re.M):
+        heading = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).strip().lower()
+        slug = re.sub(r"[^\w\- ]", "", heading).replace(" ", "-")
+        n = seen[slug] = seen.get(slug, -1) + 1
+        found.add(f"{slug}-{n}" if n else slug)
+    return found
 
 
 class References(unittest.TestCase):
@@ -159,25 +170,26 @@ class References(unittest.TestCase):
     def test_markdown_links(self):
         for doc in sorted(f for f in self.files if f.endswith(".md")):
             text = re.sub(r"^```.*?^```", "", read(doc), flags=re.M | re.S)
-            for target in re.findall(r"\]\((?!https?:|mailto:)([^)\s]+)\)", text):
+            for target in re.findall(r"\]\((?!https?:|mailto:)([^)\s]+)(?:\s[^)]*)?\)", text):
                 path, _, anchor = target.partition("#")
                 file = ((ROOT / doc).parent / path).resolve() if path else ROOT / doc
                 with self.subTest(doc=doc, link=target):
                     self.assertTrue(file.exists(), "no such file")
                     if anchor and file.suffix == ".md":
                         body = re.sub(r"^```.*?^```", "", file.read_text(encoding="utf-8"), flags=re.M | re.S)
-                        self.assertIn(anchor, {slug(h) for h in re.findall(r"^#+ (.+)$", body, re.M)})
+                        self.assertIn(anchor, anchors(body))
 
     def test_documents_named_in_code(self):
+        """Only paths from the root into a real folder, and links to main. A bare or quoted name can mean anything."""
         code = (".rs", ".swift", ".kt", ".kts", ".ts", ".py", ".sh", ".toml", ".yml", ".css", ".html", ".json")
-        # The first names made-up paths, the second a file it writes.
-        skip = {"scripts/ci-changes-test.sh", "scripts/ci-ios.sh"}
-        names = {Path(f).name for f in self.files}
-        for file in sorted(f for f in self.files - skip if f.endswith(code)):
-            for doc in set(re.findall(r"(?<![\w*$}<])[\w./-]*\w\.md\b", read(file))):
+        folders = "|".join(sorted({re.escape(f.split("/")[0]) for f in self.files if "/" in f}))
+        ours = rf"""(?:agentpulse/(?:blob/)?main/|(?<![\w/."'-])(?=(?:{folders})/))([\w./-]*\w\.md)\b"""
+        # Names made-up paths.
+        for file in sorted(f for f in self.files - {"scripts/ci-changes-test.sh"} if f.endswith(code)):
+            for doc in set(re.findall(ours, read(file))):
                 with self.subTest(file=file, document=doc):
-                    found = doc in names if "/" not in doc else any(f == doc or doc.endswith("/" + f) for f in self.files)
-                    self.assertTrue(found, "no such document")
+                    self.assertTrue(doc in self.files, "no such document")
+
 
 if __name__ == "__main__":
     unittest.main()

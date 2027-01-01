@@ -1,12 +1,14 @@
 //! What an agent's transcript says never leaves its adapter: every field that
 //! can hold content carries `MARKER`, and nothing an adapter returns may show it.
-//! OpenCode, Grok, Goose and Copilot have the same check in their own tests.
+//! OpenCode, Goose and Copilot have the same check in their own tests.
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
 use agentpulse_core::AgentAdapter;
-use agentpulse_telemetry::{ClaudeCodeAdapter, CodexAdapter, GeminiAdapter, QwenAdapter};
+use agentpulse_telemetry::{
+    ClaudeCodeAdapter, CodexAdapter, GeminiAdapter, GrokAdapter, QwenAdapter,
+};
 
 const MARKER: &str = "SYNTHETIC-PRIVATE-7f3a";
 const THREAD: &str = "019a0000-0000-7000-8000-000000000001";
@@ -93,5 +95,31 @@ fn gemini_content_stays_out() {
         ],
         1,
         |root| Box::new(GeminiAdapter::new(root.into())),
+    );
+}
+
+#[test]
+fn grok_content_stays_out() {
+    let grok = |root: &Path| -> Box<dyn AgentAdapter> {
+        let root = fs::canonicalize(root).unwrap();
+        Box::new(GrokAdapter::new(root).with_open_files(Vec::new))
+    };
+    // No usage.json yet, so the model shown comes from the event log.
+    check(
+        "sessions/%2Fsynthetic%2Fproj/s/events.jsonl",
+        &[
+            r#"{"ts":"2026-11-17T09:00:01Z","type":"turn_started","message":"MARK","tool_name":"MARK"}"#,
+            r#"{"ts":"2026-11-17T09:00:02Z","type":"error","error_message":"MARK","message":"MARK"}"#,
+        ],
+        0,
+        grok,
+    );
+    check(
+        "sessions/%2Fsynthetic%2Fproj/s/usage.json",
+        &[
+            r#"{"message":"MARK","updatedAt":"2026-11-17T09:00:03Z","turns":[{"turnNumber":1,"message":"MARK","endedAt":"2026-11-17T09:00:03Z","primaryModelId":"g","modelUsage":{"g":{"message":"MARK","inputTokens":2,"outputTokens":3}}}]}"#,
+        ],
+        1,
+        grok,
     );
 }

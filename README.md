@@ -26,7 +26,7 @@ Sessions with a per-session detail, Usage, Clean-up and Cats), a menu-bar cat, a
 strip above the Dock, and desktop widgets. AgentPulse v0.0.19 for Mac also reads
 **GitHub Copilot CLI** shutdown summaries and **Goose** token history.
 Neither shows live status or cost. See
-[docs/roadmap.md](docs/roadmap.md) for what is and is not built.
+[docs/roadmap.md](docs/roadmap.md) for what is not built yet.
 
 ![Overview, dark](docs/screenshots/dark/overview.png)
 
@@ -395,7 +395,7 @@ line update. To stop, restore your old `statusLine`, delete the file, and reopen
 ## Documentation
 
 - [docs/telemetry-spec.md](docs/telemetry-spec.md): what is read, how each number is derived, and how sure it is.
-- [docs/roadmap.md](docs/roadmap.md): status and next steps.
+- [docs/roadmap.md](docs/roadmap.md): what is not built yet.
 
 ## License
 

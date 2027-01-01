@@ -14,6 +14,62 @@
 
 Prompts, replies, tool output and file contents are never read into AgentPulse, stored or sent.
 
+For the first six agents below, the first run reads what changed since local midnight or in the
+last 24 hours, whichever is earlier, and the files of live Claude Code, Codex and Grok sessions.
+Anything older is read once it changes. Repeated records are counted once, by the agent's own IDs.
+
+## Claude Code
+
+- **Reads:** transcripts, including subagents', and the session registry in `~/.claude`
+  (or `$CLAUDE_CONFIG_DIR`).
+- **Counts:** one entry per API response. If it was logged more than once, the larger count wins.
+  Input, output, cache reads and cache writes are separate; thinking is part of output. Subagents
+  count toward their session.
+- **Limits:** small background calls that Claude Code leaves out of its transcripts are missing from
+  the tokens and the estimate. A live session silent for over 24 hours can show zero tokens if its
+  registry file has no start time.
+
+## Codex
+
+- **Reads:** session logs in `~/.codex` (or `$CODEX_HOME`), including compressed archives.
+- **Counts:** one entry per response. Cached input is taken out of input. Subagents count toward
+  their root session.
+- **Limits:** Codex doesn't say how long a cache write lasts, so the estimate assumes 30 minutes. It
+  records no approval requests or verified failures, so it never shows waiting or failed. A process
+  running several sessions gives none of them its CPU or memory.
+
+## Grok
+
+- **Reads:** only `usage.json` and `events.jsonl` in each session folder in `~/.grok` (or `$GROK_HOME`).
+- **Counts:** one entry per turn and model. Cached input is taken out of input; reasoning is part of
+  output. The cost is Grok's own charge.
+- **Limits:** tokens and cost appear when a turn ends.
+
+## Qwen Code
+
+- **Reads:** chat logs in `~/.qwen` (or `$QWEN_RUNTIME_DIR`).
+- **Counts:** one entry per reply. Cached input is taken out of input; thinking is part of output.
+- **Limits:** no cost, live signal, CPU or memory. A long pause looks idle, then ended. Tokens that
+  appear only in its telemetry records, such as subagents', are not counted.
+
+## Gemini CLI
+
+- **Reads:** chat logs and project markers in `~/.gemini` (or `.gemini` in `$GEMINI_CLI_HOME`).
+- **Counts:** one entry per reply. Tool tokens are added to input and cached input is taken out;
+  thinking is added to output. Subagents count toward their session.
+- **Limits:** no cost, live signal, CPU or memory. A long pause looks idle, then ended. Calls that
+  Gemini CLI does not log are missing.
+
+## OpenCode
+
+- **Reads:** selected fields of its database, `opencode.db`, in `~/.local/share/opencode` (or
+  `opencode` in `$XDG_DATA_HOME`), read-only.
+- **Counts:** one entry per finished reply. Reasoning is added to output. Subagents count toward
+  their root session, and history copied into a fork is skipped. The cost is OpenCode's own figure
+  where it has one.
+- **Limits:** in 2.x, the tokens and cost of summarizing a long session are not counted. Each
+  OpenCode process shows at most one session.
+
 ## GitHub Copilot CLI
 
 Shutdown history only: completed and failed sessions, and the tokens added since the previous
@@ -30,6 +86,7 @@ Code or Codex, both tools can record the same work and it counts twice. Turning 
 
 ## Known pricing and recovery limits
 
+- Estimates use API list prices. They do not reflect what a subscription plan charges.
 - A valid custom `pricing.toml` replaces the whole table, so missing rates stay missing. An
   invalid file makes the app use built-in rates. Fixing the file later does not change
   estimates already saved.
@@ -54,5 +111,15 @@ one-way schema 7 upgrade.
 - **Check quota** (Antigravity): only on your click, runs your installed `agy`, which contacts
   Google with its own sign-in. AgentPulse reads none of its credentials.
 - **Phones**: nothing until you pair one. Then encrypted widget data goes through the relay
-  (`relay.snitco.com`, or your own), which sees sizes and times but no content, and, with
-  **Direct connection** on, straight to a phone on the same network.
+  (`relay.snitco.com`, or your own) and, with **Direct connection** on, straight to a phone on
+  the same network. The relay cannot read the data. It does handle:
+  - **Stored per pairing:** a random pairing ID, hashes of both devices' access tokens and, until
+    the phone answers, of the setup secret; the latest encrypted state and queued encrypted
+    replies; when the pairing was created and last used; and, if the phone registers for Apple
+    notifications, its push tokens, their environment, and the time and urgency of recent pushes.
+  - **Seen in requests:** IP addresses, which limit new pairings and which Cloudflare may log; the
+    access tokens and setup secret themselves; message sizes and times; and the type of each push.
+  - **Sent to Apple for a push:** the push token, fixed text and the encrypted details.
+
+  A pairing is deleted when you remove it and the relay receives the request, after 30 days
+  without use, or after 10 minutes if no phone answers.

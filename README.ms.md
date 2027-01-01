@@ -23,7 +23,7 @@ mengikut aktiviti sebenar ejen tersebut.
 Ini ialah binaan awal: menyokong sesi **Claude Code**, **Codex CLI**, **OpenCode**, **Grok CLI**,
 **Qwen Code** dan **Gemini CLI**, lima skrin (Ringkasan, Sesi dengan butiran setiap sesi, Penggunaan,
 Pembersihan dan Penampilan), kucing bar menu, jalur desktop 8-bit di atas Dock, serta widget desktop.
-Lihat [docs/roadmap.md](docs/roadmap.md) untuk ciri yang sudah dan belum dibina.
+Lihat [docs/roadmap.md](docs/roadmap.md) untuk ciri yang belum dibina.
 
 ![Ringkasan, gelap](docs/screenshots/dark/overview.png)
 
@@ -349,7 +349,7 @@ kemas kini baris status terakhir Claude Code. Untuk berhenti, pulihkan `statusLi
 ## Dokumentasi
 
 - [docs/telemetry-spec.md](docs/telemetry-spec.md): perkara yang dibaca, cara setiap angka diterbitkan dan tahap kepastiannya.
-- [docs/roadmap.md](docs/roadmap.md): status dan langkah seterusnya.
+- [docs/roadmap.md](docs/roadmap.md): ciri yang belum dibina.
 
 ## Lesen
 
