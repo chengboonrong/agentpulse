@@ -262,14 +262,14 @@
       <tr><th scope="row">套餐额度</th><td><span class="tag measured">Codex 和 Claude Code</span></td><td>Codex 使用自身记录。Claude Code 需要你按 README 的说明添加状态栏命令，才能提供额度信息。</td></tr>
       <tr><th scope="row">活跃时长</th><td><span class="tag estimated">估算</span></td><td>只计入相邻记录之间不超过 60 秒的时间间隔。</td></tr>
       <tr><th scope="row">单个助手的 GPU 占用</th><td><span class="tag unavailable">不可用</span></td><td>macOS 没有提供公开的测量方法，因此显示整台 Mac 的 GPU 使用率。</td></tr>
-      <tr><th scope="row">提示词、代码和回复</th><td><span class="tag unavailable">从不保存</span></td><td>读取日志时，每一行都会载入内存。仅保留元数据，不展示或发送内容。</td></tr>
+      <tr><th scope="row">提示词、代码和回复</th><td><span class="tag unavailable">从不保存</span></td><td>读取日志时，可能会将整行载入内存。仅保留所需的元数据，其余内容随即丢弃，不展示也不发送。</td></tr>
     </tbody>
   </table>
   </div>
   <p class="more">各助手的具体统计方法见<a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/telemetry-spec.md">数据采集规范（英文）</a>。</p>
 
   <h3 id="privacy">隐私</h3>
-  <p>会话文件保留在 Mac 上。配对是可选的。开始配对时，Mac 会联系中继，配对成功后才会发送加密的会话摘要。</p>
+  <p>AgentPulse 不会将会话文件传出 Mac。配对是可选的。开始配对时，Mac 会联系中继，配对成功后才会发送加密的会话摘要。</p>
   <p>自动检查更新时，应用每两小时向 GitHub 查询一次 AgentPulse 的公开版本列表。GitHub 可以看到你的 IP 地址和应用版本。你可以在设置中关闭自动检查。</p>
   <p>中继无法读取摘要内容。如果启用 Apple 通知，中继可保存 APNs 令牌、APNs 环境、推送时间和紧急程度。离线解除配对后，中继上可能仍有数据。有关数据删除和闲置到期的说明，请参阅<a href="privacy.html">隐私政策</a>。</p>
   <p>本页不设置 Cookie，也不加载第三方资源。</p>

@@ -238,7 +238,7 @@
 </section>
 
 <section id="private" aria-labelledby="private-h">
-  <h2 id="private-h">Prom anda tidak pernah meninggalkan Mac. AgentPulse tidak pernah menyimpannya.</h2>
+  <h2 id="private-h">AgentPulse tidak pernah menyimpan prom anda atau menghantarnya keluar dari Mac.</h2>
   <ul class="facts">
     <li><strong>Tiada akaun, tiada kunci API</strong> Pasang dan buka sahaja. Tiada log masuk diperlukan.</li>
     <li><strong>Metadata sahaja</strong> Prom, kod dan respons tidak pernah disimpan, dipaparkan atau dihantar.</li>
@@ -262,14 +262,14 @@
       <tr><th scope="row">Had pelan</th><td><span class="tag measured">Codex dan Claude Code</span></td><td>Rekod Codex sendiri. Claude Code hanya berkongsi had melalui perintah baris status yang anda tambah sendiri (lihat README).</td></tr>
       <tr><th scope="row">Masa aktif</th><td><span class="tag estimated">anggaran</span></td><td>Jurang sehingga 60 saat antara rekod.</td></tr>
       <tr><th scope="row">GPU bagi setiap ejen</th><td><span class="tag unavailable">tidak tersedia</span></td><td>macOS tidak menyediakan cara terdokumentasi untuk mengukurnya. Penggunaan GPU seluruh Mac dipaparkan sebagai ganti.</td></tr>
-      <tr><th scope="row">Prom, kod, respons</th><td><span class="tag unavailable">tidak disimpan</span></td><td>Semasa membaca log, setiap baris dimuatkan ke dalam memori. Hanya metadata disimpan; kandungan tidak pernah dipaparkan atau dihantar.</td></tr>
+      <tr><th scope="row">Prom, kod, respons</th><td><span class="tag unavailable">tidak disimpan</span></td><td>Semasa membaca log, baris penuh mungkin dimuatkan ke dalam memori. Hanya metadata yang diperlukan disimpan; selebihnya dibuang, tidak pernah dipaparkan atau dihantar.</td></tr>
     </tbody>
   </table>
   </div>
   <p class="more">Kaedah penuh bagi setiap ejen: <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/telemetry-spec.md">spesifikasi telemetri (Inggeris)</a>.</p>
 
   <h3 id="privacy">Privasi</h3>
-  <p>Fail sesi kekal pada Mac anda. Anda boleh memilih sama ada untuk memasangkan peranti. Mac menghubungi geganti semasa persediaan dan hanya menghantar ringkasan sesi tersulit selepas peranti dipasangkan.</p>
+  <p>AgentPulse tidak pernah menghantar fail sesi keluar dari Mac anda. Anda boleh memilih sama ada untuk memasangkan peranti. Mac menghubungi geganti semasa persediaan dan hanya menghantar ringkasan sesi tersulit selepas peranti dipasangkan.</p>
   <p>Semakan kemas kini automatik meminta senarai keluaran awam AgentPulse daripada GitHub setiap 2 jam. GitHub dapat melihat alamat IP dan versi aplikasi anda. Anda boleh mematikan semakan ini dalam Tetapan.</p>
   <p>Geganti tidak dapat membaca ringkasan. Jika anda mengaktifkan pemberitahuan Apple, geganti boleh menyimpan token APNs, persekitaran APNs, masa pemberitahuan dan tahap kesegeraan. Data mungkin kekal pada geganti jika anda memutuskan pasangan di luar talian. Lihat <a href="privacy.html">dasar privasi</a> tentang pemadaman dan tempoh luput bagi pasangan yang tidak aktif.</p>
   <p>Halaman ini tidak menetapkan kuki dan tidak memuatkan sebarang sumber pihak ketiga.</p>

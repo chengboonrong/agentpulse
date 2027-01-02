@@ -238,7 +238,7 @@
 </section>
 
 <section id="private" aria-labelledby="private-h">
-  <h2 id="private-h">プロンプトは Mac の外に出ません。AgentPulse が保存することもありません。</h2>
+  <h2 id="private-h">AgentPulse がプロンプトを保存したり、Mac の外に送信したりすることはありません。</h2>
   <ul class="facts">
     <li><strong>アカウント・API キー不要</strong> インストールして開くだけ。サインインは必要ありません。</li>
     <li><strong>メタデータのみ</strong> プロンプト、コード、応答を保存、表示、送信することはありません。</li>
@@ -262,14 +262,14 @@
       <tr><th scope="row">プランの上限</th><td><span class="tag measured">Codex と Claude Code</span></td><td>Codex は自身の記録を使用。Claude Code はステータスラインコマンド経由でのみ共有されるため、README を参考に手動で設定します。</td></tr>
       <tr><th scope="row">稼働時間</th><td><span class="tag estimated">推定</span></td><td>レコード間の間隔が 60 秒以内の区間を集計。</td></tr>
       <tr><th scope="row">エージェントごとの GPU</th><td><span class="tag unavailable">利用不可</span></td><td>macOS に公式な計測手段がないため、代わりに Mac 全体の GPU 使用率を表示します。</td></tr>
-      <tr><th scope="row">プロンプト、コード、応答</th><td><span class="tag unavailable">保存なし</span></td><td>ログを読み取る際は各行をメモリに読み込みます。保持するのはメタデータのみで、本文は表示も送信もしません。</td></tr>
+      <tr><th scope="row">プロンプト、コード、応答</th><td><span class="tag unavailable">保存なし</span></td><td>ログを読み取る際、行全体をメモリに読み込むことがあります。保持するのは必要なメタデータのみで、残りは破棄し、表示も送信もしません。</td></tr>
     </tbody>
   </table>
   </div>
   <p class="more">エージェントごとの詳細な計測方法は <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/telemetry-spec.md">テレメトリ仕様（英語）</a> をご覧ください。</p>
 
   <h3 id="privacy">プライバシー</h3>
-  <p>セッションファイルは Mac 内にとどまります。ペアリングは任意です。Mac は設定開始時にリレーに接続し、ペアリング完了後に暗号化したセッションのサマリーを送信します。</p>
+  <p>AgentPulse がセッションファイルを Mac の外に送信することはありません。ペアリングは任意です。Mac は設定開始時にリレーに接続し、ペアリング完了後に暗号化したセッションのサマリーを送信します。</p>
   <p>アップデートの自動確認では、2 時間ごとに GitHub から AgentPulse の公開リリース一覧を取得します。GitHub には IP アドレスとアプリのバージョンが伝わります。自動確認は設定でオフにできます。</p>
   <p>リレーはサマリーの内容を読めません。Apple の通知を有効にすると、リレーは APNs トークン、APNs 環境、通知の時刻と緊急度を保存できます。オフラインでペアリングを解除してもリレーにデータが残ることがあります。削除と未使用時の有効期限については<a href="privacy.html">プライバシーポリシー</a>をご覧ください。</p>
   <p>このページは Cookie を設定せず、外部リソースも一切読み込みません。</p>
