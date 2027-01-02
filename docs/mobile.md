@@ -21,7 +21,7 @@ from one or more Macs through a relay that cannot read it.
   found one, a newer release (`update`). The phone says when that Mac or the phone app
   needs an update.
 - Session data, notification choices and alert text are end-to-end encrypted. The relay and
-  its push gateway do see and store some other data; the full list is under "Network" in the
+  its push gateway do see and store some other data; the details are under "Network" in the
   [telemetry spec](telemetry-spec.md#network). Requests carry the access tokens themselves,
   and the relay stores only their hashes. It stores the phone's Apple push tokens as they are.
   It sees which pushes are urgent, so it can tell that an agent is waiting, but not which one.
@@ -175,13 +175,15 @@ malformed file is preserved as `phones.json.bad-<timestamp>` before pairing agai
 
 Base URL from the Phones screen. Requests marked Mac, phone or either below carry that device's
 access token as `Authorization: Bearer <token>`. The relay hashes it to check it and stores only
-SHA-256 hashes of access tokens. One Durable Object per pairing id.
+SHA-256 hashes of access tokens. Requests from the Mac also carry its app version, as
+`User-Agent: AgentPulse/<version>`; the phone apps set no `User-Agent`. One Durable Object per
+pairing id.
 
 | Request | Token | Does |
 |---|---|---|
 | `POST /v1/pairings` `{id, macTokenHash, secretHash}` | none, or the relay's `RELAY_KEY` if it sets one | Creates a pairing that expires unless a hello comes within 10 minutes |
 | `POST /v1/pairings/{id}/hello` `{secret, phoneTokenHash, message}` | none; the secret in the body is checked | One hello per pairing |
-| `PUT /v1/pairings/{id}/down` `{seq, message}` | Mac | Replaces the latest state (one slot, at most 16 KB) |
+| `PUT /v1/pairings/{id}/down` `{seq, message}` | Mac | Replaces the latest state (one slot, at most 16 KB); `seq` is stored unencrypted beside it |
 | `GET /v1/pairings/{id}/down` | phone | Latest state; `If-None-Match: <seq>` returns 304 |
 | `POST /v1/pairings/{id}/up` `{message}` | phone | Queues a message for the Mac (at most 32 queued) |
 | `GET /v1/pairings/{id}/up` | Mac | Returns and deletes queued messages, the hello first |
@@ -211,7 +213,8 @@ decrypt `m` when they draw, with the key the App Group shares. Priority 10 only 
 `urgent` (an agent starts waiting for you), else 5. A relay without APNs secrets still
 relays; its `push` answers 501. A `start` push carries a fixed alert, because Apple
 requires one when a push starts a Live Activity (ActivityKit, "Starting and updating
-Live Activities with ActivityKit push notifications").
+Live Activities with ActivityKit push notifications"), and the unencrypted pairing id in its
+attributes.
 
 For `event: "alert"`, the gateway uses the `alert` token, `apns-push-type: alert`
 and `apns-topic: <APNS_TOPIC>`. Its body is:

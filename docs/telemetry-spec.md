@@ -119,12 +119,19 @@ one-way schema 7 upgrade.
   (`relay.snitco.com`, or your own) and, with **Direct connection** on, straight to a phone on
   the same network. The relay cannot read the data. It does handle:
   - **Stored per pairing:** a random pairing ID, hashes of both devices' access tokens and, until
-    the phone answers, of the setup secret; the latest encrypted state and queued encrypted
-    replies; when the pairing was created and last used; and, if the phone registers for Apple
-    notifications, its push tokens, their environment, and the time and urgency of recent pushes.
+    the phone answers, of the setup secret; the latest encrypted state with its unencrypted
+    sequence number, and queued encrypted replies; when the pairing was created and last used;
+    and, if the phone registers for Apple notifications, its push tokens, their environment, and
+    the time and urgency of recent pushes. Old push times stay until the next push.
   - **Seen in requests:** IP addresses, which limit new pairings and which Cloudflare may log; the
-    access tokens and setup secret themselves; message sizes and times; and the type of each push.
-  - **Sent to Apple for a push:** the push token, priority, fixed text and the encrypted details.
+    pairing ID, access tokens and setup secret themselves; the relay key, if you saved one for your
+    own relay, when a pairing is created; the Mac app's version, in its `User-Agent`; the sequence
+    number of the last state the phone has; message sizes and times; and the type and urgency of
+    each push. The phone apps set no `User-Agent`; what iOS or Android adds is not covered here.
+  - **Sent to Apple for a push:** the push token, the iPhone app's bundle ID, the push type,
+    priority and expiry, fixed text, the encrypted details and the relay's own signed Apple
+    credential. The relay can also send Live Activity pushes, which no app uses yet: they carry
+    the event and time, and a start carries the pairing ID.
 
   A pairing is deleted when you remove it and the relay receives the request, after 30 days
   without use, or after 10 minutes if no phone answers.

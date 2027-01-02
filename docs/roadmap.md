@@ -8,4 +8,4 @@ What is not built yet. Finished work is in the [releases](https://github.com/che
 - iPhone Live Activity, and push notifications on Android.
 - The Mac App Store is not planned: its sandbox hides other processes, so per-agent CPU and memory would be lost.
 - GPU use stays whole-Mac only: macOS has no documented per-process GPU figure.
-- New screens keep the owner's design rules: no RunCat likeness, no generic KPI dashboard look, and not terminal-dense.
+- New screens keep the owner's design rules. Original pixel cats stay central, with no RunCat likeness. The app feels Mac-native: sidebar, system type, system materials, light and dark. It has no generic KPI dashboard look (tile grids, gradients) and is not terminal-dense.
