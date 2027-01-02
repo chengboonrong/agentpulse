@@ -218,18 +218,44 @@ class SiteRules(unittest.TestCase):
         self.assertIn("./", [h for h, _ in self.privacy_page.anchors])
 
     def test_quota_check_disclosure(self):
-        # One paragraph says the unreleased quota check runs agy, which contacts Google.
-        label, unreleased = {
-            "en": ("Check quota", "unreleased"),
-            "zh-Hans": ("查询额度", "尚未发布"),
-            "zh-Hant": ("查詢額度", "尚未發布"),
-            "ja": ("割り当てを確認", "未リリース"),
-            "ms": ("Semak kuota", "belum dikeluarkan"),
+        # The only paragraph about agy names the release and has no unreleased wording.
+        expected = {
+            "en": (
+                "In AgentPulse v0.0.20 for Mac, clicking <strong>Check quota</strong> under Usage "
+                "runs the Antigravity CLI (<code>agy</code>) installed on your Mac, which contacts "
+                "Google with its own sign-in and may start helpers configured for it, and "
+                "AgentPulse keeps only the returned balances and reset times in memory."
+            ),
+            "zh-Hans": (
+                "在 Mac 版 AgentPulse v0.0.20 中，点击“用量”中的<strong>查询额度</strong>"
+                "会运行你 Mac 上已安装的 Antigravity CLI（<code>agy</code>），"
+                "该命令会使用其自身的登录信息连接 Google，并可能启动为其配置的辅助程序，"
+                "AgentPulse 只在内存中保留返回的剩余额度和重置时间。"
+            ),
+            "zh-Hant": (
+                "在 Mac 版 AgentPulse v0.0.20 中，點按「用量」中的<strong>查詢額度</strong>"
+                "會執行你 Mac 上已安裝的 Antigravity CLI（<code>agy</code>），"
+                "此指令會使用其自身的登入資訊連線至 Google，並可能啟動為其設定的輔助程式，"
+                "AgentPulse 只在記憶體中保留傳回的剩餘額度與重設時間。"
+            ),
+            "ja": (
+                "Mac 版 AgentPulse v0.0.20 では、「使用量」の<strong>割り当てを確認</strong>"
+                "をクリックすると Mac にインストール済みの Antigravity CLI（<code>agy</code>）"
+                "が実行され、CLI は自身のサインインで Google に接続し、"
+                "設定済みの補助プログラムを起動する場合があり、"
+                "AgentPulse は返された残量とリセット時刻だけをメモリ内に保持します。"
+            ),
+            "ms": (
+                "Dalam AgentPulse v0.0.20 untuk Mac, mengklik <strong>Semak kuota</strong> "
+                "di bawah Penggunaan menjalankan CLI Antigravity (<code>agy</code>) yang dipasang "
+                "pada Mac anda, yang menghubungi Google menggunakan log masuknya sendiri dan "
+                "mungkin memulakan program bantuan yang dikonfigurasikan untuknya, dan "
+                "AgentPulse hanya menyimpan baki serta masa tetapan semula yang dikembalikan "
+                "dalam memori."
+            ),
         }[self.lang]
         paragraphs = re.findall(r"<p>(.*?)</p>", self.privacy_html, re.S)
-        self.assertTrue(any(all(t in p for t in (label, unreleased, "<code>main</code>",
-                                                   "<code>agy</code>", "Google"))
-                            for p in paragraphs))
+        self.assertEqual([p for p in paragraphs if "agy" in p], [expected])
 
     def test_relay_disclosures(self):
         # Both pages cover parallel delivery, optional push metadata and offline removal.
