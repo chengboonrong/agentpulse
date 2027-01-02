@@ -124,8 +124,7 @@ paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple
   all Goose usage from totals. Collection continues, and turning it back on
   restores the full history, including any overlap.
 - Counts repeated copies of a response within a Claude Code transcript once.
-  From Codex rollouts it reads only metadata records; message, tool and reasoning lines are
-  skipped without being parsed.
+  From Codex rollouts it keeps only metadata and discards message, tool and reasoning content.
 - Estimates cost from an editable price table. Costs are always labelled as estimates.
 - Maps each running session to its process by PID and start time (for Codex, the process
   holding its rollout open), and measures the CPU and resident memory of its whole process
@@ -156,9 +155,10 @@ paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple
   wears the coat of the agent it follows, so with default settings a widget driven by Codex
   shows Codex's dark cat, not the ginger one.
 
-Everything stays on this machine unless you pair a phone (below). AgentPulse never reads or
-stores prompt, response or file content. Without a paired phone it makes one kind of network
-request on its own: the update check, an HTTPS
+AgentPulse keeps its data on this machine unless you pair a phone (below). It never stores,
+shows or sends prompt, response or file content. Reading a log may load whole lines into
+memory; AgentPulse keeps only the metadata it needs and discards the rest. Without a paired
+phone it makes one kind of network request on its own: the update check, an HTTPS
 `GET https://api.github.com/repos/chengboonrong/agentpulse/releases?per_page=10` with the
 headers `User-Agent: AgentPulse/<version>`, `Accept: application/vnd.github+json` and
 `Accept-Language: en`, plus the standard `Accept-Encoding` that macOS adds. It sends no
@@ -188,7 +188,7 @@ a phone is being paired or is paired. Pairing goes through the AgentPulse relay 
 `relay.snitco.com` unless you set your own relay address. A paired phone gets the
 widget's metadata (live sessions with their project's folder name, today's tokens and cost,
 the output rate, the cat) and each reported plan window's usage and reset time. These
-are sealed end to end for that phone. Paths, prompts and code stay on the Mac.
+are sealed end to end for that phone. AgentPulse never sends paths, prompts or code.
 The relay stores that ciphertext and passes on the phone's sealed replies; it can't read
 either. "Direct connection" (on by default) also sends
 it straight to the phone on the same network: the Mac advertises Bonjour `_agentpulse._tcp`

@@ -97,7 +97,7 @@ AgentPulse 是一款原生 macOS 应用，让你一眼看出 Mac 上的 AI 编�
 - **发现会话。** 自动识别 Claude Code、Codex、OpenCode、Grok CLI、Qwen Code 和 Gemini CLI 的会话，包括子智能体。
   AgentPulse 持续跟踪会话记录的新增内容，OpenCode 的记录则从其 SQLite 数据库读取。列表中的每一行都标明对应的助手。
 - **统计 Token。** 每次 API 响应只计一次，即使 Claude Code 为同一次响应写入多条记录。
-  对于 Codex 的 rollout 文件，AgentPulse 只读取元数据记录，直接跳过消息、工具调用和推理所在的行，不解析这些行。
+  对于 Codex 的 rollout 文件，AgentPulse 只保留元数据，丢弃消息、工具调用和推理内容。
 - **估算费用。** 根据可编辑的价格表计算费用，并明确标注为预估值。
 - **测量资源占用。** 根据进程 ID（PID）和启动时间找到每个运行中会话对应的进程，再测量整棵进程树的 CPU 占用和常驻内存。
   对于 Codex，AgentPulse 会查找保持该会话 rollout 文件打开的进程。如果多个会话共用一个 Codex 进程，各会话的资源占用会显示为不可用，不会平摊。
@@ -118,7 +118,8 @@ AgentPulse 是一款原生 macOS 应用，让你一眼看出 Mac 上的 AI 编�
 
 ### 本地数据与更新
 
-除非你选择配对手机（见下文），所有数据都保留在这台 Mac 上。AgentPulse 从不读取或存储提示词、回复或文件正文。
+除非你选择配对手机（见下文），AgentPulse 会将其数据保留在这台 Mac 上。它从不存储、展示或发送提示词、回复或文件正文。
+读取日志时，可能会将整行载入内存，AgentPulse 只保留所需的元数据，其余内容随即丢弃。
 未配对手机时，应用主动发起的网络请求仅用于检查更新。它通过 HTTPS 向 GitHub 发送
 `GET https://api.github.com/repos/chengboonrong/agentpulse/releases?per_page=10`，
 请求头包括 `User-Agent: AgentPulse/<version>`、`Accept: application/vnd.github+json`、
@@ -144,7 +145,7 @@ AgentPulse 无法测量的指标会显示为不可用，不会显示为零。
 默认通过 AgentPulse 中继服务 `relay.snitco.com` 配对，你也可以设置自己的中继地址。
 
 配对后，手机会收到小组件使用的元数据，包括当前会话及其项目文件夹名、今天的 Token 用量和预估费用、输出速率和猫咪信息。
-手机还会收到助手上报的各个套餐用量统计周期的用量和重置时间。这些数据会针对该手机进行端到端加密。完整路径、提示词和代码都留在 Mac 上。
+手机还会收到助手上报的各个套餐用量统计周期的用量和重置时间。这些数据会针对该手机进行端到端加密。AgentPulse 从不发送完整路径、提示词或代码。
 
 中继服务存储上述密文，并转发手机发回的加密回复，无法读取任何一方的内容。
 默认开启的“直连”还会在同一网络内将数据直接发送到手机。有手机与 Mac 配对时，Mac 会通过 Bonjour 广播 `_agentpulse._tcp` 服务，

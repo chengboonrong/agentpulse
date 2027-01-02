@@ -55,7 +55,7 @@
     <a href="https://github.com/chengboonrong/agentpulse/blob/main/README.zh-Hant.md#從原始碼建置">從原始碼建置</a>
   </div>
   <p class="fine">免費開源 · 適用於搭載 Apple 晶片的 Mac · macOS 14 或以上版本 · 已簽署並通過 Apple 公證</p>
-  <p class="honest">無需帳號或 API 金鑰。僅讀取中繼資料，絕不讀取提示詞、程式碼或回覆。</p>
+  <p class="honest">無需帳號或 API 金鑰。僅保留中繼資料，絕不儲存提示詞、程式碼或回覆。</p>
 
   <div class="window">
     <div class="track">
@@ -238,10 +238,10 @@
 </section>
 
 <section id="private" aria-labelledby="private-h">
-  <h2 id="private-h">你的提示詞絕不離開 Mac，AgentPulse 也從不讀取</h2>
+  <h2 id="private-h">AgentPulse 絕不儲存你的提示詞，也不會將其傳出 Mac</h2>
   <ul class="facts">
     <li><strong>無需帳號或 API 金鑰</strong> 安裝後開啟即可使用，不需要登入。</li>
-    <li><strong>僅讀取中繼資料</strong> 絕不讀取、儲存或顯示提示詞、程式碼與回覆。</li>
+    <li><strong>僅保留中繼資料</strong> 絕不儲存、顯示或傳送提示詞、程式碼與回覆。</li>
     <li><strong>自動檢查更新</strong> 應用程式會向 GitHub 查詢公開的版本清單，可在「設定」中關閉。</li>
     <li><strong>低於單一 CPU 核心的 2%</strong> 實測同時執行三個代理程式時，收集器僅佔用單核心的 1.05% 與 13 MB 記憶體；啟用 Codex 轉接器時為 1.56%。</li>
     <li><strong>數字經過核對</strong> 在每一場抽查的工作階段中，Token 總數皆與獨立計算結果完全一致。</li>
@@ -262,14 +262,14 @@
       <tr><th scope="row">方案用量上限</th><td><span class="tag measured">Codex 與 Claude Code</span></td><td>Codex 使用自身紀錄。Claude Code 需依 README 自行新增狀態列命令才會提供上限資料。</td></tr>
       <tr><th scope="row">活躍時間</th><td><span class="tag estimated">估算</span></td><td>計算相鄰紀錄之間不超過 60 秒的區間。</td></tr>
       <tr><th scope="row">單一代理程式的 GPU 用量</th><td><span class="tag unavailable">無法取得</span></td><td>macOS 沒有公開的量測方式，因此改為顯示整台 Mac 的 GPU 用量。</td></tr>
-      <tr><th scope="row">提示詞、程式碼、回覆</th><td><span class="tag unavailable">從不讀取</span></td><td>僅保留上表所列中繼資料欄位，絕不儲存或顯示內容。</td></tr>
+      <tr><th scope="row">提示詞、程式碼、回覆</th><td><span class="tag unavailable">從不儲存</span></td><td>讀取紀錄檔時，可能會將整行載入記憶體。僅保留所需的中繼資料，其餘內容隨即捨棄，絕不顯示或傳送。</td></tr>
     </tbody>
   </table>
   </div>
   <p class="more">各代理程式的完整方法說明見<a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/telemetry-spec.md">遙測規格（英文）</a>。</p>
 
   <h3 id="privacy">隱私權</h3>
-  <p>工作階段檔案會留在 Mac 上。你可以自行決定是否配對。開始配對時，Mac 會連上中繼，配對成功後才會傳送加密的工作階段摘要。</p>
+  <p>AgentPulse 絕不會將工作階段檔案傳出 Mac。你可以自行決定是否配對。開始配對時，Mac 會連上中繼，配對成功後才會傳送加密的工作階段摘要。</p>
   <p>自動檢查更新時，應用程式每 2 小時向 GitHub 查詢一次公開的 AgentPulse 版本清單。GitHub 會看到你的 IP 位址和應用程式版本。你可以在「設定」中關閉自動檢查。</p>
   <p>中繼無法讀取摘要內容。若啟用 Apple 通知，中繼可儲存 APNs 權杖、APNs 環境、推播時間與緊急程度。離線解除配對後，中繼上可能仍有資料。關於資料刪除與閒置到期的說明，請參閱<a href="privacy.html">隱私權政策</a>。</p>
   <p>本頁面不設定 Cookie，也不從外部載入任何資源。</p>

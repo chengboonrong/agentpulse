@@ -55,7 +55,7 @@
     <a href="https://github.com/chengboonrong/agentpulse#build-from-source">Build from source</a>
   </div>
   <p class="fine">Free and open source · macOS 14 or later on Apple Silicon · signed and notarized</p>
-  <p class="honest">No account, no API key. It reads metadata only: never your prompts, code or responses.</p>
+  <p class="honest">No account, no API key. It keeps metadata only: never your prompts, code or responses.</p>
 
   <div class="window">
     <div class="track">
@@ -238,10 +238,10 @@
 </section>
 
 <section id="private" aria-labelledby="private-h">
-  <h2 id="private-h">Your prompts never leave your Mac. AgentPulse never reads them.</h2>
+  <h2 id="private-h">AgentPulse never stores your prompts or sends them off your Mac.</h2>
   <ul class="facts">
     <li><strong>No account, no API key</strong> Install it and open it. There is nothing to sign in to.</li>
-    <li><strong>Metadata only</strong> Prompts, code and responses are never read, stored or shown.</li>
+    <li><strong>Metadata only</strong> Prompts, code and responses are never stored, shown or sent.</li>
     <li><strong>Automatic update checks</strong> AgentPulse asks GitHub for the public list of releases. You can turn this off.</li>
     <li><strong>Under 2% of one CPU core</strong> The collector measured 1.05% and 13 MB with three live agents, and 1.56% with the Codex adapter on.</li>
     <li><strong>Counts checked</strong> Token totals matched an independent count exactly, in every session checked.</li>
@@ -262,14 +262,14 @@
       <tr><th scope="row">Plan limit</th><td><span class="tag measured">Codex and Claude Code</span></td><td>Codex's own records. Claude Code shares its limits only with a status line command, which you add yourself (see the README).</td></tr>
       <tr><th scope="row">Active time</th><td><span class="tag estimated">estimated</span></td><td>Gaps of up to 60 seconds between records</td></tr>
       <tr><th scope="row">GPU per agent</th><td><span class="tag unavailable">unavailable</span></td><td>macOS has no documented way to measure it. Whole-Mac GPU use is shown instead.</td></tr>
-      <tr><th scope="row">Prompts, code, responses</th><td><span class="tag unavailable">never read</span></td><td>Only the metadata fields listed above are kept; content is never stored or shown</td></tr>
+      <tr><th scope="row">Prompts, code, responses</th><td><span class="tag unavailable">never stored</span></td><td>Reading a log may load whole lines into memory. Only the needed metadata is kept; the rest is discarded, never shown or sent.</td></tr>
     </tbody>
   </table>
   </div>
   <p class="more">The full method, agent by agent: <a href="https://raw.githubusercontent.com/chengboonrong/agentpulse/main/docs/telemetry-spec.md">telemetry specification</a>.</p>
 
   <h3 id="privacy">Privacy</h3>
-  <p>Session files stay on your Mac. Pairing is optional. Your Mac contacts the relay during setup and starts sending encrypted summaries once paired.</p>
+  <p>AgentPulse never sends session files off your Mac. Pairing is optional. Your Mac contacts the relay during setup and starts sending encrypted summaries once paired.</p>
   <p>The automatic update check asks GitHub for the public list of AgentPulse releases every 2 hours. GitHub sees your IP address and app version. You can turn the check off in Settings.</p>
   <p>The relay cannot read the summary. For optional Apple notifications, it can store APNs tokens, the APNs environment, push times and urgency. Unpairing offline can leave data on the relay. See the <a href="privacy.html">privacy policy</a> for deletion and idle expiry.</p>
   <p>This page sets no cookies and loads nothing from anywhere else.</p>
