@@ -124,7 +124,7 @@ paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple
   all Goose usage from totals. Collection continues, and turning it back on
   restores the full history, including any overlap.
 - Counts repeated copies of a response within a Claude Code transcript once.
-  From Codex rollouts it reads only metadata records; message, tool and reasoning lines are
+  From Codex rollouts it parses only metadata records; message, tool and reasoning lines are
   skipped without being parsed.
 - Estimates cost from an editable price table. Costs are always labelled as estimates.
 - Maps each running session to its process by PID and start time (for Codex, the process
@@ -156,9 +156,10 @@ paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple
   wears the coat of the agent it follows, so with default settings a widget driven by Codex
   shows Codex's dark cat, not the ginger one.
 
-Everything stays on this machine unless you pair a phone (below). AgentPulse never reads or
-stores prompt, response or file content. Without a paired phone it makes one kind of network
-request on its own: the update check, an HTTPS
+Everything stays on this machine unless you pair a phone (below). AgentPulse never stores,
+shows or sends prompt, response or file content. Reading a log loads each line into memory;
+AgentPulse takes the fields it needs and discards the rest. Without a paired phone it makes
+one kind of network request on its own: the update check, an HTTPS
 `GET https://api.github.com/repos/chengboonrong/agentpulse/releases?per_page=10` with the
 headers `User-Agent: AgentPulse/<version>`, `Accept: application/vnd.github+json` and
 `Accept-Language: en`, plus the standard `Accept-Encoding` that macOS adds. It sends no

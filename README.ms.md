@@ -105,7 +105,7 @@ telefon berpasangan dan Apple Watch semasa pecutan. Widget memaparkan bingkai pe
   serta menjejak transkripnya secara langsung (OpenCode dibaca daripada pangkalan data SQLite miliknya).
   Setiap baris menyatakan ejennya.
 - Mengira token sekali bagi setiap respons API (Claude Code merekodkan setiap respons beberapa kali).
-  Daripada fail rollout Codex, ia hanya membaca rekod metadata; baris mesej, alat dan penaakulan dilangkau tanpa dihuraikan.
+  Daripada fail rollout Codex, ia hanya menghuraikan rekod metadata; baris mesej, alat dan penaakulan dilangkau tanpa dihuraikan.
 - Menganggarkan kos daripada jadual harga yang boleh disunting. Kos sentiasa dilabel sebagai anggaran.
 - Memetakan setiap sesi yang berjalan kepada prosesnya mengikut PID dan masa mula (bagi Codex, proses yang membuka fail rolloutnya),
   dan mengukur CPU serta memori residen keseluruhan pepohon prosesnya. Proses Codex yang menghoskan beberapa sesi dipaparkan
@@ -130,8 +130,9 @@ telefon berpasangan dan Apple Watch semasa pecutan. Widget memaparkan bingkai pe
 - Widget desktop kecil dan sederhana (lihat [macos/README.md](macos/README.md)). Kucing widget memakai corak bulu
   ejen yang diikutinya, jadi dengan tetapan lalai widget yang dipacu Codex menunjukkan kucing gelap Codex, bukan yang oren.
 
-Semuanya kekal pada mesin ini melainkan anda memasangkan telefon (di bawah). AgentPulse tidak pernah membaca atau menyimpan
-kandungan prom, respons atau fail. Tanpa telefon berpasangan, ia hanya membuat satu jenis permintaan rangkaian secara automatik:
+Semuanya kekal pada mesin ini melainkan anda memasangkan telefon (di bawah). AgentPulse tidak pernah menyimpan, memaparkan
+atau menghantar kandungan prom, respons atau fail. Semasa membaca log, setiap baris dimuatkan ke dalam memori;
+AgentPulse mengambil medan yang diperlukan dan membuang selebihnya. Tanpa telefon berpasangan, ia hanya membuat satu jenis permintaan rangkaian secara automatik:
 semakan kemas kini melalui HTTPS
 `GET https://api.github.com/repos/chengboonrong/agentpulse/releases?per_page=10` dengan pengepala
 `User-Agent: AgentPulse/<version>`, `Accept: application/vnd.github+json` dan `Accept-Language: en`,

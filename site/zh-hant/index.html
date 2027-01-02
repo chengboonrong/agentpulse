@@ -55,7 +55,7 @@
     <a href="https://github.com/chengboonrong/agentpulse/blob/main/README.zh-Hant.md#從原始碼建置">從原始碼建置</a>
   </div>
   <p class="fine">免費開源 · 適用於搭載 Apple 晶片的 Mac · macOS 14 或以上版本 · 已簽署並通過 Apple 公證</p>
-  <p class="honest">無需帳號或 API 金鑰。僅讀取中繼資料，絕不讀取提示詞、程式碼或回覆。</p>
+  <p class="honest">無需帳號或 API 金鑰。僅保留中繼資料，絕不儲存提示詞、程式碼或回覆。</p>
 
   <div class="window">
     <div class="track">
@@ -238,10 +238,10 @@
 </section>
 
 <section id="private" aria-labelledby="private-h">
-  <h2 id="private-h">你的提示詞絕不離開 Mac，AgentPulse 也從不讀取</h2>
+  <h2 id="private-h">你的提示詞絕不離開 Mac，AgentPulse 也從不儲存</h2>
   <ul class="facts">
     <li><strong>無需帳號或 API 金鑰</strong> 安裝後開啟即可使用，不需要登入。</li>
-    <li><strong>僅讀取中繼資料</strong> 絕不讀取、儲存或顯示提示詞、程式碼與回覆。</li>
+    <li><strong>僅保留中繼資料</strong> 絕不儲存、顯示或傳送提示詞、程式碼與回覆。</li>
     <li><strong>自動檢查更新</strong> 應用程式會向 GitHub 查詢公開的版本清單，可在「設定」中關閉。</li>
     <li><strong>低於單一 CPU 核心的 2%</strong> 實測同時執行三個代理程式時，收集器僅佔用單核心的 1.05% 與 13 MB 記憶體；啟用 Codex 轉接器時為 1.56%。</li>
     <li><strong>數字經過核對</strong> 在每一場抽查的工作階段中，Token 總數皆與獨立計算結果完全一致。</li>
@@ -262,7 +262,7 @@
       <tr><th scope="row">方案用量上限</th><td><span class="tag measured">Codex 與 Claude Code</span></td><td>Codex 使用自身紀錄。Claude Code 需依 README 自行新增狀態列命令才會提供上限資料。</td></tr>
       <tr><th scope="row">活躍時間</th><td><span class="tag estimated">估算</span></td><td>計算相鄰紀錄之間不超過 60 秒的區間。</td></tr>
       <tr><th scope="row">單一代理程式的 GPU 用量</th><td><span class="tag unavailable">無法取得</span></td><td>macOS 沒有公開的量測方式，因此改為顯示整台 Mac 的 GPU 用量。</td></tr>
-      <tr><th scope="row">提示詞、程式碼、回覆</th><td><span class="tag unavailable">從不讀取</span></td><td>僅保留上表所列中繼資料欄位，絕不儲存或顯示內容。</td></tr>
+      <tr><th scope="row">提示詞、程式碼、回覆</th><td><span class="tag unavailable">從不儲存</span></td><td>讀取紀錄檔時，每一行都會載入記憶體。僅保留中繼資料，絕不顯示或傳送內容。</td></tr>
     </tbody>
   </table>
   </div>

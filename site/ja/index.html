@@ -55,7 +55,7 @@
     <a href="https://github.com/chengboonrong/agentpulse/blob/main/README.ja.md#ソースからビルド">ソースからビルド</a>
   </div>
   <p class="fine">無料・オープンソース · Apple シリコン搭載 Mac（macOS 14 以降） · 署名・Apple 公証済み</p>
-  <p class="honest">アカウント不要、API キー不要。読み取るのはメタデータのみで、プロンプト・コード・応答は一切読み取りません。</p>
+  <p class="honest">アカウント不要、API キー不要。保持するのはメタデータのみで、プロンプト・コード・応答は一切保存しません。</p>
 
   <div class="window">
     <div class="track">
@@ -238,10 +238,10 @@
 </section>
 
 <section id="private" aria-labelledby="private-h">
-  <h2 id="private-h">プロンプトは Mac の外に出ません。AgentPulse は読み取りすらしません。</h2>
+  <h2 id="private-h">プロンプトは Mac の外に出ません。AgentPulse が保存することもありません。</h2>
   <ul class="facts">
     <li><strong>アカウント・API キー不要</strong> インストールして開くだけ。サインインは必要ありません。</li>
-    <li><strong>メタデータのみ</strong> プロンプト、コード、応答は一切読み取らず、保存も表示もしません。</li>
+    <li><strong>メタデータのみ</strong> プロンプト、コード、応答を保存、表示、送信することはありません。</li>
     <li><strong>アップデートの自動確認</strong> GitHub の公開リリース一覧を取得します。設定でオフにできます。</li>
     <li><strong>CPU 1 コアの 2% 未満</strong> 3 件のライブエージェント実行時の実測で、コレクターは 1.05%・13 MB。Codex アダプタ有効時でも 1.56% です。</li>
     <li><strong>集計値を検証済み</strong> 検証したすべてのセッションで、トークン合計が独立集計と完全に一致しました。</li>
@@ -262,7 +262,7 @@
       <tr><th scope="row">プランの上限</th><td><span class="tag measured">Codex と Claude Code</span></td><td>Codex は自身の記録を使用。Claude Code はステータスラインコマンド経由でのみ共有されるため、README を参考に手動で設定します。</td></tr>
       <tr><th scope="row">稼働時間</th><td><span class="tag estimated">推定</span></td><td>レコード間の間隔が 60 秒以内の区間を集計。</td></tr>
       <tr><th scope="row">エージェントごとの GPU</th><td><span class="tag unavailable">利用不可</span></td><td>macOS に公式な計測手段がないため、代わりに Mac 全体の GPU 使用率を表示します。</td></tr>
-      <tr><th scope="row">プロンプト、コード、応答</th><td><span class="tag unavailable">非読み取り</span></td><td>上記のメタデータ項目のみを保持し、本文は保存・表示しません。</td></tr>
+      <tr><th scope="row">プロンプト、コード、応答</th><td><span class="tag unavailable">保存なし</span></td><td>ログを読み取る際は各行をメモリに読み込みます。保持するのはメタデータのみで、本文は表示も送信もしません。</td></tr>
     </tbody>
   </table>
   </div>

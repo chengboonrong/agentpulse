@@ -55,7 +55,7 @@
     <a href="https://github.com/chengboonrong/agentpulse/blob/main/README.zh-Hans.md#从源码构建">从源码构建</a>
   </div>
   <p class="fine">免费开源 · 适用于搭载 Apple 芯片的 Mac · macOS 14 及以上版本 · 已签名并通过 Apple 公证</p>
-  <p class="honest">无需账号或 API 密钥。只读取元数据，不读取提示词、代码或回复。</p>
+  <p class="honest">无需账号或 API 密钥。只保留元数据，不保存提示词、代码或回复。</p>
 
   <div class="window">
     <div class="track">
@@ -238,10 +238,10 @@
 </section>
 
 <section id="private" aria-labelledby="private-h">
-  <h2 id="private-h">AgentPulse 不读取提示词，也不会把它们传出 Mac</h2>
+  <h2 id="private-h">AgentPulse 不保存提示词，也不会把它们传出 Mac</h2>
   <ul class="facts">
     <li><strong>无需账号或 API 密钥</strong> 安装后打开就能用，无需登录。</li>
-    <li><strong>只读取元数据</strong> 不读取、保存或展示提示词、代码和回复。</li>
+    <li><strong>只保留元数据</strong> 不保存、展示或发送提示词、代码和回复。</li>
     <li><strong>自动检查更新</strong> 应用向 GitHub 查询公开的版本列表，可在设置中关闭。</li>
     <li><strong>采集器占用不到一个 CPU 核心的 2%</strong> 实测同时运行三个助手时，采集器占用单核 CPU 的 1.05% 和 13 MB 内存。启用 Codex 适配器时，CPU 占用为 1.56%。</li>
     <li><strong>用量经过核对</strong> 在所有抽查的会话中，Token 总数都与独立统计结果完全一致。</li>
@@ -262,7 +262,7 @@
       <tr><th scope="row">套餐额度</th><td><span class="tag measured">Codex 和 Claude Code</span></td><td>Codex 使用自身记录。Claude Code 需要你按 README 的说明添加状态栏命令，才能提供额度信息。</td></tr>
       <tr><th scope="row">活跃时长</th><td><span class="tag estimated">估算</span></td><td>只计入相邻记录之间不超过 60 秒的时间间隔。</td></tr>
       <tr><th scope="row">单个助手的 GPU 占用</th><td><span class="tag unavailable">不可用</span></td><td>macOS 没有提供公开的测量方法，因此显示整台 Mac 的 GPU 使用率。</td></tr>
-      <tr><th scope="row">提示词、代码和回复</th><td><span class="tag unavailable">从不读取</span></td><td>仅保留上表中的元数据，不保存或展示内容。</td></tr>
+      <tr><th scope="row">提示词、代码和回复</th><td><span class="tag unavailable">从不保存</span></td><td>读取日志时，每一行都会载入内存。仅保留元数据，不展示或发送内容。</td></tr>
     </tbody>
   </table>
   </div>

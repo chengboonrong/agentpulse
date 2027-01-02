@@ -55,7 +55,7 @@
     <a href="https://github.com/chengboonrong/agentpulse/blob/main/README.ms.md#bina-daripada-sumber">Bina daripada sumber</a>
   </div>
   <p class="fine">Percuma dan sumber terbuka · macOS 14 atau lebih baharu pada Apple Silicon · ditandatangani dan disahkan oleh Apple</p>
-  <p class="honest">Tiada akaun, tiada kunci API. Ia hanya membaca metadata: bukan prom, kod atau respons anda.</p>
+  <p class="honest">Tiada akaun, tiada kunci API. Ia hanya menyimpan metadata: bukan prom, kod atau respons anda.</p>
 
   <div class="window">
     <div class="track">
@@ -238,10 +238,10 @@
 </section>
 
 <section id="private" aria-labelledby="private-h">
-  <h2 id="private-h">Prom anda tidak pernah meninggalkan Mac. AgentPulse tidak pernah membacanya.</h2>
+  <h2 id="private-h">Prom anda tidak pernah meninggalkan Mac. AgentPulse tidak pernah menyimpannya.</h2>
   <ul class="facts">
     <li><strong>Tiada akaun, tiada kunci API</strong> Pasang dan buka sahaja. Tiada log masuk diperlukan.</li>
-    <li><strong>Metadata sahaja</strong> Prom, kod dan respons tidak pernah dibaca, disimpan atau dipaparkan.</li>
+    <li><strong>Metadata sahaja</strong> Prom, kod dan respons tidak pernah disimpan, dipaparkan atau dihantar.</li>
     <li><strong>Semakan kemas kini automatik</strong> AgentPulse meminta senarai keluaran awam daripada GitHub. Anda boleh mematikannya.</li>
     <li><strong>Di bawah 2% daripada satu teras CPU</strong> Pengumpul mencatat 1.05% dan 13 MB dengan tiga ejen langsung, serta 1.56% apabila penyesuai Codex dihidupkan.</li>
     <li><strong>Kiraan disemak</strong> Jumlah token sepadan tepat dengan kiraan bebas dalam setiap sesi yang disemak.</li>
@@ -262,7 +262,7 @@
       <tr><th scope="row">Had pelan</th><td><span class="tag measured">Codex dan Claude Code</span></td><td>Rekod Codex sendiri. Claude Code hanya berkongsi had melalui perintah baris status yang anda tambah sendiri (lihat README).</td></tr>
       <tr><th scope="row">Masa aktif</th><td><span class="tag estimated">anggaran</span></td><td>Jurang sehingga 60 saat antara rekod.</td></tr>
       <tr><th scope="row">GPU bagi setiap ejen</th><td><span class="tag unavailable">tidak tersedia</span></td><td>macOS tidak menyediakan cara terdokumentasi untuk mengukurnya. Penggunaan GPU seluruh Mac dipaparkan sebagai ganti.</td></tr>
-      <tr><th scope="row">Prom, kod, respons</th><td><span class="tag unavailable">tidak dibaca</span></td><td>Hanya medan metadata di atas yang disimpan; kandungan tidak pernah disimpan atau dipaparkan.</td></tr>
+      <tr><th scope="row">Prom, kod, respons</th><td><span class="tag unavailable">tidak disimpan</span></td><td>Semasa membaca log, setiap baris dimuatkan ke dalam memori. Hanya metadata disimpan; kandungan tidak pernah dipaparkan atau dihantar.</td></tr>
     </tbody>
   </table>
   </div>

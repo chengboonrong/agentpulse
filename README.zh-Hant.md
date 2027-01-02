@@ -91,7 +91,7 @@ AI 程式設計代理程式的狀態：Token、預估費用、執行時間、CPU
 ## 功能
 
 - 自動尋找 Claude Code、Codex、OpenCode、Grok CLI、Qwen Code 與 Gemini CLI 的工作階段（包含子代理程式），並即時追蹤其紀錄檔（OpenCode 則從其 SQLite 資料庫讀取）。每一列都會標示對應的代理程式。
-- 每次 API 回應僅計算一次 Token（即使 Claude Code 會多次寫入同一筆回應）。針對 Codex 的 rollout 檔案，只會讀取中繼資料紀錄，直接略過訊息、工具呼叫與推理行而不加以解析。
+- 每次 API 回應僅計算一次 Token（即使 Claude Code 會多次寫入同一筆回應）。針對 Codex 的 rollout 檔案，只會解析中繼資料紀錄，直接略過訊息、工具呼叫與推理行而不加以解析。
 - 依可編輯的價格表估算費用，並始終將費用標示為預估值。
 - 依 PID 與啟動時間將每個執行中的工作階段對應至其程序（Codex 則比對開啟該 rollout 檔案的程序），並量測整個程序樹的 CPU 與常駐記憶體。若單一 Codex 程序同時承載多個工作階段，會顯示為無法取得，而不會平分。
 - 依代理程式自身狀態顯示工作中、等待你、閒置、已完成或失敗（Codex 執行期間只會回報工作中與閒置）。
@@ -103,7 +103,7 @@ AI 程式設計代理程式的狀態：Token、預估費用、執行時間、CPU
 - 常駐選單列：一隻反映整體活動狀態的貓咪、活躍代理程式數量，以及包含工作階段、今日數據與方案用量上限的選單。關閉視窗（⌘W）後仍會在背景繼續收集資料並與已配對手機同步；可從選單列或 Dock 重新開啟視窗。結束應用程式（⌘Q）則會停止收集與同步。
 - 小型與中型桌面小工具（見 [macos/README.md](macos/README.md)）。小工具中的貓咪會穿上它所追蹤代理程式的毛色，因此在預設設定下，追蹤 Codex 的小工具顯示的是 Codex 的深色貓，而非橘貓。
 
-除非你選擇配對手機（見下文），所有資料皆保留在這台 Mac 上。AgentPulse 絕不讀取或儲存提示詞、回覆或檔案內容。在未配對手機時，它唯一會自行發起的網路請求是更新檢查：透過 HTTPS 發出
+除非你選擇配對手機（見下文），所有資料皆保留在這台 Mac 上。AgentPulse 絕不儲存、顯示或傳送提示詞、回覆或檔案內容。讀取紀錄檔時，每一行都會載入記憶體，AgentPulse 只取用所需欄位，其餘內容隨即捨棄。在未配對手機時，它唯一會自行發起的網路請求是更新檢查：透過 HTTPS 發出
 `GET https://api.github.com/repos/chengboonrong/agentpulse/releases?per_page=10`，
 標頭為 `User-Agent: AgentPulse/<version>`、`Accept: application/vnd.github+json`、`Accept-Language: en`，以及 macOS 自動附加的標準 `Accept-Encoding`。請求不帶任何 Cookie、識別碼或與你及代理程式有關的資訊；與一般連線一樣，GitHub 會看到你的 IP 位址。GitHub 會回傳公開的 AgentPulse 版本清單，供 AgentPulse 讀取各版本號碼、日期、更新說明與頁面連結。預設每 2 小時檢查一次，你可在設定中關閉「自動檢查更新」，無論開啟與否皆可使用「立即檢查」。有新版本時會在應用程式內顯示通知，並在系統允許時觸發一次 macOS 通知。只有按下通知或設定中的「安裝更新」，或選單中的「有可用更新」時，才會啟動 [Sparkle](https://sparkle-project.org) 安裝程式；Sparkle 會向 GitHub 請求
 `https://github.com/chengboonrong/agentpulse/releases/latest/download/appcast.xml`，
