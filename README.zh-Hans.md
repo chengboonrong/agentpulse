@@ -120,7 +120,7 @@ AgentPulse 是一款原生 macOS 应用，让你一眼看出 Mac 上的 AI 编�
 
 除非你选择配对手机（见下文），AgentPulse 会将其数据保留在这台 Mac 上。它从不存储、展示或发送提示词、回复或文件正文。
 读取日志时，可能会将整行载入内存，AgentPulse 只保留所需的元数据，其余内容随即丢弃。
-未配对手机时，应用主动发起的网络请求仅用于检查更新。它通过 HTTPS 向 GitHub 发送
+除手机功能的请求（见下文）外，应用主动发起的网络请求仅用于检查更新。它通过 HTTPS 向 GitHub 发送
 `GET https://api.github.com/repos/chengboonrong/agentpulse/releases?per_page=10`，
 请求头包括 `User-Agent: AgentPulse/<version>`、`Accept: application/vnd.github+json`、
 `Accept-Language: en`，以及 macOS 自动添加的标准 `Accept-Encoding`。
@@ -141,7 +141,8 @@ AgentPulse 无法测量的指标会显示为不可用，不会显示为零。
 
 ### 手机配对
 
-侧边栏中的“手机”功能由你选择是否启用，详见[移动端说明](docs/mobile.md)。只有开始配对或已有配对手机时，这项功能才会发起网络请求。
+侧边栏中的“手机”功能由你选择是否启用，详见[移动端说明](docs/mobile.md)。在你开始配对手机之前，这项功能不会发起网络请求。
+配对被移除、取消或过期后，Mac 会请求中继服务删除该配对。如果未成功，应用会在运行期间重试，直到中继服务确认该配对已不存在。
 默认通过 AgentPulse 中继服务 `relay.snitco.com` 配对，你也可以设置自己的中继地址。
 
 配对后，手机会收到小组件使用的元数据，包括当前会话及其项目文件夹名、今天的 Token 用量和预估费用、输出速率和猫咪信息。
@@ -281,7 +282,8 @@ AgentPulse 不会修改你的 Claude Code 设置。要显示这些额度，请�
 如果原先没有配置状态栏命令，请删除 `; printf %s \"$p\" | { YOUR_STATUS_LINE; }`。
 
 这条命令会把 Claude Code 的状态栏数据保存到 `agentpulse-rate-limits.json`，然后将数据原样传给已有的状态栏命令。
-这些数据是模型、工作目录、费用等会话元数据，不含提示词或回复。AgentPulse 只解析其中的 `rate_limits` 字段。
+该文件只保留在你的 Mac 上，内容是模型、工作目录、费用等会话元数据，不含提示词或回复。
+其中可能包含会话标题，即你设置的名称，或由 Claude Code 生成的标题，例如对你第一条提示词的简短概括。AgentPulse 只使用其中的 `rate_limits` 字段。
 显示的用量以 Claude Code 最近一次更新状态栏时的数据为准。
 
 如需停用，请恢复原来的 `statusLine` 配置，删除 `agentpulse-rate-limits.json`，然后重新打开 AgentPulse。

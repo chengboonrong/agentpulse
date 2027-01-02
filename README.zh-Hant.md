@@ -103,13 +103,13 @@ AI 程式設計代理程式的狀態：Token、預估費用、執行時間、CPU
 - 常駐選單列：一隻反映整體活動狀態的貓咪、活躍代理程式數量，以及包含工作階段、今日數據與方案用量上限的選單。關閉視窗（⌘W）後仍會在背景繼續收集資料並與已配對手機同步；可從選單列或 Dock 重新開啟視窗。結束應用程式（⌘Q）則會停止收集與同步。
 - 小型與中型桌面小工具（見 [macos/README.md](macos/README.md)）。小工具中的貓咪會穿上它所追蹤代理程式的毛色，因此在預設設定下，追蹤 Codex 的小工具顯示的是 Codex 的深色貓，而非橘貓。
 
-除非你選擇配對手機（見下文），AgentPulse 會將其資料保留在這台 Mac 上。它絕不儲存、顯示或傳送提示詞、回覆或檔案內容。讀取紀錄檔時，可能會將整行載入記憶體，AgentPulse 只保留所需的中繼資料，其餘內容隨即捨棄。在未配對手機時，它唯一會自行發起的網路請求是更新檢查：透過 HTTPS 發出
+除非你選擇配對手機（見下文），AgentPulse 會將其資料保留在這台 Mac 上。它絕不儲存、顯示或傳送提示詞、回覆或檔案內容。讀取紀錄檔時，可能會將整行載入記憶體，AgentPulse 只保留所需的中繼資料，其餘內容隨即捨棄。除手機功能的請求（見下文）外，它唯一會自行發起的網路請求是更新檢查：透過 HTTPS 發出
 `GET https://api.github.com/repos/chengboonrong/agentpulse/releases?per_page=10`，
 標頭為 `User-Agent: AgentPulse/<version>`、`Accept: application/vnd.github+json`、`Accept-Language: en`，以及 macOS 自動附加的標準 `Accept-Encoding`。請求不帶任何 Cookie、識別碼或與你及代理程式有關的資訊；與一般連線一樣，GitHub 會看到你的 IP 位址。GitHub 會回傳公開的 AgentPulse 版本清單，供 AgentPulse 讀取各版本號碼、日期、更新說明與頁面連結。預設每 2 小時檢查一次，你可在設定中關閉「自動檢查更新」，無論開啟與否皆可使用「立即檢查」。有新版本時會在應用程式內顯示通知，並在系統允許時觸發一次 macOS 通知。只有按下通知或設定中的「安裝更新」，或選單中的「有可用更新」時，才會啟動 [Sparkle](https://sparkle-project.org) 安裝程式；Sparkle 會向 GitHub 請求
 `https://github.com/chengboonrong/agentpulse/releases/latest/download/appcast.xml`，
 待你在其視窗中確認後再下載該版本的 `AgentPulse-<version>.zip`（GitHub 會將兩者重新導向至 `release-assets.githubusercontent.com`）。這些請求只帶 `User-Agent: AgentPulse/<version>`、`Accept-Language: en`、`Accept` 與標準 `Accept-Encoding`，不帶 Cookie 或系統概況。預先發行版本不會交由 Sparkle 安裝，按下按鈕會開啟對應的 GitHub 發行頁面。Sparkle 僅在簽章驗證通過時安裝更新，否則保留目前執行中的版本。AgentPulse 無法量測的數值一律顯示為無法取得，絕不顯示為零。
 
-「手機」功能位於側邊欄，採完全自願啟用（見 [docs/mobile.md](docs/mobile.md)），在開始配對或已有配對手機前不會發出任何請求。除非自行指定中繼位址，否則配對會透過位於 `relay.snitco.com` 的 AgentPulse 中繼進行。已配對手機會收到小工具的中繼資料（執行中工作階段及其專案資料夾名稱、今日 Token 與費用、輸出速率、貓咪資訊）以及各回報方案時段的用量與重設時間，並針對該手機進行端對端加密。AgentPulse 絕不傳送完整路徑、提示詞或程式碼。中繼僅儲存密文並轉送手機的加密回覆，無法讀取任何一方的內容。預設開啟的「直接連線」也會在同一網路下將資料直接傳送給手機：有手機配對時，Mac 會透過 Bonjour 廣播 `_agentpulse._tcp`，連線同樣以配對金鑰加密。
+「手機」功能位於側邊欄，採完全自願啟用（見 [docs/mobile.md](docs/mobile.md)），在你開始配對手機前不會發出任何請求。配對被移除、取消或過期後，Mac 會要求中繼刪除該配對；若未成功，會在應用程式執行期間重試，直到中繼確認該配對已不存在。除非自行指定中繼位址，否則配對會透過位於 `relay.snitco.com` 的 AgentPulse 中繼進行。已配對手機會收到小工具的中繼資料（執行中工作階段及其專案資料夾名稱、今日 Token 與費用、輸出速率、貓咪資訊）以及各回報方案時段的用量與重設時間，並針對該手機進行端對端加密。AgentPulse 絕不傳送完整路徑、提示詞或程式碼。中繼僅儲存密文並轉送手機的加密回覆，無法讀取任何一方的內容。預設開啟的「直接連線」也會在同一網路下將資料直接傳送給手機：有手機配對時，Mac 會透過 Bonjour 廣播 `_agentpulse._tcp`，連線同樣以配對金鑰加密。
 
 ## 安裝
 
@@ -228,7 +228,7 @@ Claude Code 不會將每 5 小時與每週的方案用量寫入磁碟，僅在 P
 }
 ```
 
-將 `YOUR_STATUS_LINE` 替換為你目前的 `statusLine.command` 值，請照 `settings.json` 中的內容原樣貼上。若原本沒有設定，請刪除 `; printf %s \"$p\" | { YOUR_STATUS_LINE; }`。此命令會把 Claude Code 的狀態列資料儲存到 `agentpulse-rate-limits.json`，再原封不動傳給下一個命令。這些資料是模型、工作目錄、費用等工作階段中繼資料，不含提示詞或回覆。AgentPulse 僅解析其中的 `rate_limits`。讀數的新舊程度取決於 Claude Code 上一次更新狀態列的時間。若要停用，請還原原本的 `statusLine`、刪除該檔案並重新開啟 AgentPulse。
+將 `YOUR_STATUS_LINE` 替換為你目前的 `statusLine.command` 值，請照 `settings.json` 中的內容原樣貼上。若原本沒有設定，請刪除 `; printf %s \"$p\" | { YOUR_STATUS_LINE; }`。此命令會把 Claude Code 的狀態列資料儲存到 `agentpulse-rate-limits.json`，再原封不動傳給下一個命令。該檔案只保留在你的 Mac 上，內容是模型、工作目錄、費用等工作階段中繼資料，不含提示詞或回覆。其中可能包含工作階段標題，即你設定的名稱，或由 Claude Code 產生的標題，例如對你第一則提示詞的簡短摘要。AgentPulse 僅使用其中的 `rate_limits`。讀數的新舊程度取決於 Claude Code 上一次更新狀態列的時間。若要停用，請還原原本的 `statusLine`、刪除該檔案並重新開啟 AgentPulse。
 
 ## 文件
 
