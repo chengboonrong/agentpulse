@@ -13,7 +13,7 @@
 | GPU | Measured, whole Mac | An undocumented macOS key. Never per agent |
 
 Prompts, replies, tool output and file contents are never kept, stored or sent. Reading a log
-loads each line into memory; AgentPulse takes the fields it needs and discards the rest.
+may load whole lines into memory; AgentPulse keeps only the metadata it needs and discards the rest.
 
 For every agent below except Goose, the first run reads what changed since local midnight or in
 the last 24 hours, whichever is earlier, and the files of live Claude Code, Codex and Grok sessions.
