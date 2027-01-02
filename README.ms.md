@@ -151,8 +151,8 @@ Sparkle hanya memasang kemas kini jika tandatangannya sah, dan mengekalkan versi
 oleh AgentPulse dipaparkan sebagai tidak tersedia, bukan sifar.
 
 Telefon (di bar sisi; pilihan, lihat [docs/mobile.md](docs/mobile.md)) tidak membuat sebarang permintaan sehinggalah anda mula
-memasangkan telefon. Selepas pasangan dialih keluar, dibatalkan atau tamat tempoh, Mac meminta geganti memadamkannya, dan mencuba semula
-semasa aplikasi berjalan sehingga geganti mengesahkan pasangan itu sudah tiada. Pemasangan melalui geganti AgentPulse di `relay.snitco.com` melainkan anda menetapkan alamat geganti sendiri.
+memasangkan telefon. Selepas pasangan dialih keluar atau dibatalkan, atau kodnya tamat tempoh, Mac meminta geganti
+memadamkan pasangan itu, dan mencuba semula semasa aplikasi berjalan, termasuk selepas dimulakan semula, sehingga geganti mengesahkan pasangan itu sudah tiada. Pemasangan melalui geganti AgentPulse di `relay.snitco.com` melainkan anda menetapkan alamat geganti sendiri.
 Telefon berpasangan menerima metadata widget (sesi langsung bersama nama folder projeknya, token dan kos hari ini, kadar output, kucing)
 serta penggunaan dan masa tetapan semula bagi setiap tetingkap pelan yang dilaporkan. Semuanya disulitkan hujung ke hujung untuk telefon itu.
 AgentPulse tidak pernah menghantar laluan penuh, prom atau kod. Geganti menyimpan teks tersulit itu dan menyampaikan balasan tersulit daripada telefon;
@@ -344,8 +344,8 @@ AgentPulse tidak mengubah tetapan Claude Code anda. Untuk memaparkan had ini, te
 
 Gantikan `YOUR_STATUS_LINE` dengan nilai `statusLine.command` semasa anda, ditampal tepat seperti yang muncul dalam `settings.json`.
 Jika tiada, padamkan `; printf %s \"$p\" | { YOUR_STATUS_LINE; }`. Perintah ini menyimpan data baris status Claude Code ke
-`agentpulse-rate-limits.json`, kemudian meneruskannya tanpa perubahan. Fail itu kekal pada Mac anda. Ia mengandungi metadata sesi seperti model,
-direktori kerja dan kos, bukan prom atau respons. Ia boleh mengandungi tajuk sesi: nama yang anda tetapkan, atau tajuk yang dijana oleh
+`agentpulse-rate-limits.json`, kemudian meneruskannya tanpa perubahan. AgentPulse tidak pernah menghantar fail ini keluar dari Mac anda.
+Ia mengandungi metadata sesi seperti model, direktori kerja dan kos. Ia boleh mengandungi tajuk sesi: nama yang anda tetapkan, atau tajuk yang dijana oleh
 Claude Code, seperti ringkasan pendek prom pertama anda. AgentPulse hanya menggunakan `rate_limits`. Bacaan adalah seterkini
 kemas kini baris status terakhir Claude Code. Untuk berhenti, pulihkan `statusLine` lama anda, padam fail tersebut, dan buka semula AgentPulse.
 
