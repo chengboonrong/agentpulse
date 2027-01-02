@@ -195,8 +195,8 @@ Limits:
 - 1 write and 4 reads a second per pairing, side and route, so a Mac's `PUT down` and
   `push` in the same second both pass, and the phone's app and widgets can read together;
 - 60 regular and 12 urgent pushes an hour per pairing, counted apart;
-- pairings idle for 30 days are removed; "last active" is stored at most hourly, so reads
-  cost no storage writes.
+- pairings idle for 30 days are removed; "last active" is stored at most hourly, so most
+  reads cost no storage writes.
 
 For a public relay, the deployer can set `RELAY_KEY` (creating pairings then needs it)
 and bind a rate limiter on create and hello, keyed on the client's IPv4 address or IPv6 /64; see `relay/README.md`. Without them

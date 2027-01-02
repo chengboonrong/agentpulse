@@ -15,7 +15,7 @@ Per pairing:
 - the latest Mac-to-phone message (`down`) and up to 32 queued phone-to-Mac messages (`up`),
   all end-to-end encrypted ciphertext, and the `seq` of `down`, which is not encrypted;
 - the phone's Apple push tokens, for alerts and the Live Activity, and their environment;
-- when the pairing was created and last used (recorded at most hourly, so reads don't
+- when the pairing was created and last used (recorded at most hourly, so most reads don't
   write), and the time and urgency of its recent pushes, for the push limits. Those older than an
   hour are dropped at the next push.
 
