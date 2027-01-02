@@ -157,8 +157,9 @@ paired phones and Apple Watch during sprints. Widgets show a still frame. [Apple
 
 AgentPulse keeps its data on this machine unless you pair a phone (below). It never stores,
 shows or sends prompt, response or file content. Reading a log may load whole lines into
-memory; AgentPulse keeps only the metadata it needs and discards the rest. Without a paired
-phone it makes one kind of network request on its own: the update check, an HTTPS
+memory; AgentPulse keeps only the metadata it needs and discards the rest. Apart from
+requests for phones (below), it makes one kind of network request on its own: the
+update check, an HTTPS
 `GET https://api.github.com/repos/chengboonrong/agentpulse/releases?per_page=10` with the
 headers `User-Agent: AgentPulse/<version>`, `Accept: application/vnd.github+json` and
 `Accept-Language: en`, plus the standard `Accept-Encoding` that macOS adds. It sends no
@@ -184,7 +185,10 @@ installed `agy`, which contacts Google with its own sign-in. AgentPulse reads no
 credentials and keeps only the balances, in memory.
 
 Phones (in the sidebar; opt-in, see [docs/mobile.md](docs/mobile.md)) make no request until
-a phone is being paired or is paired. Pairing goes through the AgentPulse relay at
+you start pairing a phone. After a pairing is removed or cancelled, or its code
+expires, the Mac asks the relay to delete it, and retries while the app is running,
+including after a restart, until the relay confirms deletion or no longer accepts the
+pairing's token. Pairing goes through the AgentPulse relay at
 `relay.snitco.com` unless you set your own relay address. A paired phone gets the
 widget's metadata (live sessions with their project's folder name, today's tokens and cost,
 the output rate, the cat) and each reported plan window's usage and reset time. These
@@ -387,10 +391,12 @@ set `statusLine` yourself in Claude Code's `settings.json` (in `~/.claude`, unle
 Replace `YOUR_STATUS_LINE` with the value of your current `statusLine.command`, pasted
 exactly as it appears in `settings.json`. If you have none, delete
 `; printf %s \"$p\" | { YOUR_STATUS_LINE; }`. The command saves Claude Code's status line data
-to `agentpulse-rate-limits.json`, then passes it on unchanged. That data is session metadata
-such as the model, working directory and cost, not prompts or responses. AgentPulse
-deserializes only its `rate_limits`. The reading is as current as Claude Code's last status
-line update. To stop, restore your old `statusLine`, delete the file, and reopen AgentPulse.
+to `agentpulse-rate-limits.json`, then passes it on unchanged. AgentPulse never sends
+this file off your Mac. It holds session metadata such as the model, working directory and
+cost. It can include the session's title: a name you set, or one Claude Code generates, such
+as a short summary of your first prompt. AgentPulse uses only its `rate_limits`.
+The reading is as current as Claude Code's last status line update. To stop, restore
+your old `statusLine`, delete the file, and reopen AgentPulse.
 
 ## Documentation
 

@@ -132,7 +132,7 @@ telefon berpasangan dan Apple Watch semasa pecutan. Widget memaparkan bingkai pe
 
 AgentPulse menyimpan datanya pada mesin ini melainkan anda memasangkan telefon (di bawah). Ia tidak pernah menyimpan, memaparkan
 atau menghantar kandungan prom, respons atau fail. Semasa membaca log, baris penuh mungkin dimuatkan ke dalam memori;
-AgentPulse hanya menyimpan metadata yang diperlukan dan membuang selebihnya. Tanpa telefon berpasangan, ia hanya membuat satu jenis permintaan rangkaian secara automatik:
+AgentPulse hanya menyimpan metadata yang diperlukan dan membuang selebihnya. Selain permintaan untuk telefon (di bawah), ia hanya membuat satu jenis permintaan rangkaian secara automatik:
 semakan kemas kini melalui HTTPS
 `GET https://api.github.com/repos/chengboonrong/agentpulse/releases?per_page=10` dengan pengepala
 `User-Agent: AgentPulse/<version>`, `Accept: application/vnd.github+json` dan `Accept-Language: en`,
@@ -150,8 +150,9 @@ tanpa kuki dan tanpa profil sistem. Prakeluaran tidak ditawarkan kepada Sparkle;
 Sparkle hanya memasang kemas kini jika tandatangannya sah, dan mengekalkan versi sedia ada jika sebaliknya. Nilai yang tidak dapat diukur
 oleh AgentPulse dipaparkan sebagai tidak tersedia, bukan sifar.
 
-Telefon (di bar sisi; pilihan, lihat [docs/mobile.md](docs/mobile.md)) tidak membuat sebarang permintaan sehinggalah telefon sedang
-dipasangkan atau telah berpasangan. Pemasangan melalui geganti AgentPulse di `relay.snitco.com` melainkan anda menetapkan alamat geganti sendiri.
+Telefon (di bar sisi; pilihan, lihat [docs/mobile.md](docs/mobile.md)) tidak membuat sebarang permintaan sehinggalah anda mula
+memasangkan telefon. Selepas pasangan dialih keluar atau dibatalkan, atau kodnya tamat tempoh, Mac meminta geganti
+memadamkan pasangan itu, dan mencuba semula semasa aplikasi berjalan, termasuk selepas dimulakan semula, sehingga geganti mengesahkan pemadaman atau tidak lagi menerima token pasangan itu. Pemasangan melalui geganti AgentPulse di `relay.snitco.com` melainkan anda menetapkan alamat geganti sendiri.
 Telefon berpasangan menerima metadata widget (sesi langsung bersama nama folder projeknya, token dan kos hari ini, kadar output, kucing)
 serta penggunaan dan masa tetapan semula bagi setiap tetingkap pelan yang dilaporkan. Semuanya disulitkan hujung ke hujung untuk telefon itu.
 AgentPulse tidak pernah menghantar laluan penuh, prom atau kod. Geganti menyimpan teks tersulit itu dan menyampaikan balasan tersulit daripada telefon;
@@ -343,8 +344,9 @@ AgentPulse tidak mengubah tetapan Claude Code anda. Untuk memaparkan had ini, te
 
 Gantikan `YOUR_STATUS_LINE` dengan nilai `statusLine.command` semasa anda, ditampal tepat seperti yang muncul dalam `settings.json`.
 Jika tiada, padamkan `; printf %s \"$p\" | { YOUR_STATUS_LINE; }`. Perintah ini menyimpan data baris status Claude Code ke
-`agentpulse-rate-limits.json`, kemudian meneruskannya tanpa perubahan. Data tersebut ialah metadata sesi seperti model,
-direktori kerja dan kos, bukan prom atau respons. AgentPulse hanya menyahsiri `rate_limits`. Bacaan adalah seterkini
+`agentpulse-rate-limits.json`, kemudian meneruskannya tanpa perubahan. AgentPulse tidak pernah menghantar fail ini keluar dari Mac anda.
+Ia mengandungi metadata sesi seperti model, direktori kerja dan kos. Ia boleh mengandungi tajuk sesi: nama yang anda tetapkan, atau tajuk yang dijana oleh
+Claude Code, seperti ringkasan pendek prom pertama anda. AgentPulse hanya menggunakan `rate_limits`. Bacaan adalah seterkini
 kemas kini baris status terakhir Claude Code. Untuk berhenti, pulihkan `statusLine` lama anda, padam fail tersebut, dan buka semula AgentPulse.
 
 ## Dokumentasi
