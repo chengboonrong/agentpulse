@@ -1,4 +1,4 @@
-//! The relay's HTTP API (docs/mobile.md, "Relay API"; `relay/src/index.ts`).
+//! The relay's HTTP API (`relay/src/index.ts`).
 
 use serde_json::Value;
 

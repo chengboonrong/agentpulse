@@ -1,22 +1,26 @@
 # AgentPulse relay
 
 The mailbox between a Mac running AgentPulse and the phones paired with it, plus the
-gateway that sends Live Activity pushes through Apple (APNs). One Cloudflare Worker with
+gateway that sends alert and Live Activity pushes through Apple (APNs). One Cloudflare Worker with
 one Durable Object per pairing. The design, the routes and the limits are in
 [docs/mobile.md](../docs/mobile.md) ("Relay API", "Push gateway", "Cryptography").
 
 ## What it stores
 
-Per pairing, and nothing else:
+Per pairing:
 
 - the pairing id (16 random bytes);
 - SHA-256 hashes of the Mac's and the phone's relay tokens, and of the pairing secret until
   the phone's hello arrives;
-- the latest Mac-to-phone message (`down`) and its `seq`, and up to 32 queued
-  phone-to-Mac messages (`up`), all end-to-end encrypted ciphertext;
-- the phone's Apple push tokens for the Live Activity and their environment;
-- when the pairing was created and last used (recorded at most hourly, so reads don't
-  write), and the times of its pushes in the last hour, for the push limit.
+- the latest Mac-to-phone message (`down`) and up to 32 queued phone-to-Mac messages (`up`),
+  all end-to-end encrypted ciphertext, and the `seq` of `down`, which is not encrypted;
+- the phone's Apple push tokens, for alerts and the Live Activity, and their environment;
+- when the pairing was created and last used (recorded at most hourly, so most reads don't
+  write), and the time and urgency of its recent pushes, for the push limits. Those older than an
+  hour are dropped at the next push.
+
+What it sees in requests and sends to Apple is under "Network" in the
+[telemetry spec](../docs/telemetry-spec.md#network).
 
 A pairing with no hello after 10 minutes, or unused for 30 days, is deleted. `DELETE` by
 either side deletes it at once.
@@ -40,8 +44,7 @@ locally, put the four secrets below in `.dev.vars` (git-ignored) as `NAME=value`
 
 ## Limits
 
-The limits are in [docs/mobile.md](../docs/mobile.md) ("Relay API"): one write and
-four reads a second per pairing, side and route (429 with `Retry-After`), 60 regular and
+One write and four reads a second per pairing, side and route (429 with `Retry-After`), 60 regular and
 12 urgent pushes an hour per pairing, counted apart, request bodies of at most 20,000 bytes.
 
 Creating a pairing and posting a hello need no relay token, so a public relay should use
@@ -62,7 +65,7 @@ after 10 minutes.
 | `APNS_KEY_P8` | The `.p8` APNs auth key from the Apple Developer account, PEM text |
 | `APNS_KEY_ID` | That key's 10-character id |
 | `APNS_TEAM_ID` | The Apple Developer team id |
-| `APNS_TOPIC` | The iPhone app's bundle id (the relay appends `.push-type.liveactivity`) |
+| `APNS_TOPIC` | The iPhone app's bundle id (for Live Activity pushes the relay appends `.push-type.liveactivity`) |
 
 A `.p8` that doesn't import makes `push` answer 500 `{"error": "push not configured"}`.
 
@@ -87,7 +90,7 @@ npx wrangler login
 npx wrangler deploy
 # Recommended for a public relay (and see CREATE_LIMITER above):
 npx wrangler secret put RELAY_KEY
-# Only for Live Activity pushes:
+# Only for pushes:
 npx wrangler secret put APNS_KEY_P8 < AuthKey_XXXXXXXXXX.p8
 npx wrangler secret put APNS_KEY_ID
 npx wrangler secret put APNS_TEAM_ID

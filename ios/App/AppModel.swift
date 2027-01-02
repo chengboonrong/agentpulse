@@ -15,7 +15,7 @@ struct PairRequest: Identifiable {
     var step: PairView.Step?
 }
 
-/// The paired Macs while the app is open (docs/mobile.md, "iPhone app"): a direct
+/// The paired Macs while the app is open: a direct
 /// connection to each Mac found on the network, else `GET down` every 10 s.
 @Observable @MainActor
 final class AppModel {

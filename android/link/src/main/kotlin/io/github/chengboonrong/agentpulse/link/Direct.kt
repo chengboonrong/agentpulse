@@ -13,7 +13,7 @@ import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-// The direct connection (docs/mobile.md, "Direct connection"): link/'s Handshake.swift
+// The direct connection: link/'s Handshake.swift
 // and LinkClient, over a blocking java.net.Socket.
 
 /** The largest frame body (ciphertext and tag) after the 4-byte length. */

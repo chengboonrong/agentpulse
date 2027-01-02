@@ -212,7 +212,7 @@ pub fn run(
     });
 }
 
-/// Plain system font (SF Pro), matching the phone design system (`design/phone/SPEC.md`).
+/// Plain system font (SF Pro), matching the phone design system.
 pub(super) const FONT_FAMILY: &str = ".AppleSystemUIFont";
 
 /// Brings the window forward, or opens a new one if it was closed.
@@ -297,7 +297,7 @@ fn open_window(options: Options, cx: &mut App) {
 // ------------------------------------------------------------------- theme
 
 /// Colours as 0xRRGGBB so the contrast test can check them.
-/// Aligned with the phone design system (`design/phone/SPEC.md`).
+/// Aligned with the phone design system.
 #[derive(Clone, Copy)]
 pub(crate) struct Theme {
     /// The ground behind every screen (`#F0EEF3` / `#121114`).
@@ -350,7 +350,7 @@ pub(crate) struct Theme {
     series_codex: u32,
 }
 
-/// Model badge text stays dark in both modes (`design/phone/SPEC.md`).
+/// Model badge text stays dark in both modes.
 pub(crate) const BADGE_INK: u32 = 0x171516;
 
 const LIGHT: Theme = Theme {
@@ -459,7 +459,7 @@ impl Theme {
         }
     }
 
-    /// Model badge tint (light in both modes, matching `design/phone/SPEC.md`).
+    /// Model badge tint (light in both modes, matching the phones).
     pub(crate) fn model_badge(model: Option<&str>) -> u32 {
         let m = model.unwrap_or_default().to_ascii_lowercase();
         if m.contains("opus") {
@@ -2101,7 +2101,7 @@ impl AppView {
     }
 }
 
-/// 3-stop sky gradient backdrop matching `design/phone/SPEC.md` (0% -> 52% -> 100%).
+/// 3-stop sky gradient backdrop matching the phones (0% -> 52% -> 100%).
 fn sky_backdrop(t: Theme, radius: f32) -> Div {
     div()
         .absolute()
@@ -2133,7 +2133,7 @@ fn sky_backdrop(t: Theme, radius: f32) -> Div {
         )
 }
 
-/// 18px rounded square letter badge tinted by model (`design/phone/SPEC.md`).
+/// 18px rounded square letter badge tinted by model.
 fn model_badge(name: &str, model: Option<&str>) -> Div {
     let letter = name
         .chars()

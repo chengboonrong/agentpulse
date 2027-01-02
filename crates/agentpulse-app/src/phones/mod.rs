@@ -1,5 +1,4 @@
-//! The Mac's side of the phone link (docs/mobile.md, "Pairing", "Relay API", "Direct
-//! connection", "Mac client"): pairing, publishing the widget payload to paired phones
+//! The Mac's side of the phone link: pairing, publishing the widget payload to paired phones
 //! through the relay and the direct listener, and reading what the phones send back.
 //!
 //! One worker thread makes every bridge and network call. It is driven by commands, by

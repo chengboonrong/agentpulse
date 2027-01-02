@@ -23,7 +23,7 @@ AI 程式設計代理程式的狀態：Token、預估費用、執行時間、CPU
 此為早期版本，支援 **Claude Code**、**Codex CLI**、**OpenCode**、**Grok CLI**、
 **Qwen Code** 與 **Gemini CLI** 工作階段，包含五個畫面（總覽、工作階段及個別工作階段詳情、
 用量、清理、外觀）、選單列貓咪、位於 Dock 上方的 8 位元桌面條，以及桌面小工具。
-已完成與規劃中的功能請見 [docs/roadmap.md](docs/roadmap.md)。
+尚未完成的功能請見 [docs/roadmap.md](docs/roadmap.md)。
 
 ![深色模式下的總覽](docs/screenshots/dark/overview.png)
 
@@ -232,10 +232,8 @@ Claude Code 不會將每 5 小時與每週的方案用量寫入磁碟，僅在 P
 
 ## 文件
 
-- [docs/repository-audit.md](docs/repository-audit.md)：從相關專案與 GPUI 汲取的經驗。
-- [docs/architecture.md](docs/architecture.md)：各 crate、資料流與架構決策。
 - [docs/telemetry-spec.md](docs/telemetry-spec.md)：讀取哪些資料、各項數字如何推導及其可靠度。
-- [docs/roadmap.md](docs/roadmap.md)：目前狀態與下一步計畫。
+- [docs/roadmap.md](docs/roadmap.md)：尚未完成的功能。
 
 ## 授權條款
 

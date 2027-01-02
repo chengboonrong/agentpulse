@@ -189,6 +189,10 @@ struct Payload {
 }
 
 /// `T`, or None when the value does not have `T`'s shape.
+#[expect(
+    clippy::disallowed_types,
+    reason = "only ever wraps `rate_limits`, which holds no content"
+)]
 fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
@@ -373,7 +377,7 @@ fn to_event(p: &Payload, st: &FileState, session_id: &str, ts: i64) -> Option<Us
     let event_id = p.response_id.clone().filter(|r| !r.is_empty())?;
     let cached = u.cached_input_tokens.unwrap_or(0);
     // Codex reports writes inside input but omits the lifetime. Assume
-    // the documented 30-minute default, as explained in telemetry-spec.md.
+    // the documented 30-minute default.
     let uncached = u.input_tokens.unwrap_or(0).saturating_sub(cached);
     let writes = u.cache_write_input_tokens.unwrap_or(0);
     let usage = TokenUsage {

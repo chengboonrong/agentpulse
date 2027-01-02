@@ -1,4 +1,6 @@
 //! Synthetic event envelopes only. All directories are local to each test.
+#![expect(clippy::disallowed_types, reason = "builds synthetic records")]
+
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;

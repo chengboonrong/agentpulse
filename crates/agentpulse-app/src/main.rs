@@ -1,7 +1,9 @@
 rust_i18n::i18n!("locales", fallback = "en");
 
 mod antigravity;
+#[expect(clippy::disallowed_types, reason = "runs on the collector thread")]
 mod cleanup;
+#[expect(clippy::disallowed_types, reason = "owns the history")]
 mod collector;
 mod desktop_strip;
 mod format;
@@ -23,6 +25,10 @@ use std::time::{Duration, Instant};
 use agentpulse_core::{AgentAdapter, ProcessIdentity};
 use agentpulse_cost::PriceBook;
 use agentpulse_process::{Pressure, ProcDetails, Signal};
+#[expect(
+    clippy::disallowed_types,
+    reason = "opened here, then moved into the collector"
+)]
 use agentpulse_storage::Store;
 use agentpulse_telemetry::{
     ClaudeCodeAdapter, CodexAdapter, CopilotAdapter, GeminiAdapter, GooseAdapter, GrokAdapter,
@@ -127,6 +133,10 @@ fn after_upgrade(
     startup_error(err, message, interactive)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "opened here, then moved into the collector"
+)]
 fn open_collector(interactive: bool) -> anyhow::Result<(Collector, Option<PathBuf>)> {
     let dir = data_dir()?;
     let (store, backup) = Store::open_with_backup(&dir.join("agentpulse.db")).map_err(|err| {
@@ -138,6 +148,10 @@ fn open_collector(interactive: bool) -> anyhow::Result<(Collector, Option<PathBu
     Ok((collector, backup))
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "opened here, then moved into the collector"
+)]
 fn prepare_collector(store: Store, dir: &std::path::Path) -> anyhow::Result<Collector> {
     let mut errors = Vec::new();
     let prices = PriceBook::load(&dir.join("pricing.toml")).unwrap_or_else(|e| {

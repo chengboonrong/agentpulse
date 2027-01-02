@@ -23,7 +23,7 @@
 本アプリは初期ビルドです。**Claude Code**、**Codex CLI**、**OpenCode**、**Grok CLI**、
 **Qwen Code**、**Gemini CLI** のセッションに対応し、5 つの画面（概要、セッションおよび各セッションの詳細、
 使用量、クリーンアップ、外観）、メニューバーのネコ、Dock の上の 8 ビットデスクトップストリップ、デスクトップウィジェットを備えています。
-実装済みおよび未実装の機能については [docs/roadmap.md](docs/roadmap.md) をご覧ください。
+未実装の機能については [docs/roadmap.md](docs/roadmap.md) をご覧ください。
 
 ![概要（ダーク）](docs/screenshots/dark/overview.png)
 
@@ -233,10 +233,8 @@ Claude Code は 5 時間および週間のプラン使用量をディスクに�
 
 ## ドキュメント
 
-- [docs/repository-audit.md](docs/repository-audit.md)：関連プロジェクトおよび GPUI から得られた知見。
-- [docs/architecture.md](docs/architecture.md)：クレート構成、データフロー、設計判断。
 - [docs/telemetry-spec.md](docs/telemetry-spec.md)：読み取るデータ、各数値の算出方法と確度。
-- [docs/roadmap.md](docs/roadmap.md)：現状と次のステップ。
+- [docs/roadmap.md](docs/roadmap.md)：未実装の機能。
 
 ## ライセンス
 

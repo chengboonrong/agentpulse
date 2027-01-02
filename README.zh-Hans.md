@@ -22,7 +22,7 @@ AgentPulse 是一款原生 macOS 应用，让你一眼看出 Mac 上的 AI 编�
 当前的早期版本支持 **Claude Code**、**Codex CLI**、**OpenCode**、**Grok CLI**、
 **Qwen Code** 和 **Gemini CLI**。应用有五个主要页面，分别是概览、会话（可查看单个会话的详情）、用量、清理和外观。
 你也可以通过菜单栏里的猫咪、程序坞上方的 8 位像素风桌面条和桌面小组件查看动态。
-已实现和计划中的功能见[开发路线图](docs/roadmap.md)。
+尚未实现的功能见[开发路线图](docs/roadmap.md)。
 
 ![深色模式下的概览](docs/screenshots/dark/overview.png)
 
@@ -287,10 +287,8 @@ AgentPulse 不会修改你的 Claude Code 设置。要显示这些额度，请�
 
 ## 文档
 
-- [仓库调研](docs/repository-audit.md)记录了从相关项目和 GPUI 中得到的经验。
-- [架构](docs/architecture.md)介绍各个 Rust crate、数据流和设计决策。
 - [数据采集规范](docs/telemetry-spec.md)说明应用读取哪些数据、各项指标的计算方式及可信程度。
-- [开发路线图](docs/roadmap.md)列出当前进展和下一步计划。
+- [开发路线图](docs/roadmap.md)列出尚未实现的功能。
 
 ## 许可证
 

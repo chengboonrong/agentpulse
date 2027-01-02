@@ -9,7 +9,7 @@
 # setup-node reads package.json, tools search upward for config). None of the SAFE
 # paths is referenced by any of them.
 set -uo pipefail
-SAFE='^((android|assets|Casks|crates|design|docs|relay|research|site|\.impeccable)/.+|(ios|link|macos)/README\.md|scripts/(app-store-qr\.swift|bundle\.sh|check-site\.py|e2e-android-app\.sh|e2e-android\.sh|e2e-common\.sh|e2e-ios\.sh|e2e-phones\.sh|install\.sh)|\.github/workflows/site\.yml|README(\.[A-Za-z-]+)?\.md|DESIGN\.md|PRODUCT\.md|LICENSE-(APACHE|MIT)|Cargo\.(toml|lock))$'
+SAFE='^((android|assets|Casks|crates|design|docs|relay|research|site|\.impeccable)/.+|(ios|link|macos)/README\.md|scripts/(app-store-qr\.swift|bundle\.sh|check-site\.py|e2e-android-app\.sh|e2e-android\.sh|e2e-common\.sh|e2e-ios\.sh|e2e-phones\.sh|install\.sh)|\.github/workflows/site\.yml|README(\.[A-Za-z-]+)?\.md|LICENSE-(APACHE|MIT)|Cargo\.(toml|lock))$'
 
 run_ios() { echo "$1; running iOS." >&2; echo ios=true; exit 0; }
 base=${1:?usage: $0 <base-commit>}

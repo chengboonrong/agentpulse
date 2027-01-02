@@ -22,7 +22,7 @@ public enum Direction: String, Sendable {
     case down, up, alert
 }
 
-/// HPKE single-shot sealing for relay messages (docs/mobile.md, "Cryptography").
+/// HPKE single-shot sealing for relay messages.
 public enum RelayMessage {
     static let suite = HPKE.Ciphersuite.Curve25519_SHA256_ChachaPoly
 

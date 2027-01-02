@@ -19,7 +19,7 @@
           "design/phone/mac-detail-v2.html"
         ],
         "createdAt": "2026-12-07T08:29:19.247Z",
-        "reason": "Claude: Juice reference mock, not shipped; the contrast and size fixes are made in design/phone/SPEC.md and the native iOS/Android builds"
+        "reason": "Claude: Juice reference mock, not shipped; the contrast and size fixes are made in the native iOS/Android builds"
       },
       {
         "rule": "undersized-ui-text",
@@ -28,7 +28,7 @@
           "design/phone/mac-detail-v2.html"
         ],
         "createdAt": "2026-12-07T08:29:19.270Z",
-        "reason": "Claude: Juice reference mock, not shipped; the contrast and size fixes are made in design/phone/SPEC.md and the native iOS/Android builds"
+        "reason": "Claude: Juice reference mock, not shipped; the contrast and size fixes are made in the native iOS/Android builds"
       }
     ]
   }

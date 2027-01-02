@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Network
 
-// The direct connection over Network.framework (docs/mobile.md, "Direct connection").
+// The direct connection over Network.framework.
 
 let serviceType = "_agentpulse._tcp"
 

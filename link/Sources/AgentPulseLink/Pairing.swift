@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// The QR code's link: `agentpulse://pair?v=1&r=…&id=…&k=…&s=…&n=…` (docs/mobile.md, "Pairing").
+/// The QR code's link: `agentpulse://pair?v=1&r=…&id=…&k=…&s=…&n=…`.
 public struct PairingLink: Sendable {
     public let relay: URL
     public let id: Data

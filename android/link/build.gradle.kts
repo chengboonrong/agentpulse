@@ -1,6 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-// The Android app's port of link/ (docs/mobile.md, "Android app (planned)"): plain
+// The Android app's port of link/: plain
 // Kotlin/JVM, so its tests run without an emulator. tink-android is a JAR and runs on
 // API 26 (pure-Java X25519 and ChaCha20-Poly1305 where the platform has none).
 plugins {

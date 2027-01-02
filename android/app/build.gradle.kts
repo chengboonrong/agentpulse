@@ -1,4 +1,4 @@
-// The Android app (docs/mobile.md, "Android app"): Compose, minimum SDK 26, on the
+// The Android app: Compose, minimum SDK 26, on the
 // phone side of android/link. AGP's built-in Kotlin compiles it.
 plugins {
     id("com.android.application")

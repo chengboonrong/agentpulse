@@ -1,7 +1,8 @@
 // Renders the DMG window background: background.png (660x420) and background@2x.png.
 // Run from the repo root: swift macos/dmg/render-background.swift
-// Text is drawn with the system rounded face, so no font file ships. Colours are DESIGN.md's.
-// If the window size or icon positions change, change them in make-ds-store.applescript too.
+// Text is drawn with the system rounded face, so no font file ships.
+// If the window size or icon positions change, change them in make-ds-store.sh too;
+// scripts/check-repo.py compares them.
 import AppKit
 
 let size = CGSize(width: 660, height: 420)

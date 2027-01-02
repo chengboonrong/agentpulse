@@ -1,29 +1,33 @@
 # Mobile app and relay
 
-Status: design, approved direction (owner, 2026-11-13): relay and push from the start.
-Nothing here is deployed. The relay runs locally in tests until the owner has a paid
-Apple Developer Program membership and deploys it.
+Status: built, except the Live Activity and push on Android. The apps pair through
+the public relay at `relay.snitco.com` unless you set your own. Direction approved by the
+owner on 2026-11-13: relay and push from the start.
 
 ## Goal
 
 An iPhone app, its home-screen widgets and a Live Activity (Lock Screen and Dynamic
-Island) show what the Mac app shows in its own widget: live sessions, who needs you,
+Island; not built yet) show what the Mac app shows in its own widget: live sessions, who needs you,
 today's tokens and estimated cost, the output rate, plan limits and the cat. Data comes
-from one or more Macs through a relay that sees only ciphertext.
+from one or more Macs through a relay that cannot read it.
 
 ## Rules (owner)
 
-- Off by default. Nothing leaves the Mac until the user pairs a phone in Settings.
+- Off by default. The phone link sends nothing until the user starts pairing on the Phones screen.
 - Metadata only: the widget payload (`widget.json` version 1, see
   `crates/agentpulse-app/src/widget_export.rs`). It already holds live sessions only,
-  at most five, with the project's folder name and no paths, prompts or code.
+  at most four, with the project's folder name and no paths, prompts or code.
   It also names the Mac app's version (`app_version`) and, when that Mac's update check
   found one, a newer release (`update`). The phone says when that Mac or the phone app
   needs an update.
-- End-to-end encrypted. The relay and the push gateway handle ciphertext, random
-  pairing ids, token hashes and Apple push tokens. The one plain secret it sees is the
-  one-time pairing secret in the phone's hello, which it needs to check and then forgets;
-  without the Mac's public key, which only the QR code carries, it cannot use it.
+- Session data, notification choices and alert text are end-to-end encrypted. The relay and
+  its push gateway do see and store some other data; the details are under "Network" in the
+  [telemetry spec](telemetry-spec.md#network). Requests carry the access tokens themselves,
+  and the relay stores only their hashes. It stores the phone's Apple push tokens as they are.
+  It sees which pushes are urgent, so it can tell that an agent is waiting, but not which one.
+- The relay also sees the one-time pairing secret in the phone's hello, which it needs to
+  check and then forgets; without the Mac's public key, which only the QR code carries, it
+  cannot use it.
 - Pairing by QR code. Every pairing has its own keys, is listed by device name and last
   seen time on both sides, and can be removed alone.
 - Several Macs per phone, several phones per Mac.
@@ -34,10 +38,10 @@ from one or more Macs through a relay that sees only ciphertext.
 | Part | Where | What |
 |---|---|---|
 | Link | `link/` (Swift package `AgentPulseLink`, CryptoKit and Network.framework), used by the Mac bridge and the iPhone app | Relay message sealing, the direct connection's handshake, framing, listener and client |
-| Crypto, QR | `macos/Bridge/` (Swift, CoreImage), loaded by the Rust app as today | Keys in the Keychain, calls into `link/`, QR image |
-| Mac client | `crates/agentpulse-app/src/phones.rs`, the Phones screen (in the sidebar), with relay and direct connection under "Connection" | Pairing, publishing, pushes, the paired list |
+| Crypto, QR | `macos/LinkBridge/` (Swift, CoreImage), loaded by the Rust app as today | Keys in the Keychain, calls into `link/`, QR image |
+| Mac client | `crates/agentpulse-app/src/phones/`, the Phones screen (in the sidebar), with relay and direct connection under "Connection" | Pairing, publishing, pushes, the paired list |
 | Relay + push gateway | `relay/` (TypeScript, Cloudflare Worker + Durable Objects) | Mailboxes and APNs sends |
-| iPhone app | `ios/` (SwiftUI, XcodeGen like `macos/`) | Scanning, the Macs, sessions, widgets, Live Activity |
+| iPhone app | `ios/` (SwiftUI, XcodeGen like `macos/`) | Scanning, the Macs, sessions, widgets, notifications |
 
 The Mac's crypto lives in Swift so both ends run the same CryptoKit code and the Rust
 workspace gains no crypto crates. Like the widget bridge, it is only present in the
@@ -83,7 +87,7 @@ JSON objects with `seq` (a counter per pairing and direction, from 0) and `type`
 |---|---|---|
 | down | `state` | `payload`: the widget payload |
 | down | `heartbeat` | `sentAtMs`; direct connections only, with the `seq` of the latest `state`, so it never advances a receiver's record |
-| up | `seen` | `sentAtMs`; sent when the app opens, every 6 hours from background refresh, and as the first frame of a direct connection |
+| up | `seen` | `sentAtMs`; sent when the app opens, after pairing, and as the first frame of a direct connection |
 | up | `notify` | `waiting`, `finished`, `failed`: booleans; latest notification choices, saved per pairing on the Mac |
 | up | `unpair` | none; the Mac removes the pairing, and deletes it at the relay |
 | alert | `alert` | `events`: array of objects with `kind` (`waiting`, `finished` or `failed`), `agent` (provider label), `project` (folder name) |
@@ -103,7 +107,8 @@ The same palette applies to all frames. Older clients can still display `cat.row
 The phone's pairing hello is the one message without `type`; it is described below.
 The phone sends the same `notify` choices to each paired Mac. Until one arrives, that
 pairing receives no alerts. Choices and alert contents travel only inside ciphertext.
-The relay sees the `urgent` flag and ciphertext length.
+The relay sees the push type, the `urgent` flag (true only when an agent is waiting) and the
+ciphertext length.
 
 The phone includes `alert` on every `PUT push-tokens`, which replaces all tokens.
 It PUTs tokens before sending `notify`, so an event cannot disable alerts with a 409.
@@ -168,14 +173,17 @@ malformed file is preserved as `phones.json.bad-<timestamp>` before pairing agai
 
 ## Relay API
 
-Base URL from Settings. Every request carries `Authorization: Bearer <token>`; the relay
-stores only SHA-256 hashes of tokens. One Durable Object per pairing id.
+Base URL from the Phones screen. Requests marked Mac, phone or either below carry that device's
+access token as `Authorization: Bearer <token>`. The relay hashes it to check it and stores only
+SHA-256 hashes of access tokens. Requests from the Mac also carry its app version, as
+`User-Agent: AgentPulse/<version>`; the phone apps set no `User-Agent`. One Durable Object per
+pairing id.
 
 | Request | Token | Does |
 |---|---|---|
-| `POST /v1/pairings` `{id, macTokenHash, secretHash}` | none | Creates a pairing that expires unless a hello comes within 10 minutes |
-| `POST /v1/pairings/{id}/hello` `{secret, phoneTokenHash, message}` | none | One hello per pairing (secret checked) |
-| `PUT /v1/pairings/{id}/down` `{seq, message}` | Mac | Replaces the latest state (one slot, at most 16 KB) |
+| `POST /v1/pairings` `{id, macTokenHash, secretHash}` | none, or the relay's `RELAY_KEY` if it sets one | Creates a pairing that expires unless a hello comes within 10 minutes |
+| `POST /v1/pairings/{id}/hello` `{secret, phoneTokenHash, message}` | none; the secret in the body is checked | One hello per pairing |
+| `PUT /v1/pairings/{id}/down` `{seq, message}` | Mac | Replaces the latest state (one slot, at most 16 KB); `seq` is stored unencrypted beside it |
 | `GET /v1/pairings/{id}/down` | phone | Latest state; `If-None-Match: <seq>` returns 304 |
 | `POST /v1/pairings/{id}/up` `{message}` | phone | Queues a message for the Mac (at most 32 queued) |
 | `GET /v1/pairings/{id}/up` | Mac | Returns and deletes queued messages, the hello first |
@@ -187,8 +195,8 @@ Limits:
 - 1 write and 4 reads a second per pairing, side and route, so a Mac's `PUT down` and
   `push` in the same second both pass, and the phone's app and widgets can read together;
 - 60 regular and 12 urgent pushes an hour per pairing, counted apart;
-- pairings idle for 30 days are removed; "last active" is stored at most hourly, so reads
-  cost no storage writes.
+- pairings idle for 30 days are removed; "last active" is stored at most hourly, so most
+  reads cost no storage writes.
 
 For a public relay, the deployer can set `RELAY_KEY` (creating pairings then needs it)
 and bind a rate limiter on create and hello, keyed on the client's IPv4 address or IPv6 /64; see `relay/README.md`. Without them
@@ -205,7 +213,8 @@ decrypt `m` when they draw, with the key the App Group shares. Priority 10 only 
 `urgent` (an agent starts waiting for you), else 5. A relay without APNs secrets still
 relays; its `push` answers 501. A `start` push carries a fixed alert, because Apple
 requires one when a push starts a Live Activity (ActivityKit, "Starting and updating
-Live Activities with ActivityKit push notifications").
+Live Activities with ActivityKit push notifications"), and the unencrypted pairing id in its
+attributes.
 
 For `event: "alert"`, the gateway uses the `alert` token, `apns-push-type: alert`
 and `apns-topic: <APNS_TOPIC>`. Its body is:
@@ -302,7 +311,7 @@ pushes only go through the relay. Widgets use the relay only.
   and every 30 s, and every 2 s while a pairing's QR code is shown.
 - The direct listener starts once there is a state to send, so a phone's first frame is
   always a state.
-- An own relay that sets `RELAY_KEY`: Settings takes the key, kept in the Keychain and sent
+- An own relay that sets `RELAY_KEY`: the Phones screen takes the key, kept in the Keychain and sent
   only when creating a pairing on that relay, never to the AgentPulse relay.
 - Live Activity pushes are not sent yet; they are part of build step 4.
 - Notifications track each provider and session id. A new status must hold for 10 s
@@ -317,11 +326,11 @@ pushes only go through the relay. Widgets use the relay only.
   hold at wake, so sleep can't trigger an alert the moment the lid opens; a stretch's
   start and fired flag stay, so a long turn across the gap still counts as a turn, not a
   blip. First-seen sessions only record their state. Missing sessions are forgotten; returning sessions are first-seen again.
-  Hidden agents do not notify. Qwen Code uses transcript age, so each 30 s pause can
-  produce `finished` after the hold.
+  Hidden agents do not notify. Qwen Code and Gemini CLI use transcript age, so each 30 s
+  pause can produce `finished` after the hold.
 - Each batch sends one sealed `alert` per confirmed pairing with allowed events:
   `{"seq": n, "type": "alert", "events": [{"kind", "agent", "project"}, …]}`.
-  Each alert includes the first 8 allowed events; `"more": n` reports the number
+  Each alert includes the first 8 allowed events, waiting ones first; `"more": n` reports the number
   dropped and is omitted when none were dropped. The agent is the provider label
   and the project is only the folder name.
   The Mac persists the pairing's alert seq before sealing. Empty filtered batches
@@ -331,7 +340,7 @@ pushes only go through the relay. Widgets use the relay only.
   A 429, 502 or no answer drops that batch. A pairing in relay backoff is skipped
   without spending a seq. There is no retry queue.
 - Last seen: when the phone's last `up` message arrived (the phone sends one when it
-  opens and every 6 hours from background refresh).
+  opens).
 - Network use stays in the README and telemetry spec, beside the update check.
 
 ## iPhone app (iOS 17+)
@@ -397,11 +406,11 @@ pushes only go through the relay. Widgets use the relay only.
   followed by "and <more> more" when present. The title count is
   `events.count + (more ?? 0)`. The Mac name is the subtitle only when more than
   one Mac is paired. The pairing id is the thread identifier.
-  Choices and alert text are end-to-end encrypted; the relay and Apple see only
-  that an alert was sent.
-- The Live Activity: started from the app, or by push when an agent starts; ended by
+  Choices and alert text are end-to-end encrypted; the relay and Apple see
+  that an alert was sent and its priority, which is high only when an agent is waiting.
+- The Live Activity (not built yet): started from the app, or by push when an agent starts; ended by
   push or after 8 hours (the system's limit).
-- Reuses `macos/Shared/Payload.swift` and the cat drawing from `WidgetViews.swift`.
+- Reuses `macos/Shared/Payload.swift` and the cat drawing from `CatView.swift`.
 - iPad (issue #35): the same app and widgets. At regular width, three columns (Macs, the
   selected Mac, the selected session); at compact width, the iPhone flow. All four
   orientations on iPad; portrait and landscape on iPhone.
@@ -409,7 +418,7 @@ pushes only go through the relay. Widgets use the relay only.
 
 ## Android app
 
-In progress; tracked in issue #40, which takes over #35's Android half (a tablet
+Built, except push. Issue #40 took over #35's Android half (a tablet
 layout needs an app first). Building, fixtures and tests: [android/README.md](../android/README.md). The Mac and the relay stay as they are: an Android phone
 speaks the same protocol as the iPhone app, so a Mac pairs it like any phone.
 
@@ -469,5 +478,5 @@ relay; phone and tablet screens with `e2e`; direct connection; widgets.
    `scripts/e2e-phones.sh` pairs, publishes and unpairs through it with a simulated phone.
 3. iPhone app and widgets, in the simulator against the local relay. Done:
    `scripts/e2e-ios.sh` pairs the app with the Mac through it and connects directly.
-4. Live Activity and push. Needs the paid program and a deployed relay to test for
-   real; until then only the request the relay would send is checked.
+4. Live Activity and push. Notifications on iPhone are done. The relay accepts Live Activity
+   pushes, but neither the Mac nor the iPhone app uses them yet.

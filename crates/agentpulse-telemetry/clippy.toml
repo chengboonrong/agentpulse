@@ -1,0 +1,3 @@
+disallowed-types = [
+    { path = "serde_json::Value", reason = "an untyped value keeps prompts, replies and tool output; name the metadata fields in a struct so serde skips the rest" },
+]
