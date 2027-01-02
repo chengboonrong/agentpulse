@@ -152,7 +152,7 @@ oleh AgentPulse dipaparkan sebagai tidak tersedia, bukan sifar.
 
 Telefon (di bar sisi; pilihan, lihat [docs/mobile.md](docs/mobile.md)) tidak membuat sebarang permintaan sehinggalah anda mula
 memasangkan telefon. Selepas pasangan dialih keluar atau dibatalkan, atau kodnya tamat tempoh, Mac meminta geganti
-memadamkan pasangan itu, dan mencuba semula semasa aplikasi berjalan, termasuk selepas dimulakan semula, sehingga geganti mengesahkan pasangan itu sudah tiada. Pemasangan melalui geganti AgentPulse di `relay.snitco.com` melainkan anda menetapkan alamat geganti sendiri.
+memadamkan pasangan itu, dan mencuba semula semasa aplikasi berjalan, termasuk selepas dimulakan semula, sehingga geganti mengesahkan pemadaman atau tidak lagi menerima token pasangan itu. Pemasangan melalui geganti AgentPulse di `relay.snitco.com` melainkan anda menetapkan alamat geganti sendiri.
 Telefon berpasangan menerima metadata widget (sesi langsung bersama nama folder projeknya, token dan kos hari ini, kadar output, kucing)
 serta penggunaan dan masa tetapan semula bagi setiap tetingkap pelan yang dilaporkan. Semuanya disulitkan hujung ke hujung untuk telefon itu.
 AgentPulse tidak pernah menghantar laluan penuh, prom atau kod. Geganti menyimpan teks tersulit itu dan menyampaikan balasan tersulit daripada telefon;

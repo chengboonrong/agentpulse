@@ -187,7 +187,8 @@ credentials and keeps only the balances, in memory.
 Phones (in the sidebar; opt-in, see [docs/mobile.md](docs/mobile.md)) make no request until
 you start pairing a phone. After a pairing is removed or cancelled, or its code
 expires, the Mac asks the relay to delete it, and retries while the app is running,
-including after a restart, until the relay confirms it is gone. Pairing goes through the AgentPulse relay at
+including after a restart, until the relay confirms deletion or no longer accepts the
+pairing's token. Pairing goes through the AgentPulse relay at
 `relay.snitco.com` unless you set your own relay address. A paired phone gets the
 widget's metadata (live sessions with their project's folder name, today's tokens and cost,
 the output rate, the cat) and each reported plan window's usage and reset time. These
