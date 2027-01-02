@@ -144,7 +144,7 @@ Release checklist:
 3. Measure the release build: at most 25 MiB installed, 150 MiB of resident memory idle and
    250 MiB at peak, with all subprocesses. Only while an Antigravity quota check runs, 475 MiB
    including `agy`. Memory settles over repeated checks, and no helper in the check's process
-   group is left two seconds after it ends.
+   group is left two seconds after the check succeeds, fails or times out, or the app quits.
 4. Publish `v<version>` as a full release (not a pre-release) with the DMG, the zip and
    `appcast.xml` from `target/bundle/`; its notes are what the notice shows:
    `gh release create v<version> --title "AgentPulse v<version>" --notes-file <notes.md> target/bundle/AgentPulse-<version>.{dmg,zip} target/bundle/AgentPulse.dmg target/bundle/appcast.xml`.

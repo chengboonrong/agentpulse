@@ -82,10 +82,11 @@ timing or cost. Based on synthetic records; no signed-in CLI was tested.
 
 ## Goose
 
-Token history only, from the shared CLI and Desktop ledger (schema 18, verified against
-v1.64.0). Entries stay unpriced. It may appear only after Goose closes. When Goose runs Claude
-Code or Codex, both tools can record the same work and it counts twice. Turning Goose off in
-**Settings → Agents** removes its share from every total; collection continues.
+Token history only, from the shared CLI and Desktop ledger (schema 18, verified against v1.64.0).
+The first run reads the whole ledger, however old. Entries stay unpriced. It may appear only
+after Goose closes. When Goose runs Claude Code or Codex, both tools can record the same work and
+it counts twice. Turning Goose off in **Settings → Agents** removes its share from every total;
+collection continues.
 
 ## Known pricing and recovery limits
 
@@ -123,7 +124,7 @@ one-way schema 7 upgrade.
     notifications, its push tokens, their environment, and the time and urgency of recent pushes.
   - **Seen in requests:** IP addresses, which limit new pairings and which Cloudflare may log; the
     access tokens and setup secret themselves; message sizes and times; and the type of each push.
-  - **Sent to Apple for a push:** the push token, fixed text and the encrypted details.
+  - **Sent to Apple for a push:** the push token, priority, fixed text and the encrypted details.
 
   A pairing is deleted when you remove it and the relay receives the request, after 30 days
   without use, or after 10 minutes if no phone answers.

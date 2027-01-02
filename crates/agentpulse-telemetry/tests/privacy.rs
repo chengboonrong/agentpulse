@@ -1,11 +1,14 @@
 //! What an agent's transcript says never leaves its adapter: every field that
 //! can hold content carries `MARKER`, and nothing an adapter returns may show it.
+//! For Claude Code, Codex and Grok that includes live sessions. Qwen Code and
+//! Gemini CLI report none, so only their poll results are covered.
 //! OpenCode, Goose and Copilot have the same check in their own tests.
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
 use agentpulse_core::AgentAdapter;
+use agentpulse_process::OpenFiles;
 use agentpulse_telemetry::{
     ClaudeCodeAdapter, CodexAdapter, GeminiAdapter, GrokAdapter, QwenAdapter,
 };
@@ -17,6 +20,7 @@ fn check(
     file: &str,
     lines: &[&str],
     events: usize,
+    live: usize,
     adapter: impl Fn(&Path) -> Box<dyn AgentAdapter>,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -31,8 +35,21 @@ fn check(
     let parsed = batch.sessions.iter().any(|s| !s.timestamps_ms.is_empty());
     assert!(parsed, "{file} was not parsed");
     assert_eq!(batch.events.len(), events, "{file}");
-    let shown = format!("{batch:?} {:?}", a.live_sessions().unwrap());
+    let shown = format!("{batch:?}");
     assert!(!shown.contains(MARKER), "{file}: {shown}");
+    let rows = a.live_sessions().unwrap();
+    assert_eq!(rows.len(), live, "{file}: live sessions");
+    let shown = format!("{rows:?}");
+    assert!(!shown.contains(MARKER), "{file}, live: {shown}");
+}
+
+/// A running agent that holds `path` open.
+fn holding(path: &Path) -> Vec<OpenFiles> {
+    vec![OpenFiles {
+        pid: 7,
+        start_time_s: 1,
+        paths: vec![path.to_str().unwrap().into()],
+    }]
 }
 
 #[test]
@@ -45,7 +62,17 @@ fn claude_code_content_stays_out() {
             r#"{"type":"summary","summary":"MARK","timestamp":"2026-11-13T02:00:03Z"}"#,
         ],
         1,
-        |root| Box::new(ClaudeCodeAdapter::new(root.into())),
+        1,
+        |root| {
+            let registry = r#"{"pid":7,"sessionId":"s","cwd":"/synthetic/proj","status":"busy","title":"MARK","message":"MARK"}"#;
+            fs::create_dir(root.join("sessions")).unwrap();
+            fs::write(
+                root.join("sessions/7.json"),
+                registry.replace("MARK", MARKER),
+            )
+            .unwrap();
+            Box::new(ClaudeCodeAdapter::new(root.into()))
+        },
     );
 }
 
@@ -57,18 +84,22 @@ fn codex_content_stays_out() {
     let usage = format!(
         r#"{{"timestamp":"2026-11-13T02:00:04.000Z","type":"token_usage_record","payload":{{"session_id":"{THREAD}","turn_id":"t","response_id":"r","note":"MARK","usage":{{"input_tokens":5,"cached_input_tokens":0,"output_tokens":1}}}}}}"#
     );
+    let rollout = format!("sessions/2026/11/13/rollout-2026-11-13T02-00-00-{THREAD}.jsonl");
     check(
-        &format!("sessions/2026/11/13/rollout-2026-11-13T02-00-00-{THREAD}.jsonl"),
+        &rollout,
         &[
             &meta,
             r#"{"timestamp":"2026-11-13T02:00:02.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"MARK"}]}}"#,
+            r#"{"timestamp":"2026-11-13T02:00:02.500Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c","output":"MARK"}}"#,
             r#"{"timestamp":"2026-11-13T02:00:03.000Z","type":"event_msg","payload":{"type":"agent_message","message":"MARK"}}"#,
             &usage,
         ],
         1,
+        1,
         |root| {
             let root = fs::canonicalize(root).unwrap();
-            Box::new(CodexAdapter::new(root).with_open_files(Vec::new))
+            let open = holding(&root.join(&rollout));
+            Box::new(CodexAdapter::new(root).with_open_files(move || open.clone()))
         },
     );
 }
@@ -83,6 +114,7 @@ fn qwen_content_stays_out() {
             r#"{"uuid":"t","sessionId":"s","timestamp":"2026-11-17T09:00:03Z","type":"tool_result","toolCallResult":{"resultDisplay":"MARK"}}"#,
         ],
         1,
+        0,
         |root| Box::new(QwenAdapter::new(root.into())),
     );
 }
@@ -97,24 +129,28 @@ fn gemini_content_stays_out() {
             r#"{"id":"a","timestamp":"2026-11-17T09:00:02Z","type":"gemini","model":"g","content":"MARK","thoughts":[{"subject":"MARK"}],"toolCalls":[{"args":{"command":"MARK"}}],"tokens":{"input":2,"output":3}}"#,
         ],
         1,
+        0,
         |root| Box::new(GeminiAdapter::new(root.into())),
     );
 }
 
 #[test]
 fn grok_content_stays_out() {
+    const EVENTS: &str = "sessions/%2Fsynthetic%2Fproj/s/events.jsonl";
     let grok = |root: &Path| -> Box<dyn AgentAdapter> {
         let root = fs::canonicalize(root).unwrap();
-        Box::new(GrokAdapter::new(root).with_open_files(Vec::new))
+        let open = holding(&root.join(EVENTS));
+        Box::new(GrokAdapter::new(root).with_open_files(move || open.clone()))
     };
     // The event log alone gives a session but no usage events.
     check(
-        "sessions/%2Fsynthetic%2Fproj/s/events.jsonl",
+        EVENTS,
         &[
             r#"{"ts":"2026-11-17T09:00:01Z","type":"turn_started","message":"MARK","tool_name":"MARK"}"#,
             r#"{"ts":"2026-11-17T09:00:02Z","type":"error","error_message":"MARK","message":"MARK"}"#,
         ],
         0,
+        1,
         grok,
     );
     check(
@@ -122,6 +158,7 @@ fn grok_content_stays_out() {
         &[
             r#"{"message":"MARK","updatedAt":"2026-11-17T09:00:03Z","turns":[{"turnNumber":1,"message":"MARK","endedAt":"2026-11-17T09:00:03Z","primaryModelId":"g","modelUsage":{"g":{"message":"MARK","inputTokens":2,"outputTokens":3}}}]}"#,
         ],
+        1,
         1,
         grok,
     );

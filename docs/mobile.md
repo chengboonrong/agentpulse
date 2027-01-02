@@ -9,7 +9,7 @@ owner on 2026-11-13: relay and push from the start.
 An iPhone app, its home-screen widgets and a Live Activity (Lock Screen and Dynamic
 Island; not built yet) show what the Mac app shows in its own widget: live sessions, who needs you,
 today's tokens and estimated cost, the output rate, plan limits and the cat. Data comes
-from one or more Macs through a relay that sees only ciphertext.
+from one or more Macs through a relay that cannot read it.
 
 ## Rules (owner)
 
@@ -20,10 +20,14 @@ from one or more Macs through a relay that sees only ciphertext.
   It also names the Mac app's version (`app_version`) and, when that Mac's update check
   found one, a newer release (`update`). The phone says when that Mac or the phone app
   needs an update.
-- End-to-end encrypted. The relay and the push gateway handle ciphertext, random
-  pairing ids, token hashes and Apple push tokens. The one plain secret it sees is the
-  one-time pairing secret in the phone's hello, which it needs to check and then forgets;
-  without the Mac's public key, which only the QR code carries, it cannot use it.
+- Session data, notification choices and alert text are end-to-end encrypted. The relay and
+  its push gateway do see and store some other data; the full list is under "Network" in the
+  [telemetry spec](telemetry-spec.md#network). Requests carry the access tokens themselves,
+  and the relay stores only their hashes. It stores the phone's Apple push tokens as they are.
+  It sees which pushes are urgent, so it can tell that an agent is waiting, but not which one.
+- The relay also sees the one-time pairing secret in the phone's hello, which it needs to
+  check and then forgets; without the Mac's public key, which only the QR code carries, it
+  cannot use it.
 - Pairing by QR code. Every pairing has its own keys, is listed by device name and last
   seen time on both sides, and can be removed alone.
 - Several Macs per phone, several phones per Mac.
@@ -103,7 +107,8 @@ The same palette applies to all frames. Older clients can still display `cat.row
 The phone's pairing hello is the one message without `type`; it is described below.
 The phone sends the same `notify` choices to each paired Mac. Until one arrives, that
 pairing receives no alerts. Choices and alert contents travel only inside ciphertext.
-The relay sees the `urgent` flag and ciphertext length.
+The relay sees the push type, the `urgent` flag (true only when an agent is waiting) and the
+ciphertext length.
 
 The phone includes `alert` on every `PUT push-tokens`, which replaces all tokens.
 It PUTs tokens before sending `notify`, so an event cannot disable alerts with a 409.
@@ -168,13 +173,14 @@ malformed file is preserved as `phones.json.bad-<timestamp>` before pairing agai
 
 ## Relay API
 
-Base URL from the Phones screen. Every request carries `Authorization: Bearer <token>`; the relay
-stores only SHA-256 hashes of tokens. One Durable Object per pairing id.
+Base URL from the Phones screen. Requests marked Mac, phone or either below carry that device's
+access token as `Authorization: Bearer <token>`. The relay hashes it to check it and stores only
+SHA-256 hashes of access tokens. One Durable Object per pairing id.
 
 | Request | Token | Does |
 |---|---|---|
-| `POST /v1/pairings` `{id, macTokenHash, secretHash}` | none | Creates a pairing that expires unless a hello comes within 10 minutes |
-| `POST /v1/pairings/{id}/hello` `{secret, phoneTokenHash, message}` | none | One hello per pairing (secret checked) |
+| `POST /v1/pairings` `{id, macTokenHash, secretHash}` | none, or the relay's `RELAY_KEY` if it sets one | Creates a pairing that expires unless a hello comes within 10 minutes |
+| `POST /v1/pairings/{id}/hello` `{secret, phoneTokenHash, message}` | none; the secret in the body is checked | One hello per pairing |
 | `PUT /v1/pairings/{id}/down` `{seq, message}` | Mac | Replaces the latest state (one slot, at most 16 KB) |
 | `GET /v1/pairings/{id}/down` | phone | Latest state; `If-None-Match: <seq>` returns 304 |
 | `POST /v1/pairings/{id}/up` `{message}` | phone | Queues a message for the Mac (at most 32 queued) |
@@ -397,8 +403,8 @@ pushes only go through the relay. Widgets use the relay only.
   followed by "and <more> more" when present. The title count is
   `events.count + (more ?? 0)`. The Mac name is the subtitle only when more than
   one Mac is paired. The pairing id is the thread identifier.
-  Choices and alert text are end-to-end encrypted; the relay and Apple see only
-  that an alert was sent.
+  Choices and alert text are end-to-end encrypted; the relay and Apple see
+  that an alert was sent and its priority, which is high only when an agent is waiting.
 - The Live Activity (not built yet): started from the app, or by push when an agent starts; ended by
   push or after 8 hours (the system's limit).
 - Reuses `macos/Shared/Payload.swift` and the cat drawing from `CatView.swift`.
